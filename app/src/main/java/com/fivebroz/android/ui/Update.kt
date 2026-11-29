@@ -94,9 +94,7 @@ private object Updater {
         ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.listFiles()
             ?.filter { it.name.startsWith("5broz-") }?.forEach { it.delete() }
 
-        // 64-bit devices take the 64-bit build (the default link is the 32-bit one every device can run)
-        val url = if (android.os.Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") v.url.replace("/5broz.apk", "/5broz-arm64.apk") else v.url
-        val req = DownloadManager.Request(Uri.parse(url))
+        val req = DownloadManager.Request(Uri.parse(v.url))
             .setTitle("تحديث 5broz ${v.name}")
             .setDescription("جارٍ تنزيل الإصدار الجديد")
             .setMimeType("application/vnd.android.package-archive")

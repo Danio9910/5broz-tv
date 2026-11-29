@@ -72,15 +72,6 @@ android {
     // extracted (legacy packaging) because it is executed, not loaded.
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("torrserver-jni"))
     packaging { jniLibs { useLegacyPackaging = true } }
-    // Published builds: one APK per processor family (the engine alone is ~24 MB each).
-    splits {
-        abi {
-            isEnable = project.hasProperty("abiSplit")
-            reset()
-            include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = false
-        }
-    }
 }
 
 // TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
@@ -113,6 +104,13 @@ tasks.named("preBuild") { dependsOn(fetchTorrServer) }
 androidComponents {
     onVariants(selector().withBuildType("debug")) { v ->
         v.outputs.forEach { it.versionCode.set(1) }
+    }
+    // Real phones and TVs are ARM: the published APK carries TorrServer only for ARM
+    // (x86 copies stay in test builds for the emulators). Keeps one APK for everyone.
+    onVariants { v ->
+        if (v.buildType != "debug") {
+            v.packaging.jniLibs.excludes.addAll(listOf("lib/x86/libtorrserver.so", "lib/x86_64/libtorrserver.so"))
+        }
     }
 }
 
