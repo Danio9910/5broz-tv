@@ -1217,6 +1217,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
             ticker.cancel()
             if (result == null) {
+                if (resumeFraction > 0f) {
+                    // None reached the resume point in time: race again the ordinary way (header only).
+                    Log.w("5broz", "resume race found nothing — retrying from the header")
+                    resumeFraction = 0f
+                    playNextGroup(positionSec)
+                    return@launch
+                }
                 tried += group // none of them started
                 playNextGroup(positionSec)
                 return@launch
