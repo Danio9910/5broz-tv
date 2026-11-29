@@ -130,7 +130,7 @@ class TorrentEngine(private val workDir: File) {
             }
             for ((h, m) in want) {
                 if (h in prefetched || s.find(Sha1Hash.parseHex(h)) != null) continue
-                s.download(m, workDir, TorrentFlags.SEQUENTIAL_DOWNLOAD.or_(TorrentFlags.UPLOAD_MODE))
+                s.download(m, workDir, TorrentFlags.UPLOAD_MODE)
                 prefetched += h
             }
         } catch (_: Throwable) {
@@ -198,9 +198,11 @@ class TorrentEngine(private val workDir: File) {
             if (existing != null && existing.isValid) {
                 // Prefetched: it already knows its files and peers — just start downloading.
                 existing.unsetFlags(TorrentFlags.UPLOAD_MODE)
-                existing.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                existing.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             } else {
-                s.download(magnet, workDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                // Not sequential: libtorrent warns it slows streaming (only peers holding the very
+                // next pieces can help). What playback needs comes first through piece deadlines.
+                s.download(magnet, workDir, org.libtorrent4j.swig.torrent_flags_t())
             }
             synchronized(this) { prefetched.remove(hash) }
             return Slot(i, hash, idx)
@@ -214,6 +216,7 @@ class TorrentEngine(private val workDir: File) {
         var nextStat = 0L
         racePeers = 0; raceRate = 0; raceSummary = ""
         synchronized(this) { waitLog.setLength(0) }
+        windowAt = -1
         // where the time goes, for the play report: DHT size at the start, first file list, first peer
         val raceStart = System.currentTimeMillis()
         val dhtAtStart = runCatching { s.dhtNodes() }.getOrDefault(-1L)
@@ -396,10 +399,23 @@ class TorrentEngine(private val workDir: File) {
      * Reads up to [len] bytes at [pos] within the file, waiting for the piece to
      * arrive and asking the swarm for the next few pieces with tight deadlines.
      */
+    @Volatile private var windowAt = -1
+
     fun read(pos: Long, buf: ByteArray, len: Int, timeoutMs: Long = 90_000): Int {
         if (pos >= fileSize) return -1
         val th = handle ?: throw IOException("closed")
         val piece = pieceOf(pos)
+        // Keep a window of deadlines ahead of wherever the player is reading (replaces
+        // sequential mode): renewed each time playback moves into a new piece.
+        if (piece != windowAt) {
+            windowAt = piece
+            val window = maxOf(6, (24L * 1024 * 1024 / pieceLength).toInt())
+            for (i in 1..window) {
+                val p = piece + i
+                if (p >= numPieces) break
+                if (!th.havePiece(p)) th.setPieceDeadline(p, 400 + 250 * i)
+            }
+        }
         if (!th.havePiece(piece)) {
             val waitStart = System.currentTimeMillis()
             val ahead = maxOf(4, (16L * 1024 * 1024 / pieceLength).toInt())
