@@ -64,7 +64,7 @@ object PlayTiming {
             .put("buffer_ms", if (outcome == "ok" && bufferStart > 0) (now - bufferStart).toInt() else JSONObject.NULL)
             .put("outcome", outcome)
             .put("source_kind", when (torrent) { true -> "torrent"; false -> "direct"; null -> JSONObject.NULL })
-            .put("note", note?.take(200) ?: JSONObject.NULL)
+            .put("note", note?.take(700) ?: JSONObject.NULL)
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { Net.send("POST", "${Db.URL}/play_timings", row.toString(), Db.headers + mapOf("Prefer" to "return=minimal")) }
         }

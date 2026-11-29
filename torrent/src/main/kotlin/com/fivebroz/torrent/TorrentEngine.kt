@@ -159,6 +159,12 @@ class TorrentEngine(private val workDir: File) {
         private set
     @Volatile var raceSummary = ""
         private set
+    /** Pieces the player had to wait for after the race (cleared on each open). */
+    private val waitLog = StringBuilder()
+    fun playSummary(): String {
+        val st = runCatching { handle?.status() }.getOrNull()
+        return "now peers=${st?.numPeers() ?: -1} rate=${(st?.downloadPayloadRate() ?: 0) / 1024}KB/s waits=${synchronized(this) { waitLog.toString().trim() }}"
+    }
 
     /**
      * Resolves the magnet, starts downloading the chosen file in order, and
@@ -207,6 +213,7 @@ class TorrentEngine(private val workDir: File) {
         var nextWiden = System.currentTimeMillis() + widenEveryMs
         var nextStat = 0L
         racePeers = 0; raceRate = 0; raceSummary = ""
+        synchronized(this) { waitLog.setLength(0) }
         // where the time goes, for the play report: DHT size at the start, first file list, first peer
         val raceStart = System.currentTimeMillis()
         val dhtAtStart = runCatching { s.dhtNodes() }.getOrDefault(-1L)
@@ -392,6 +399,7 @@ class TorrentEngine(private val workDir: File) {
         val th = handle ?: throw IOException("closed")
         val piece = pieceOf(pos)
         if (!th.havePiece(piece)) {
+            val waitStart = System.currentTimeMillis()
             val ahead = maxOf(4, (16L * 1024 * 1024 / pieceLength).toInt())
             for (i in 0 until ahead) {
                 val p = piece + i
@@ -403,6 +411,13 @@ class TorrentEngine(private val workDir: File) {
                 if (closed) throw IOException("closed")
                 if (System.currentTimeMillis() > until) throw IOException("piece $piece timed out")
                 Thread.sleep(40)
+            }
+            // For the play report: which piece the player waited on, and how long (head h+N, tail t-N).
+            val waited = System.currentTimeMillis() - waitStart
+            if (waited > 250) synchronized(this) {
+                val firstP = pieceOf(0); val lastP = pieceOf(fileSize - 1)
+                val tag = if (lastP - piece < piece - firstP) "t-${lastP - piece}" else "h+${piece - firstP}"
+                if (waitLog.length < 300) waitLog.append("$tag:${waited}ms ")
             }
         }
         // Read no further than the end of the piece we know we have.

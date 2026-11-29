@@ -102,6 +102,14 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     if (Regex("""\b(cam|hdcam|ts|telesync)\b""").containsMatchIn(low)) score -= 150
     if (gb != null && gb > 25) score -= 20
     if (gb != null && gb < 0.4) score -= 10
+    // Series: a torrent of just this episode starts faster than a whole-season pack (smaller
+    // pieces, a swarm busy with exactly this file). The torrent's name is the title's first line.
+    if (s.url == null) {
+        val torrentName = s.title.lineSequence().firstOrNull()?.lowercase() ?: ""
+        val pack = Regex("""\b(complete|collection|pack|seasons?\s*\d+\s*(-|to|&)\s*\d+)\b|\bs\d{1,2}\s*-\s*s?\d{1,2}\b|\bseason\s*\d+\b(?!.*\be\d)|\bs\d{2}\b(?!\s*e\d)""").containsMatchIn(torrentName)
+        val single = Regex("""\bs\d{1,2}\s*e\d{1,3}\b|\b\d{1,2}x\d{2}\b""").containsMatchIn(torrentName)
+        if (single) score += 20 else if (pack) score -= 40
+    }
     return StreamInfo(
         stream = s,
         quality = quality,

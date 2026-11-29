@@ -960,7 +960,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
-                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + Torrents.get(this@PlayerActivity).raceSummary })
+                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary() })
                         }
                         if (state == Player.STATE_READY && overlay is Overlay.Loading) overlay = Overlay.None
                         if (state == Player.STATE_READY && syncedFor != currentUrl) {
