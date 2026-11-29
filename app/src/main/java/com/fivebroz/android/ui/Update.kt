@@ -39,7 +39,13 @@ import com.fivebroz.android.data.Api
 import kotlinx.coroutines.delay
 import java.io.File
 
-private var checkedThisRun = false
+private var lastCheck = 0L
+
+/** "Check for updates" from Settings, and what it found. */
+object UpdateBus {
+    var requested by androidx.compose.runtime.mutableIntStateOf(0)
+    var result by mutableStateOf<String?>(null)
+}
 
 /**
  * App updates through Android's own Download Manager: the download keeps going
@@ -132,14 +138,25 @@ fun UpdateCheck() {
     var state by remember { mutableStateOf<Updater.State?>(null) }
     var error by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) {
-        if (checkedThisRun) return@LaunchedEffect
-        checkedThisRun = true
+    // A TV keeps the app alive for days, so "once per launch" can mean never: look again each
+    // time the app comes back to the screen (at most every 20 minutes), and whenever asked.
+    var resumes by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    val asked = UpdateBus.requested
+    LaunchedEffect(resumes, asked) {
+        val manual = asked > 0 && UpdateBus.result == "…"
+        if (!manual && System.currentTimeMillis() - lastCheck < 20 * 60_000L) return@LaunchedEffect
+        lastCheck = System.currentTimeMillis()
         // Test builds only check when the emulator test asks them to.
         if (BuildConfig.DEBUG && !ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).getBoolean("test_update", false)) {
             return@LaunchedEffect
         }
-        var v = Api.appVersion() ?: return@LaunchedEffect
+        var v = Api.appVersion() ?: run { if (manual) UpdateBus.result = "ما قدرنا نوصل للموقع، تأكد من النت."; return@LaunchedEffect }
         if (BuildConfig.DEBUG) {
             // The emulator test can point the download at a deliberately slow file.
             ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).getString("test_update_url", null)
@@ -148,6 +165,9 @@ fun UpdateCheck() {
         if (v.code > Updater.installedCode(ctx) && v.url.isNotBlank()) {
             offer = v
             state = Updater.state(ctx, v.code) // a download may already be running or finished
+            if (manual) UpdateBus.result = null
+        } else if (manual) {
+            UpdateBus.result = "عندك آخر نسخة (${BuildConfig.VERSION_NAME})."
         }
     }
 

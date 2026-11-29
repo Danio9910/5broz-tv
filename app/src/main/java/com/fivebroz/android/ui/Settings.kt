@@ -176,6 +176,9 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
 
             Section("عن التطبيق") {
                 Text("5broz — الإصدار ${com.fivebroz.android.BuildConfig.VERSION_NAME}", color = C.Muted)
+                VSpace(10.dp)
+                GoldButton("شيّك على التحديث", { UpdateBus.result = "…"; UpdateBus.requested++ }, filled = false)
+                UpdateBus.result?.takeIf { it != "…" }?.let { VSpace(6.dp); Text(it, color = C.Muted) }
             }
             VSpace(40.dp)
         }
