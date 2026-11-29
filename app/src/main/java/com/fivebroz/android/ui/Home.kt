@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fivebroz.android.data.Api
 import com.fivebroz.android.data.Db
 import com.fivebroz.android.data.Home
@@ -136,7 +138,8 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
             val fresh = r.items.filter { seen.add(it.id) }
             if (fresh.size >= 4) r.copy(items = fresh) else null
         }
-        h.copy(rows = deduped)
+        // The first row is landscape (backdrop + wordmark), the way Apple TV opens its pages.
+        h.copy(rows = deduped.mapIndexed { i, r -> if (i == 0 && r.style != "wide") r.copy(style = "wide") else r })
     }
     LaunchedEffect(home, addonRows) { home?.let { h -> lastRowTitles = (h.rows + addonRows).map { it.title } } }
     // Fetch the likeliest next taps ahead, so their pages open with nothing to wait for.
@@ -192,9 +195,9 @@ private fun PhoneHome(
     val tablet = LocalIsTablet.current
     val cfg = LocalConfiguration.current
     // Phones get a tall poster; tablets a wide cinematic banner.
-    val heroH = if (tablet) (cfg.screenWidthDp * 0.52f).coerceAtMost(cfg.screenHeightDp * 0.72f).dp
-    // Short enough that "continue watching" shows without scrolling.
-    else minOf(cfg.screenWidthDp * 1.12f, cfg.screenHeightDp * 0.58f).dp
+    val heroH = if (tablet) (cfg.screenWidthDp * 0.56f).coerceAtMost(cfg.screenHeightDp * 0.74f).dp
+    // Edge to edge, and still short enough that "كمّل" peeks in below without scrolling.
+    else minOf(cfg.screenWidthDp * 1.4f, cfg.screenHeightDp * 0.66f).dp
     val heroPx = with(LocalDensity.current) { heroH.toPx() }
     val solid by remember {
         derivedStateOf {
@@ -205,23 +208,21 @@ private fun PhoneHome(
 
     // Ambient glow: the page beneath the hero takes on the colour of the title showing.
     var heroItem by remember { mutableStateOf<Preview?>(null) }
-    val glowState = rememberGlowState(heroItem?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
     // Kids get a brighter, playful night sky; everyone else the hero's colour.
     val kidsSky = Brush.verticalGradient(0f to Color(0xFF3A2B70), 0.45f to Color(0xFF15405A), 1f to C.Ink950)
     Box(
         Modifier.fillMaxSize().drawBehind {
-            drawRect(if (kids) kidsSky else Brush.verticalGradient(0f to glowState.value.copy(alpha = 0.42f), 0.5f to C.Ink950))
+            if (kids) drawRect(kidsSky) else drawRect(Color.Black)
         },
     ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("hero") {
-                Column {
-                    if (onTab != null) {
-                        Spacer(Modifier.statusBarsPadding().height(62.dp))
-                        HomeTabs(tab, onTab, g)
-                    }
-                    if (home == null) Skeleton(Modifier.then(if (onTab == null) Modifier.statusBarsPadding().padding(top = 60.dp) else Modifier.padding(top = 18.dp)).padding(horizontal = 36.dp).fillMaxWidth().height(heroH), RoundedCornerShape(34.dp))
-                    else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen, chipsAbove = onTab != null) { heroItem = it }
+                Box {
+                    if (home == null) Skeleton(Modifier.fillMaxWidth().height(heroH), RectShape)
+                    else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen) { heroItem = it }
+                    else Spacer(Modifier.statusBarsPadding().height(110.dp))
+                    // the kinds of home, as quiet words over the picture
+                    if (onTab != null) Box(Modifier.statusBarsPadding().padding(top = 58.dp)) { HomeTabs(tab, onTab, g) }
                 }
             }
             if (home == null) {
@@ -300,55 +301,67 @@ private fun JoinChip(g: Dp) {
     if (open) JoinPartyDialog { open = false }
 }
 
-/** Swipeable poster hero — tall artwork, title and one clear action, centred. */
+/**
+ * The hero, edge to edge: the film's picture fills the top of the screen and melts into black,
+ * its own wordmark sits on it, with one white "تشغيل" and a frosted "التفاصيل". Swipe for the next.
+ */
 @Composable
-private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (Preview) -> Unit, chipsAbove: Boolean = false, onPage: (Preview?) -> Unit = {}) {
+private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (Preview) -> Unit, onPage: (Preview?) -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
     val pager = rememberPagerState { items.size }
     LaunchedEffect(pager, items) {
         while (items.size > 1) {
-            delay(7000)
-            if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % items.size, animationSpec = tween(600))
+            delay(8000)
+            if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % items.size, animationSpec = tween(700))
         }
     }
     LaunchedEffect(pager.currentPage) { onPage(items.getOrNull(pager.currentPage)) }
-    val glowState = rememberGlowState(items.getOrNull(pager.currentPage)?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
-    val glow = { glowState.value }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // The film in a card, like the install page: its character steps out when there's a clean cut-out.
-        HorizontalPager(pager, Modifier.fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+    Box(Modifier.fillMaxWidth().height(height)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             val it = items[page]
-            FilmCard(
-                id = it.id,
-                poster = it.poster ?: it.background,
-                glow = glow,
-                playLabel = if (starting && page == pager.currentPage) "لحظة…" else "تشغيل",
-                playSub = null,
-                onPlay = {
-                    if (!starting) scope.launch {
-                        starting = true
-                        if (!quickPlay(ctx, it)) onOpen(it)
-                        starting = false
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                // phones: the poster without its words (tall, fills the screen); tablets: the wide still
+                val art = if (wide) it.background ?: it.poster else it.posterClean ?: it.background ?: it.poster
+                Backdrop(art, Modifier.fillMaxSize().clickable { onOpen(it) }, zoom = page == pager.currentPage, sharp = if (wide) "w1280" else "w780")
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.48f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.82f), 1f to Color.Black))
+                    }.grain(),
+                )
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = if (items.size > 1) 26.dp else 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.clickable { onOpen(it) }) {
+                        TitleArt(it.name, it.logo, if (wide) 96.dp else 78.dp, if (wide) 360.dp else 250.dp, MaterialTheme.typography.headlineMedium, center = true)
                     }
-                },
-                modifier = (if (chipsAbove) Modifier else Modifier.statusBarsPadding()).padding(horizontal = 36.dp),
-                maxWidth = if (wide) 320.dp else if (chipsAbove) 244.dp else 270.dp,
-                topRoom = if (chipsAbove) 18.dp else 60.dp,
-                artRatio = if (chipsAbove && !wide) 0.84f else 0.9f,
-                artModifier = Modifier.clickable { onOpen(it) },
-            ) {
-                Box(Modifier.clickable { onOpen(it) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                    TitleArt(it.name, it.logo, 46.dp, 200.dp, MaterialTheme.typography.headlineSmall, center = true, mono = true)
+                    VSpace(10.dp)
+                    Meta(listOf(if (it.type == "series") "مسلسل" else "فيلم", it.year, it.badge))
+                    VSpace(16.dp)
+                    Row(Modifier.androidx_widthCap(if (wide) 420.dp else 340.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GoldButton(
+                            if (starting && page == pager.currentPage) "لحظة…" else "تشغيل",
+                            {
+                                if (!starting) scope.launch {
+                                    starting = true
+                                    if (!quickPlay(ctx, it)) onOpen(it)
+                                    starting = false
+                                }
+                            },
+                            Modifier.weight(1f), fill = true, icon = Icons.Play,
+                        )
+                        GoldButton("التفاصيل", { onOpen(it) }, Modifier.weight(1f), filled = false, fill = true, icon = Icons.Info)
+                    }
                 }
-                VSpace(6.dp)
-                Meta(listOf(if (it.type == "series") "مسلسل" else "فيلم", it.year, it.rating?.let { r -> "★ $r" }))
             }
         }
-        if (items.size > 1) Box(Modifier.padding(top = 12.dp)) { Dots(items.size, pager.currentPage) }
+        if (items.size > 1) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) { Dots(items.size, pager.currentPage) }
     }
 }
+
+private fun Modifier.androidx_widthCap(max: Dp) = this.widthIn(max = max).fillMaxWidth()
 
 @Composable
 private fun Dots(n: Int, current: Int) {
@@ -366,12 +379,12 @@ private fun Dots(n: Int, current: Int) {
 @Composable
 private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview) -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val w = if (LocalIsTv.current) 260.dp else 210.dp
+    val w = if (LocalIsTv.current) 260.dp else if (LocalIsTablet.current) 280.dp else 236.dp
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        SectionTitle("متابعة المشاهدة — ${Prefs.profileName}", Modifier.padding(horizontal = g, vertical = 6.dp))
+        SectionTitle("كمّل", Modifier.padding(horizontal = g, vertical = 6.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = g, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(resume, key = { i, r -> "${r.videoId}#$i" }) { _, r ->
                 WideCard(
@@ -463,30 +476,24 @@ private fun TvHome(
         }
     }
 
-    // the film's own colour, deepened so the rows stay easy to read
-    val tvLit = rememberGlowState(shown?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
-    // read while drawing only: easing the colour never rebuilds the rows
-    fun tvGlow() = tvLit.value.let { Color(it.red * 0.22f + 0.025f, it.green * 0.22f + 0.025f, it.blue * 0.22f + 0.03f) }
-    // Like the best TV apps (Nuvio, Apple TV): the picture fills the top corner opposite the text
-    // and melts into a solid page. The words sit on plain dark (easy to read), and far less is
-    // redrawn as the remote moves — the full-screen moving backdrop was the heaviest thing here.
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(tvGlow()) }) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).fillMaxHeight(0.64f)) {
-            Crossfade(shown, animationSpec = tween(400), label = "bg") { p ->
-                Box(Modifier.fillMaxSize()) {
-                    if (p != null) Img((p.background ?: p.poster)?.replace("/w780/", "/w1280/"), Modifier.fillMaxSize())
-                }
-            }
-            // fade toward the text side (the right, in Arabic) and toward the rows below
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow())) })
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow())) })
+    // Apple TV: the picture of whatever is under the remote fills the whole screen. It darkens toward
+    // the words (right, in Arabic) and toward the rows, with a fine grain so the dark never bands.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Crossfade(shown, animationSpec = tween(450), label = "bg") { p ->
+            if (p != null) Backdrop((p.background ?: p.poster), Modifier.fillMaxSize(), zoom = true, blurUp = false)
         }
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.9f)))
+                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.16f to Color.Transparent, 0.36f to Color.Transparent, 0.58f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black.copy(alpha = 0.95f)))
+            }.grain(),
+        )
 
         Column(Modifier.fillMaxSize()) {
             // Info for the focused title.
-            if (onTab != null) Box(Modifier.padding(top = 18.dp)) { HomeTabs(tab, onTab, g) }
+            if (onTab != null) Box(Modifier.padding(top = 22.dp)) { HomeTabs(tab, onTab, g) }
             Column(
-                Modifier.fillMaxWidth(0.55f).height(if (onTab != null) 200.dp else 230.dp).padding(start = g, top = if (onTab != null) 14.dp else 44.dp),
+                Modifier.fillMaxWidth(0.46f).height(if (onTab != null) 214.dp else 244.dp).padding(start = g, top = if (onTab != null) 22.dp else 48.dp),
             ) {
                 val p = shown
                 if (p != null) {
@@ -498,16 +505,16 @@ private fun TvHome(
                             logo = l
                         }
                     }
-                    TitleArt(p.name, logo, 110.dp, 420.dp, MaterialTheme.typography.displayLarge)
-                    VSpace(8.dp)
-                    Meta(listOf(if (p.type == "series") "مسلسل" else "فيلم", p.year, p.rating?.let { "★ $it" }))
+                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.displayLarge)
+                    VSpace(12.dp)
+                    Meta(listOf(if (p.type == "series") "مسلسل" else "فيلم", p.year, p.badge))
                     if (!p.description.isNullOrBlank()) {
                         VSpace(10.dp)
                         Text(
                             p.description,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = C.Paper.copy(alpha = 0.8f),
-                            maxLines = 3,
+                            color = C.Paper.copy(alpha = 0.82f),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -523,7 +530,7 @@ private fun TvHome(
                         val fr = claim()
                         item("resume") {
                             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                                TvWideRow("متابعة المشاهدة", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { focused = it }
+                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { focused = it }
                             }
                         }
                     }
@@ -569,8 +576,8 @@ private fun TvPosterRow(
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = g, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 14.dp),
+            contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 18.dp),
         ) {
             itemsIndexed(items, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
@@ -597,13 +604,13 @@ private fun TvWideRow(
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = g, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             itemsIndexed(items, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
-                    WideCard(it, 250.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) })
+                    WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) })
                 }
             }
         }
@@ -617,28 +624,49 @@ private fun Modifier.focusRequesterSafe(fr: FocusRequester): Modifier =
 
 private val TabNames = listOf("" to "الكل", "movies" to "أفلام", "series" to "مسلسلات", "anime" to "أنمي", "cartoon" to "كرتون", "arabic" to "عربي")
 
-/** أفلام · مسلسلات · أنمي …: each one a whole home of its own. */
+/** أفلام، مسلسلات، أنمي…: each one a whole home of its own. TV: a frosted pill; phone: quiet words. */
 @Composable
 private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
     val tv = LocalIsTv.current
+    if (tv) {
+        Box(Modifier.padding(horizontal = g)) {
+            Row(
+                Modifier.glass(RoundedCornerShape(50)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TabNames.forEach { (key, name) ->
+                    val on = key == tab
+                    Focusable({ onTab(key) }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
+                        Text(
+                            name,
+                            Modifier.background(if (f) Color.White else if (on) Color.White.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(50))
+                                .padding(horizontal = 18.dp, vertical = 7.dp),
+                            color = if (f) Color.Black else if (on) Color.White else Color.White.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = g),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         items(TabNames.size) { i ->
             val (key, name) = TabNames[i]
             val on = key == tab
-            Focusable({ onTab(key) }, shape = RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
+            Focusable({ onTab(key) }, shape = RoundedCornerShape(6.dp), lift = 1f, ring = false) {
                 Text(
                     name,
-                    Modifier
-                        .background(
-                            when { f -> C.Paper; on -> C.Paper.copy(alpha = 0.92f); else -> Color.White.copy(alpha = 0.1f) },
-                            RoundedCornerShape(50),
-                        )
-                        .padding(horizontal = if (tv) 20.dp else 16.dp, vertical = if (tv) 9.dp else 7.dp),
-                    color = if (f || on) C.Ink950 else C.Paper,
-                    style = MaterialTheme.typography.labelLarge,
+                    Modifier.padding(vertical = 6.dp),
+                    color = if (on) Color.White else Color.White.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 15.sp,
+                        fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f),
+                    ),
                 )
             }
         }

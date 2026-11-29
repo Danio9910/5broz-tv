@@ -8,11 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.fivebroz.android.R
@@ -50,33 +48,18 @@ object C {
     val Danger = Color(0xFFE07A6B)
 }
 
-@OptIn(ExperimentalTextApi::class)
-private fun cairo(w: Int) = Font(
-    R.font.cairo,
-    weight = FontWeight(w),
-    variationSettings = FontVariation.Settings(FontVariation.weight(w)),
-)
-
-@OptIn(ExperimentalTextApi::class)
-private fun cormorant(w: Int) = Font(
-    R.font.cormorant,
-    weight = FontWeight(w),
-    variationSettings = FontVariation.Settings(FontVariation.weight(w)),
-)
-
-val Cairo = FontFamily(cairo(400), cairo(500), cairo(600), cairo(700))
 /**
- * One family everywhere (like Apple TV): the old display names now point at heavy Cairo, so
- * the wordmark, numerals and title cards match the rest of the app.
+ * IBM Plex Sans Arabic everywhere (one family, like Apple TV). The old names stay so callers
+ * don't change: Cairo = the UI family; Cormorant/Amiri = the same family at its heaviest.
  */
-@OptIn(ExperimentalTextApi::class)
-private fun heavy(asked: Int, real: Int) = Font(
-    R.font.cairo,
-    weight = FontWeight(asked),
-    variationSettings = FontVariation.Settings(FontVariation.weight(real)),
-)
-val Cormorant = FontFamily(heavy(400, 800), heavy(500, 800), heavy(600, 800), heavy(700, 900))
-val Amiri = FontFamily(heavy(400, 700), heavy(700, 800))
+private val plexRegular = Font(R.font.plex_regular, FontWeight.Normal)
+private val plexMedium = Font(R.font.plex_medium, FontWeight.Medium)
+private val plexSemi = Font(R.font.plex_semibold, FontWeight.SemiBold)
+private val plexBold = Font(R.font.plex_bold, FontWeight.Bold)
+val Cairo = FontFamily(plexRegular, plexMedium, plexSemi, plexBold,
+    Font(R.font.plex_bold, FontWeight.ExtraBold), Font(R.font.plex_bold, FontWeight.Black))
+val Cormorant = FontFamily(Font(R.font.plex_bold, FontWeight.Normal), Font(R.font.plex_bold, FontWeight.Medium), Font(R.font.plex_bold, FontWeight.SemiBold), Font(R.font.plex_bold, FontWeight.Bold))
+val Amiri = Cormorant
 
 /** Whether we are running on a television (D-pad, 10-foot UI). */
 val LocalIsTv = staticCompositionLocalOf { false }

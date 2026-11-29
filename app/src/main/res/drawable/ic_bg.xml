@@ -3,12 +3,12 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- near-black with a faint warm glow behind the numeral -->
+    <!-- true black with a faint cool light from above -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="54" android:centerY="41" android:gradientRadius="81">
-                <item android:offset="0" android:color="#FF211C15" />
-                <item android:offset="1" android:color="#FF0A0A0B" />
+            <gradient android:type="radial" android:centerX="54" android:centerY="20" android:gradientRadius="90">
+                <item android:offset="0" android:color="#FF24252B" />
+                <item android:offset="1" android:color="#FF000000" />
             </gradient>
         </aapt:attr>
     </path>

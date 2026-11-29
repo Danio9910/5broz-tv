@@ -17,6 +17,7 @@ data class Preview(
     val rating: String? = null,
     val logo: String? = null, // the title's own artwork (wordmark)
     val badge: String? = null, // "جديد", "حلقة جديدة", "قريباً"
+    val posterClean: String? = null, // the poster without its text (hero on phones)
 )
 
 data class Episode(
@@ -104,6 +105,7 @@ private fun parsePreview(o: JSONObject): Preview? {
         rating = o.str("imdbRating"),
         logo = o.str("logo"),
         badge = o.str("badge"),
+        posterClean = o.str("posterClean"),
     )
 }
 

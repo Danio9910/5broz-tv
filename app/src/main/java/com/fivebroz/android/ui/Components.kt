@@ -74,10 +74,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.fivebroz.android.data.Preview
 import com.fivebroz.android.data.Profile
+
+/** Which way the remote last moved (+1 left, -1 right, 0 up/down): the next card tilts in from there. */
+object Dpad { var dir = 0f }
 
 /**
  * The one interactive surface used everywhere.
@@ -112,11 +116,40 @@ fun Focusable(
     val s = animateFloatAsState(target, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lift")
     val fr = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
     val showRing = focused && ring
+    // Apple TV feel: the card that takes focus swings in from the side the remote moved, a band of
+    // light passes over it once, and it rises on a soft shadow. All read while drawing.
+    val sweep = remember { androidx.compose.animation.core.Animatable(1f) }
+    val tilt = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(showRing) {
+        if (showRing && tv) {
+            launch { sweep.snapTo(0f); sweep.animateTo(1f, tween(750)) }
+            tilt.snapTo(Dpad.dir * 7f)
+            tilt.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 180f))
+        }
+    }
     Box(
         modifier
+            .onPreviewKeyEvent { e ->
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) when (e.nativeKeyEvent.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> Dpad.dir = 1f
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> Dpad.dir = -1f
+                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> Dpad.dir = 0f
+                }
+                false
+            }
             .graphicsLayer {
                 scaleX = s.value
                 scaleY = s.value
+                rotationY = tilt.value
+                cameraDistance = 14f * density
+                if (showRing && tv) {
+                    this.shape = shape
+                    shadowElevation = 22.dp.toPx() * ((s.value - 1f) / (lift - 1f).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                    ambientShadowColor = Color.Black
+                    spotShadowColor = Color.Black
+                } else {
+                    shadowElevation = 0f
+                }
             }
             .then(fr)
             .onFocusChanged {
@@ -126,14 +159,24 @@ fun Focusable(
                 if (it.isFocused) onFocus?.invoke()
             }
             .clip(shape)
-            // focus: a light sheen and a fine edge (no hard frame, no costly shadow)
+            // focus: a soft top light, and one band of light passing over the card (no frame)
             .drawWithContent {
                 drawContent()
                 if (showRing) {
-                    drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), end = androidx.compose.ui.geometry.Offset(size.width * 0.7f, size.height * 0.6f)))
+                    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
+                    val t = sweep.value
+                    if (t < 1f) {
+                        val x = (-0.7f + 2.1f * t) * size.width
+                        drawRect(
+                            Brush.linearGradient(
+                                0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.26f), 1f to Color.Transparent,
+                                start = androidx.compose.ui.geometry.Offset(x, 0f),
+                                end = androidx.compose.ui.geometry.Offset(x + size.width * 0.55f, size.height),
+                            ),
+                        )
+                    }
                 }
             }
-            .border(if (showRing) 1.5.dp else 0.dp, if (showRing) Color.White.copy(alpha = 0.55f) else Color.Transparent, shape)
             .then(
                 if (onLongClick == null) {
                     Modifier.clickable(source, indication = null) {
@@ -265,7 +308,7 @@ fun Poster(
     Focusable(
         { Shared.opened = inst; Shared.openedAt = System.currentTimeMillis(); onClick() },
         Modifier.width(width).aspectRatio(2f / 3f).sharedArt(inst.takeIf { Shared.opened == it }),
-        RoundedCornerShape(if (Prefs.profileKids) 20.dp else 8.dp),
+        RoundedCornerShape(if (Prefs.profileKids) 20.dp else 10.dp),
         onFocus = onFocus,
         onLongClick = menu?.let { m -> { m(item) } },
     ) {
@@ -331,8 +374,8 @@ fun Modifier.sharedArt(key: String?): Modifier {
 
 @Composable
 fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(3.dp).background(C.Paper.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(C.Gold))
+    Box(modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
     }
 }
 
@@ -351,7 +394,7 @@ fun WideCard(
     Column(Modifier.width(width)) {
         Focusable(
             { Shared.opened = inst; Shared.openedAt = System.currentTimeMillis(); onClick() }, Modifier.fillMaxWidth().aspectRatio(16f / 9f).sharedArt(inst.takeIf { Shared.opened == it }),
-            RoundedCornerShape(8.dp), onFocus = onFocus,
+            RoundedCornerShape(12.dp), onFocus = onFocus,
             onLongClick = menu?.let { m -> { m(item) } },
         ) {
             Box(Modifier.fillMaxSize().background(C.Ink800)) {
@@ -362,17 +405,15 @@ fun WideCard(
                 Img(frame ?: item.background ?: item.poster, Modifier.fillMaxSize(), item.name)
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f)),
+                        Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)),
                     ),
                 )
-                Text(
-                    item.name,
-                    Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+                // the title's own wordmark when we have it, else its name
+                Box(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = if (progress != null && progress > 0f) 14.dp else 10.dp)) {
+                    if (item.logo != null) TitleArt(item.name, item.logo, 30.dp, width * 0.55f, MaterialTheme.typography.labelLarge)
+                    else Text(item.name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 7.dp).clip(RoundedCornerShape(2.dp)))
             }
         }
         if (subtitle != null) {
@@ -418,7 +459,12 @@ fun posterWidth(): Dp = when {
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = MaterialTheme.typography.titleMedium, color = C.Paper)
+    // Quiet row names: the pictures do the talking.
+    Text(
+        text, modifier = modifier,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, fontSize = if (LocalIsTv.current) 15.sp else 16.sp),
+        color = C.Paper.copy(alpha = 0.74f),
+    )
 }
 
 @Composable
@@ -592,7 +638,7 @@ fun Modifier.kenBurns(): Modifier {
     }
     if (light) return this
     val s = remember { androidx.compose.animation.core.Animatable(1f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { s.animateTo(1.05f, tween(9000, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { s.animateTo(1.06f, tween(20000, easing = androidx.compose.animation.core.LinearEasing)) }
     return this.graphicsLayer {
         scaleX = s.value
         scaleY = s.value
@@ -701,4 +747,56 @@ fun OneTimeTip(key: String, text: String, modifier: Modifier = Modifier) {
             Text("حسناً", color = C.Ink950, style = MaterialTheme.typography.labelLarge)
         }
     }
+}
+
+
+// ---------- the premium layer: grain, blur-up artwork, glass ----------
+
+/** A fine film grain. Drawn over gradients it also breaks up the colour steps (banding) TVs show. */
+private val grainBitmap: androidx.compose.ui.graphics.ImageBitmap by lazy {
+    val n = 96
+    val r = java.util.Random(7)
+    val px = IntArray(n * n) { val v = 96 + r.nextInt(128); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+    android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+private val grainBrush by lazy {
+    androidx.compose.ui.graphics.ShaderBrush(
+        androidx.compose.ui.graphics.ImageShader(grainBitmap, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated),
+    )
+}
+fun Modifier.grain(alpha: Float = 0.045f): Modifier = this.drawWithContent {
+    drawContent()
+    drawRect(grainBrush, alpha = alpha, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
+}
+
+private val sizeRx = Regex("/t/p/(w\\d+|original)/")
+
+/**
+ * Big artwork that never pops in from grey: a tiny copy shows at once (soft, like a blur), the
+ * sharp one fades over it. `zoom` adds the slow 20-second push-in.
+ */
+@Composable
+fun Backdrop(url: String?, modifier: Modifier = Modifier, zoom: Boolean = false, blurUp: Boolean = true, sharp: String = "w1280") {
+    if (url == null) { Box(modifier.background(C.Ink800)); return }
+    val big = url.replace(sizeRx, "/t/p/$sharp/")
+    Box(modifier.then(if (zoom) Modifier.kenBurns() else Modifier)) {
+        if (blurUp) Img(url.replace(sizeRx, "/t/p/w300/"), Modifier.fillMaxSize(), fade = false)
+        Img(big, Modifier.fillMaxSize(), fade = true)
+    }
+}
+
+/** Frosted surface for menus, chips and secondary buttons. */
+fun Modifier.glass(shape: Shape, strength: Float = 1f): Modifier = this
+    .background(Color(0xFF2A2A2E).copy(alpha = 0.55f * strength), shape)
+    .background(Color.White.copy(alpha = 0.07f * strength), shape)
+    .border(0.6.dp, Color.White.copy(alpha = 0.12f * strength), shape)
+
+/** "يخلص الساعة 11:42 م": when the film ends if it starts (or resumes) now. */
+fun endsAtText(runtime: String?, progress: Float = 0f, series: Boolean = false): String? {
+    val mins = runtime?.filter { it.isDigit() }?.toIntOrNull()?.takeIf { it in 5..400 } ?: return null
+    val left = (mins * (1f - progress.coerceIn(0f, 0.98f))).toLong()
+    val t = java.time.LocalTime.now().plusMinutes(left)
+    val h = (t.hour % 12).let { if (it == 0) 12 else it }
+    val ampm = if (t.hour < 12) "ص" else "م"
+    return (if (series) "الحلقة تخلص" else "يخلص") + " الساعة " + "%d:%02d %s".format(java.util.Locale.US, h, t.minute, ampm)
 }

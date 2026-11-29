@@ -161,9 +161,9 @@ enum class Tab(val label: String, val icon: ImageVector) {
 /** Horizontal page margin. On TV the side rail takes the first 80dp. */
 @Composable
 fun gutter(): Dp = when {
-    LocalIsTv.current -> 40.dp
-    LocalIsTablet.current -> 28.dp
-    else -> 16.dp
+    LocalIsTv.current -> 52.dp // wider margins: the room around things is part of the look
+    LocalIsTablet.current -> 32.dp
+    else -> 20.dp
 }
 
 private val RAIL = 80.dp
@@ -449,7 +449,7 @@ fun PhoneHeader(solid: () -> Float, onProfile: () -> Unit, onPick: (() -> Unit)?
             .drawBehind {
                 val v = solid()
                 // fully opaque once scrolled, so nothing from the banner shows through
-                drawRect(Brush.verticalGradient(listOf(C.Ink950.copy(alpha = 0.55f + 0.45f * v), C.Ink950.copy(alpha = v))))
+                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f + 0.8f * v), Color.Black.copy(alpha = v))))
             }
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),

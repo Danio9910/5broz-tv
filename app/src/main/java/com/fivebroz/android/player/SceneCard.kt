@@ -26,7 +26,7 @@ object SceneCard {
             shader = LinearGradient(0f, h * 0.45f, 0f, h.toFloat(), Color.TRANSPARENT, Color.argb(220, 0, 0, 0), Shader.TileMode.CLAMP)
         }
         c.drawRect(0f, h * 0.45f, w.toFloat(), h.toFloat(), shade)
-        val arabic = runCatching { ResourcesCompat.getFont(ctx, R.font.amiri_bold) }.getOrNull()
+        val arabic = runCatching { ResourcesCompat.getFont(ctx, R.font.plex_bold) }.getOrNull()
         val pad = w * 0.05f
         if (line.isNotBlank()) {
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -57,7 +57,7 @@ object SceneCard {
         val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(0xD4, 0xAF, 0x6A)
             textSize = w * 0.032f
-            typeface = runCatching { ResourcesCompat.getFont(ctx, R.font.cormorant) }.getOrNull()
+            typeface = runCatching { ResourcesCompat.getFont(ctx, R.font.plex_bold) }.getOrNull()
         }
         c.drawText("5broz", pad, pad + mark.textSize, mark)
         return out

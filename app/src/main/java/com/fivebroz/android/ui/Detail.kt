@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -384,14 +386,11 @@ private fun PhoneDetail(
     var pickSeason by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     val tablet = LocalIsTablet.current
-    val headH = (minOf(LocalConfiguration.current.screenWidthDp.toFloat(), 460f) * 1.2f).dp
+    val cfgW = LocalConfiguration.current.screenWidthDp.toFloat()
+    // the picture, edge to edge (a tablet keeps the whole wide still)
+    val headH = if (tablet) (cfgW * 0.5f).coerceAtMost(520f).dp else (cfgW * 1.16f).dp
 
-    val glow = rememberGlow(Cuts.now(d.base.id)?.poster ?: d.base.poster ?: d.base.background)
-    Box(
-        Modifier.fillMaxSize().background(C.Ink950).background(
-            Brush.verticalGradient(0f to glow.copy(alpha = 0.5f), 0.45f to glow.copy(alpha = 0.1f), 0.8f to C.Ink950),
-        ),
-    ) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         val headPx = with(density) { headH.toPx() }
@@ -405,34 +404,40 @@ private fun PhoneDetail(
             item("head") {
                 val artKey = remember { Shared.fresh() }
                 val resuming = resumeVideo == m.mainVideo && resumeProgress > 0f
-                FilmCard(
-                    id = d.base.id,
-                    poster = d.base.poster ?: d.base.background,
-                    glow = { glow },
-                    playLabel = m.mainText,
-                    playSub = if (resuming) remainingText(d, resumeProgress) else null,
-                    onPlay = if (m.mainText != null && m.mainVideo != null) ({ play(m.mainVideo, m.mainLabel, null) }) else null,
-                    modifier = Modifier.statusBarsPadding().padding(horizontal = g),
-                    maxWidth = if (tablet) 460.dp else 440.dp,
-                    topRoom = 52.dp,
-                    artModifier = Modifier.sharedArt(artKey),
-                ) {
-                    if (resuming) {
-                        Box(Modifier.padding(horizontal = 40.dp)) { ProgressLine(resumeProgress) }
-                        VSpace(14.dp)
+                Box(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().height(headH).clipToBounds()) {
+                        Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
+                        Box(
+                            Modifier.fillMaxSize().drawBehind {
+                                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black))
+                            }.grain(),
+                        )
                     }
-                    TitleArt(d.base.name, d.base.logo, 64.dp, 250.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp), center = true, modifier = Modifier.padding(horizontal = 20.dp), mono = true)
-                    VSpace(8.dp)
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = headH - (if (tablet) 120.dp else 150.dp)).padding(horizontal = g),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                    TitleArt(d.base.name, d.base.logo, 84.dp, 260.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp), center = true, modifier = Modifier.padding(horizontal = 20.dp))
+                    VSpace(10.dp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        d.base.rating?.let { Text("★ $it", color = C.Gold, style = MaterialTheme.typography.labelLarge) }
-                        Meta(listOf(d.base.year, d.runtime, if (m.seasons.size > 1) "${m.seasons.size} مواسم" else null))
+                        Meta(listOf(d.base.year, d.genres.firstOrNull(), d.runtime, if (m.seasons.size > 1) "${m.seasons.size} مواسم" else null))
                         d.certification?.let { CertBadge(it) }
                     }
-                    guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 6.dp, start = 20.dp, end = 20.dp), color = if (d.guide.values.any { v -> v >= 2 }) C.Gold else C.Muted, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 6.dp, start = 20.dp, end = 20.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     if (m.mainText == null && (available == false || !m.canPlay)) {
                         Text(unavailableText(m), Modifier.padding(top = 10.dp, start = 20.dp, end = 20.dp), color = C.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
-                    VSpace(14.dp)
+                    VSpace(16.dp)
+                    if (m.mainText != null && m.mainVideo != null) {
+                        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+                            GoldButton(m.mainText, { play(m.mainVideo, m.mainLabel, null) }, fill = true, icon = Icons.Play)
+                            if (resuming) { VSpace(10.dp); ProgressLine(resumeProgress, Modifier.clip(RoundedCornerShape(2.dp))) }
+                        }
+                        (endsAtText(d.runtime, if (resuming) resumeProgress else 0f, m.episodes.isNotEmpty()) ?: if (resuming) remainingText(d, resumeProgress) else null)?.let {
+                            Text(it, Modifier.padding(top = 10.dp), color = C.Paper.copy(alpha = 0.62f), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    VSpace(12.dp)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         val w = Modifier.weight(1f)
                         // Four clear actions; the rest live under "more".
@@ -444,6 +449,7 @@ private fun PhoneDetail(
                         )
                         x.onTrailer?.let { ActionIcon(Icons.Trailer, "الإعلان", it, modifier = w) }
                         ActionIcon(Icons.More, "المزيد", { x.openSheet("more") }, modifier = w)
+                    }
                     }
                 }
             }
@@ -463,7 +469,7 @@ private fun PhoneDetail(
                             )
                         }
                     }
-                    if (d.cast.isNotEmpty()) {
+                    if (d.cast.isNotEmpty() && d.people.isEmpty()) {
                         VSpace(10.dp)
                         Text("بطولة: " + d.cast.take(4).joinToString("، "), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -638,7 +644,7 @@ private fun LazyListScope.episodeItems(
         Focusable({ onPlay(e) }, Modifier.fillMaxWidth(), RoundedCornerShape(0.dp), lift = 1f, ring = false) {
             Column(Modifier.fillMaxWidth().padding(horizontal = g, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clipRounded(6.dp).background(C.Ink800)) {
+                    Box(Modifier.width(152.dp).aspectRatio(16f / 9f).clipRounded(8.dp).background(C.Ink800)) {
                         if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && e.id !in finished && e.id != resumeVideo) Modifier.blur(14.dp) else Modifier))
                         RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
                         Box(
@@ -690,38 +696,40 @@ private fun TvDetail(
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playFr.requestFocus() } }
 
-    val glow = rememberGlow(Cuts.now(d.base.id)?.poster ?: d.base.poster ?: d.base.background)
     val artKey = remember { Shared.fresh() }
-    Box(Modifier.fillMaxSize().background(C.Ink950)) {
-        Img(d.base.background ?: d.base.poster, Modifier.fillMaxSize().graphicsLayer { alpha = 0.35f })
+    // The film's picture fills the screen (Apple TV), darkening toward the words and the rows.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
         TrailerBackground(d.trailer, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(glow.copy(alpha = 0.32f), C.Ink950.copy(alpha = 0.78f)), radius = 1400f)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Ink950)))
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to Color.Black.copy(alpha = 0.66f), 1f to Color.Black.copy(alpha = 0.92f)))
+                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black))
+            }.grain(),
+        )
 
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
             item("head") {
-                Row(Modifier.fillMaxWidth().padding(start = g, end = g, top = 28.dp, bottom = 18.dp), verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f).padding(bottom = 30.dp)) {
-                        TitleArt(d.base.name, d.base.logo, 110.dp, 420.dp, MaterialTheme.typography.displayLarge)
-                        VSpace(10.dp)
+                Row(Modifier.fillMaxWidth().padding(start = g, end = g, top = 64.dp, bottom = 18.dp), verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.fillMaxWidth(0.5f).padding(bottom = 20.dp)) {
+                        TitleArt(d.base.name, d.base.logo, 120.dp, 400.dp, MaterialTheme.typography.displayLarge)
+                        VSpace(14.dp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            d.base.rating?.let { Text("★ $it", color = C.Gold, style = MaterialTheme.typography.labelLarge) }
-                            Meta(listOf(d.base.year, d.runtime, d.genres.take(3).joinToString("، ").takeIf { it.isNotBlank() }))
+                            Meta(listOf(d.base.year, d.runtime, d.genres.take(2).joinToString("، ").takeIf { it.isNotBlank() }))
                             d.certification?.let { CertBadge(it) }
                         }
                         ratingsLine(d.ratings)?.let { Text(it, Modifier.padding(top = 4.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 4.dp), color = if (d.guide.values.any { v -> v >= 2 }) C.Gold else C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         if (!d.base.description.isNullOrBlank()) {
                             VSpace(12.dp)
-                            Text(d.base.description, style = MaterialTheme.typography.bodyLarge, color = C.Paper.copy(alpha = 0.86f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            Text(d.base.description, style = MaterialTheme.typography.bodyLarge, color = C.Paper.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
-                        if (d.cast.isNotEmpty()) {
-                            VSpace(8.dp)
-                            Text("بطولة: " + d.cast.take(5).joinToString("، "), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        VSpace(20.dp)
+                        VSpace(22.dp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (m.mainText != null && m.mainVideo != null) {
+                                GoldButton(m.mainText, { play(m.mainVideo, m.mainLabel, null) }, focusRequester = playFr, icon = Icons.Play)
+                            }
                             GoldButton(
                                 if (saved) "في قائمتي" else "قائمتي", toggleSaved, filled = false,
                                 icon = if (saved) Icons.Check else Icons.Plus,
@@ -734,25 +742,15 @@ private fun TvDetail(
                             x.onTrailer?.let { GoldButton("الإعلان", it, filled = false, icon = Icons.Trailer) }
                             GoldButton("المزيد", { x.openSheet("more") }, filled = false, icon = Icons.More)
                         }
+                        if (m.mainText != null) endsAtText(d.runtime, 0f, m.episodes.isNotEmpty())?.let {
+                            VSpace(14.dp)
+                            Text(it, color = C.Paper.copy(alpha = 0.62f), style = MaterialTheme.typography.labelMedium)
+                        }
                         if (available == false || !m.canPlay) {
                             VSpace(12.dp)
                             Text(unavailableText(m), color = C.Muted, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(48.dp))
-                    FilmCard(
-                        id = d.base.id,
-                        poster = d.base.poster ?: d.base.background,
-                        glow = { glow },
-                        playLabel = m.mainText,
-                        playSub = null,
-                        onPlay = if (m.mainText != null && m.mainVideo != null) ({ play(m.mainVideo, m.mainLabel, null) }) else null,
-                        modifier = Modifier.width(250.dp),
-                        maxWidth = 250.dp,
-                        topRoom = 12.dp,
-                        artModifier = Modifier.sharedArt(artKey),
-                        playFocus = if (m.mainText != null) playFr else null,
-                    ) {}
                 }
             }
             if (m.episodes.isNotEmpty()) {

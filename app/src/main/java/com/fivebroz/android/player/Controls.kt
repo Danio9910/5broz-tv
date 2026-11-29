@@ -1,5 +1,6 @@
 package com.fivebroz.android.player
 
+import com.fivebroz.android.ui.glass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -361,7 +362,7 @@ private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.tvChoices = emptyList() } },
     ) {
         Column(
-            Modifier.align(Alignment.Center).width(340.dp).background(C.Ink900, RoundedCornerShape(16.dp)).padding(20.dp),
+            Modifier.align(Alignment.Center).width(340.dp).glass(RoundedCornerShape(16.dp), 1.6f).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("أي تلفزيون؟", style = MaterialTheme.typography.titleLarge)
@@ -499,7 +500,7 @@ private fun SpeedPanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.speedOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(300.dp).background(C.Ink900)
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(300.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -636,7 +637,7 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.subsOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp).background(C.Ink900)
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -729,7 +730,7 @@ private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.chatOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp).background(C.Ink900)
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -754,7 +755,7 @@ private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (ui.messages.isEmpty()) Text("لا رسائل بعد.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
                 ui.messages.forEach { m ->
-                    Column(Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(m.sender ?: "ضيف", color = C.Gold, style = MaterialTheme.typography.labelMedium)
                         Text(m.body, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -802,7 +803,7 @@ private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.audioOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp).background(C.Ink900)
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -837,7 +838,7 @@ private fun MorePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
             .pointerInput(Unit) { detectTapGestures { ui.moreOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp).background(C.Ink900).padding(22.dp),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("المزيد", style = MaterialTheme.typography.titleLarge)
@@ -880,7 +881,7 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
             .pointerInput(Unit) { detectTapGestures { ui.episodesOpen = false } },
     ) {
-        Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp).background(C.Ink900).padding(22.dp)) {
+        Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f).padding(22.dp)) {
             Text("الحلقات", style = MaterialTheme.typography.titleLarge)
             VSpace(8.dp)
             if (seasons.size > 1) {

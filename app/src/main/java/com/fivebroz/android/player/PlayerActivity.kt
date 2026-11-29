@@ -720,7 +720,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 CaptionStyleCompat(
                     color, if (box) AColor.argb(170, 0, 0, 0) else AColor.TRANSPARENT, AColor.TRANSPARENT,
                     if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE, AColor.BLACK,
-                    ResourcesCompat.getFont(this@PlayerActivity, R.font.cairo),
+                    ResourcesCompat.getFont(this@PlayerActivity, R.font.plex_medium),
                 ),
             )
             setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * com.fivebroz.android.data.Prefs.subScale)

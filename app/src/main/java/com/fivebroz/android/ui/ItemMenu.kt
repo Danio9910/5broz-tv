@@ -155,7 +155,7 @@ private fun ItemMenu(item: Preview, onOpen: (Preview) -> Unit, onDismiss: () -> 
 
     if (LocalIsTv.current) {
         Dialog(onDismissRequest = onDismiss) {
-            Box(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(18.dp)).background(C.Ink900).padding(top = 20.dp)) { body() }
+            Box(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(18.dp)).glass(RoundedCornerShape(18.dp), 1.7f).padding(top = 20.dp)) { body() }
         }
     } else {
         ModalBottomSheet(
@@ -207,7 +207,7 @@ fun ActionSheet(title: String, items: List<SheetItem>, onDismiss: () -> Unit) {
     }
     if (LocalIsTv.current) {
         Dialog(onDismissRequest = onDismiss) {
-            Box(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(18.dp)).background(C.Ink900).padding(top = 20.dp)) { body() }
+            Box(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(18.dp)).glass(RoundedCornerShape(18.dp), 1.7f).padding(top = 20.dp)) { body() }
         }
     } else {
         ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Ink900) { Box(Modifier.navigationBarsPadding()) { body() } }
