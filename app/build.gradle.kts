@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -82,13 +85,13 @@ val fetchTorrServer by tasks.registering {
     val outDir = layout.buildDirectory.dir("torrserver-jni")
     outputs.dir(outDir)
     doLast {
-        fun sha(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        fun sha(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
         torrServerBins.forEach { (abi, bin) ->
             val (name, want) = bin
             val out = outDir.get().file("$abi/libtorrserver.so").asFile
             if (out.exists() && sha(out) == want) return@forEach
             out.parentFile.mkdirs()
-            java.net.URI("https://github.com/YouROK/TorrServer/releases/download/$torrServerRelease/$name").toURL().openStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            URI("https://github.com/YouROK/TorrServer/releases/download/$torrServerRelease/$name").toURL().openStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
             check(sha(out) == want) { "TorrServer $name checksum mismatch" }
         }
     }
