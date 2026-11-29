@@ -389,7 +389,7 @@ private fun PhoneDetail(
     val glow = rememberGlow(Cuts.now(d.base.id)?.poster ?: d.base.poster ?: d.base.background)
     Box(
         Modifier.fillMaxSize().background(C.Ink950).background(
-            Brush.verticalGradient(0f to glow.copy(alpha = 0.85f), 0.45f to glow.copy(alpha = 0.18f), 0.8f to C.Ink950),
+            Brush.verticalGradient(0f to glow.copy(alpha = 0.5f), 0.45f to glow.copy(alpha = 0.1f), 0.8f to C.Ink950),
         ),
     ) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
