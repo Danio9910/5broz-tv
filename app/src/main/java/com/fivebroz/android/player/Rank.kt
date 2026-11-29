@@ -110,6 +110,8 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
         val single = Regex("""\bs\d{1,2}\s*e\d{1,3}\b|\b\d{1,2}x\d{2}\b""").containsMatchIn(torrentName)
         if (single) score += 20 else if (pack) score -= 40
     }
+    // Remuxes stream at disc bitrates (30–40 Mb/s) and often carry DTS-HD/TrueHD audio: slow to start.
+    if (Regex("""\bremux\b""").containsMatchIn(low)) score -= 45
     return StreamInfo(
         stream = s,
         quality = quality,

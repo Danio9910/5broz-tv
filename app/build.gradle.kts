@@ -72,6 +72,15 @@ android {
     // extracted (legacy packaging) because it is executed, not loaded.
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("torrserver-jni"))
     packaging { jniLibs { useLegacyPackaging = true } }
+    // Published builds: one APK per processor family (the engine alone is ~24 MB each).
+    splits {
+        abi {
+            isEnable = project.hasProperty("abiSplit")
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
+        }
+    }
 }
 
 // TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
