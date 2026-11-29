@@ -36,7 +36,13 @@ object StreamPrefetch {
                 val top = rank(job.await(), isTv).map { it.stream }.filter { it.url == null && it.infoHash != null }
                     .sortedByDescending { it.infoHash == last }.take(3)
                 if (top.isNotEmpty()) {
-                    Torrents.get(app).prefetch(top.map { com.fivebroz.torrent.TorrentEngine.magnet(it.infoHash!!, it.trackers) })
+                    val magnets = top.map { com.fivebroz.torrent.TorrentEngine.magnet(it.infoHash!!, it.trackers) }
+                    if (TorrServer.start(app)) {
+                        // TorrServer: asking for the stats adds each torrent and fetches its file list
+                        magnets.forEach { m -> launch { TorrServer.stat(m) } }
+                    } else {
+                        Torrents.get(app).prefetch(magnets)
+                    }
                 }
             } catch (t: Throwable) {
                 Log.w("5broz", "prefetch failed: $t")
@@ -65,7 +71,8 @@ object StreamPrefetch {
             // after the first screens have drawn — it competes for the CPU on modest phones
             kotlinx.coroutines.delay(4000)
             try {
-                Torrents.get(app).warmUp()
+                // TorrServer when it runs on this device; the old engine otherwise
+                if (!TorrServer.start(app)) Torrents.get(app).warmUp()
             } catch (t: Throwable) {
                 Log.w("5broz", "engine warm-up failed: $t")
             }

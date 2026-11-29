@@ -1,0 +1,91 @@
+package com.fivebroz.android.player
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * TorrServer (github.com/YouROK/TorrServer, GPL-3.0) as our streaming engine: it reached the
+ * first MB in a median 2 s where our libtorrent engine took 5.5 s (13 s mid-file), measured
+ * side by side on the same torrents. It runs as a small local server, bound to this device
+ * only (127.0.0.1), shipped inside the APK as libtorrserver.so so Android lets us run it.
+ * If it can't start, the player falls back to the old engine.
+ */
+object TorrServer {
+    const val PORT = 18990
+    private const val BASE = "http://127.0.0.1:$PORT"
+    @Volatile private var proc: Process? = null
+    @Volatile private var ok: Boolean? = null
+
+    data class Opened(val hash: String, val url: String, val fileName: String, val fileSize: Long)
+    data class Stat(val peers: Int, val seeds: Int, val bytesPerSec: Long, val files: List<Triple<Int, String, Long>>)
+
+    private fun http(method: String, path: String, body: String? = null, timeout: Int = 8000): String? = runCatching {
+        (URL(BASE + path).openConnection() as HttpURLConnection).run {
+            requestMethod = method; connectTimeout = 2000; readTimeout = timeout
+            if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json"); outputStream.use { it.write(body.toByteArray()) } }
+            if (responseCode !in 200..299) null else inputStream.use { String(it.readBytes()) }
+        }
+    }.getOrNull()
+
+    private fun alive() = http("GET", "/echo", timeout = 1500) != null
+
+    /** Starts the server once per app run (cheap to call again). Returns whether it is usable. */
+    @Synchronized
+    fun start(ctx: Context): Boolean {
+        if (ok == true && alive()) return true
+        val bin = File(ctx.applicationInfo.nativeLibraryDir, "libtorrserver.so")
+        if (!bin.exists()) { ok = false; return false }
+        if (alive()) { ok = true; return true } // left running by an earlier process of ours
+        return runCatching {
+            val dir = File(ctx.filesDir, "torrserver").apply { mkdirs() }
+            proc = ProcessBuilder(bin.absolutePath, "-p", "$PORT", "-i", "127.0.0.1", "-d", dir.absolutePath, "-k")
+                .redirectErrorStream(true)
+                .redirectOutput(File(ctx.cacheDir, "torrserver.log"))
+                .start()
+            var up = false
+            repeat(40) { if (!up) { Thread.sleep(150); up = alive() } }
+            ok = up
+            Log.i("5broz", "torrserver ${if (up) "up" else "did not start"}")
+            up
+        }.getOrElse { Log.w("5broz", "torrserver start failed: $it"); ok = false; false }
+    }
+
+    val usable: Boolean get() = ok == true
+    /** null: not tried yet; false: can't run here (the old engine takes over). */
+    val state: Boolean? get() = ok
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    fun stat(magnet: String): Stat? {
+        val j = http("GET", "/stream/x?link=${enc(magnet)}&stat", timeout = 15000)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val files = j.optJSONArray("file_stats")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.optInt("id"), it.optString("path"), it.optLong("length")) }
+        } ?: emptyList()
+        return Stat(j.optInt("active_peers"), j.optInt("connected_seeders"), j.optDouble("download_speed", 0.0).toLong(), files)
+    }
+
+    private val VIDEO = Regex("""\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv)$""", RegexOption.IGNORE_CASE)
+
+    /** The file to play: the one the addon pointed at (0-based), else the largest video. */
+    fun pick(files: List<Triple<Int, String, Long>>, fileIdx: Int?): Triple<Int, String, Long>? {
+        val byIdx = fileIdx?.let { i -> files.firstOrNull { it.first == i + 1 } }?.takeIf { VIDEO.containsMatchIn(it.second) }
+        return byIdx ?: files.filter { VIDEO.containsMatchIn(it.second) }.maxByOrNull { it.third } ?: files.maxByOrNull { it.third }
+    }
+
+    fun playUrl(magnet: String, id: Int, name: String) =
+        "$BASE/stream/${enc(name.substringAfterLast('/')).replace("+", "%20")}?link=${enc(magnet)}&index=$id&play"
+
+    fun isOurs(url: String) = url.startsWith("$BASE/")
+
+    /** Drop a torrent and what it cached. */
+    fun remove(hash: String) { http("POST", "/torrents", """{"action":"rem","hash":"${hash.lowercase()}"}""") }
+
+    suspend fun removeAsync(hash: String) = withContext(Dispatchers.IO) { remove(hash) }
+}

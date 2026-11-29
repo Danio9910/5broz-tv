@@ -12,8 +12,8 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "4.19"
+        versionCode = 50
+        versionName = "4.20"
     }
 
     // The keystore is committed; its password lives only in the CI secret
@@ -65,7 +65,35 @@ android {
         compose = true
         buildConfig = true
     }
+    // TorrServer ships as a "native library" so Android installs it where apps may run it;
+    // extracted (legacy packaging) because it is executed, not loaded.
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("torrserver-jni"))
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
+
+// TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
+val torrServerRelease = "MatriX.152"
+val torrServerBins = mapOf(
+    "arm64-v8a" to ("TorrServer-android-arm64" to "168045641261c30cef6ce035ad0d14cda74b143f242f844a0733b04680401522"),
+    "armeabi-v7a" to ("TorrServer-android-arm7" to "b0268b7394aa070b9272d94314dddc39d986f20dffb7ce582514a301fe15f486"),
+    "x86_64" to ("TorrServer-android-amd64" to "f57e5b4df291cb6c66e669818350388b71c90ca5429e23b002bda5d921ef4810"),
+)
+val fetchTorrServer by tasks.registering {
+    val outDir = layout.buildDirectory.dir("torrserver-jni")
+    outputs.dir(outDir)
+    doLast {
+        fun sha(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        torrServerBins.forEach { (abi, bin) ->
+            val (name, want) = bin
+            val out = outDir.get().file("$abi/libtorrserver.so").asFile
+            if (out.exists() && sha(out) == want) return@forEach
+            out.parentFile.mkdirs()
+            java.net.URI("https://github.com/YouROK/TorrServer/releases/download/$torrServerRelease/$name").toURL().openStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            check(sha(out) == want) { "TorrServer $name checksum mismatch" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchTorrServer) }
 
 // Test (debug) builds report version 1, so the emulator test always gets offered
 // the published update and can exercise the real download flow.

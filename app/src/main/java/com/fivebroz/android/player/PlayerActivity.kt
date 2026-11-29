@@ -960,7 +960,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
-                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary() })
+                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + (traceNote ?: (Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary())) })
                         }
                         if (state == Player.STATE_READY && overlay is Overlay.Loading) overlay = Overlay.None
                         if (state == Player.STATE_READY && syncedFor != currentUrl) {
@@ -998,7 +998,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val headers = currentHeaders
         val file = currentFile
         lifecycleScope.launch {
-            val size = if (url.startsWith("http://127.0.0.1")) engine.fileSize else SubSync.size(url, headers)
+            val size = if (TorrServer.isOurs(url)) tsSize.takeIf { it > 0 } else if (url.startsWith("http://127.0.0.1")) engine.fileSize else SubSync.size(url, headers)
             val hash = size?.let { SubSync.hash(url, it, headers) }
             Log.i("5broz", "autosync hash=$hash size=$size file=$file")
             if (hash == null && file == null) return@launch
@@ -1178,6 +1178,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         player?.stop()
         if (overlay !is Overlay.Loading) overlay = Overlay.Loading("نجهّز الفيلم… ثواني")
+        if (TorrServer.state != false) { tsPlay(group, positionSec); return }
         torrentJob = lifecycleScope.launch {
             // Live progress while peers are found and the first pieces arrive.
             val ticker = launch {
@@ -1244,12 +1245,94 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
     }
 
+    private var tsHash: String? = null
+    private var tsName = ""
+    private var tsSize = 0L
+    private var traceNote: String? = null
+
+    /**
+     * TorrServer: ask the top three (in ranking order) for their file lists at once; the
+     * best-ranked one that has its list and someone sending wins, the others are dropped.
+     */
+    private fun tsPlay(group: List<Int>, positionSec: Long) {
+        val race = group.take(3)
+        torrentJob = lifecycleScope.launch {
+            if (!withContext(Dispatchers.IO) { TorrServer.start(this@PlayerActivity) }) {
+                Log.w("5broz", "torrserver unavailable — old engine")
+                playNextGroup(positionSec)
+                return@launch
+            }
+            stopTorrent()
+            val t0 = System.currentTimeMillis()
+            val magnets = race.map { i -> candidates[i].let { TorrentEngine.magnet(it.infoHash!!, it.trackers) } }
+            var winner = -1
+            var file: Triple<Int, String, Long>? = null
+            var last: TorrServer.Stat? = null
+            val limit = if (resumeFraction > 0f) 50_000L else 60_000L
+            while (winner < 0 && System.currentTimeMillis() - t0 < limit) {
+                val stats = withContext(Dispatchers.IO) { magnets.map { m -> async { TorrServer.stat(m) } }.map { it.await() } }
+                for ((k, st) in stats.withIndex()) {
+                    if (st != null && st.files.isNotEmpty() && st.peers > 0) {
+                        winner = k; file = TorrServer.pick(st.files, candidates[race[k]].fileIdx); last = st; break
+                    }
+                }
+                if (winner < 0) {
+                    val best = stats.filterNotNull().maxByOrNull { it.peers }
+                    val secs = (System.currentTimeMillis() - t0) / 1000
+                    if (overlay is Overlay.Loading) overlay = Overlay.Loading(
+                        when {
+                            secs < 4 -> "نجهّز الفيلم… ثواني"
+                            best != null && best.peers > 0 -> "لقينا ${best.peers} مصدر يرفعون… لحظات"
+                            secs < 25 -> "ندوّر على مصدر شغّال…"
+                            else -> "المصادر بطيئة الحين — نكمل نجرّب"
+                        },
+                    )
+                    delay(400)
+                }
+            }
+            // drop the ones that didn't win
+            for ((k, i) in race.withIndex()) if (k != winner) candidates[i].infoHash?.let { h -> launch(Dispatchers.IO) { TorrServer.remove(h) } }
+            val f = file
+            if (winner < 0 || f == null) {
+                tried += race
+                traceNote = "ts: none of ${race.size} had a peer in ${limit / 1000}s"
+                raceNote = traceNote ?: ""
+                playNextGroup(positionSec)
+                return@launch
+            }
+            val c = candidates[race[winner]]
+            tried += race[winner]
+            currentKey = c.infoHash
+            currentTitle = c.title.replace("\n", " ")
+            tsHash = c.infoHash
+            tsName = f.second.substringAfterLast('/')
+            tsSize = f.third
+            PlayTiming.firstPiece(race.size)
+            traceNote = "ts win=$winner peers=${last?.peers} seeds=${last?.seeds} rate=${(last?.bytesPerSec ?: 0) / 1024}KB/s file=${"%.1f".format(java.util.Locale.US, f.third / 1e9)}GB"
+            Log.i("5broz", "TIMING torrserver ready in ${System.currentTimeMillis() - t0} ms (#${race[winner]} of ${race.size}) total ${System.currentTimeMillis() - launchedAt} ms file=$tsName")
+            awaitSubs(1200)
+            overlay = Overlay.Loading("يبدأ الحين…")
+            playUrl(TorrServer.playUrl(magnets[winner], f.first, tsName), positionSec)
+            // No picture in 45 s: this source isn't delivering — next.
+            delay(45_000)
+            if (overlay is Overlay.Loading) {
+                Log.w("5broz", "torrserver stream too slow, trying the next source")
+                tryNext()
+            }
+        }
+    }
+
     private suspend fun awaitSubs(ms: Long) {
         subs = withTimeoutOrNull(ms) { subsAsync?.await() } ?: subs
     }
 
     private fun stopTorrent() {
-        lifecycleScope.launch(Dispatchers.IO) { engine.close() }
+        val h = tsHash
+        tsHash = null
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (h != null) TorrServer.remove(h)
+            if (TorrServer.state != true) engine.close()
+        }
     }
 
     private val torrentSupported: Boolean by lazy {
@@ -1307,7 +1390,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             subRef = null
         }
         currentHeaders = headers
-        currentFile = if (url.startsWith("http://127.0.0.1")) engine.fileName.takeIf { it.isNotBlank() }
+        currentFile = if (TorrServer.isOurs(url)) tsName.takeIf { it.isNotBlank() } else if (url.startsWith("http://127.0.0.1")) engine.fileName.takeIf { it.isNotBlank() }
             else candidates.firstOrNull { it.url == url }?.filename ?: Uri.parse(url).lastPathSegment
         player?.release()
         val p = buildPlayer(headers)
@@ -1504,7 +1587,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") }, runCatching { Torrents.get(this).raceSummary }.getOrNull())
         torrentJob?.cancel()
         partyJob?.cancel()
-        Thread { engine.close() }.start()
+        val h = tsHash
+        Thread { if (h != null) TorrServer.remove(h); if (TorrServer.state != true) engine.close() }.start()
         saveJob?.cancel()
         nextJob?.cancel()
         session?.release()
