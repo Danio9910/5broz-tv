@@ -106,7 +106,7 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     // pieces, a swarm busy with exactly this file). The torrent's name is the title's first line.
     if (s.url == null) {
         val torrentName = s.title.lineSequence().firstOrNull()?.lowercase() ?: ""
-        val pack = Regex("""\b(complete|collection|pack|seasons?\s*\d+\s*(-|to|&)\s*\d+)\b|\bs\d{1,2}\s*-\s*s?\d{1,2}\b|\bseason\s*\d+\b(?!.*\be\d)|\bs\d{2}\b(?!\s*e\d)""").containsMatchIn(torrentName)
+        val pack = Regex("""\b(sezon|saison|temporada|staffel|stagione)\b|\b(19|20)\d{2}\s*-\s*(19|20)\d{2}\b|\b(complete|collection|pack|seasons?\s*\d+\s*(-|to|&)\s*\d+)\b|\bs\d{1,2}\s*-\s*s?\d{1,2}\b|\bseason\s*\d+\b(?!.*\be\d)|\bs\d{2}\b(?!\s*e\d)""").containsMatchIn(torrentName)
         val single = Regex("""\bs\d{1,2}\s*e\d{1,3}\b|\b\d{1,2}x\d{2}\b""").containsMatchIn(torrentName)
         if (single) score += 20 else if (pack) score -= 40
     }
