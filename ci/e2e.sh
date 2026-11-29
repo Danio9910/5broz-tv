@@ -109,6 +109,7 @@ tap_text "تشغيل"
 sleep 30; shot 3-player-30s
 sleep 45; shot 4-player-75s
 sleep 45; shot 5-player-120s
+adb logcat -d -s 5broz:V | grep -E "subclock|autosync" > $OUT/subclock.txt || true
 PS=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 adb shell input tap $(( ${PS#*x} / 2 )) $(( ${PS%x*} / 2 ))   # landscape: reveal the controls
 sleep 1; shot 6-controls

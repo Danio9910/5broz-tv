@@ -12,6 +12,7 @@ class SubClock(private val view: SubtitleView) {
 
     private var lines: List<Line> = emptyList()
     private var shown: List<Line> = emptyList()
+    private var said = false
     var url: String? = null
         private set
 
@@ -32,6 +33,7 @@ class SubClock(private val view: SubtitleView) {
         val now = if (lines.isEmpty()) emptyList() else lines.filter { t >= it.start && t < it.end }
         if (now == shown) return
         shown = now
+        if (now.isNotEmpty() && !said) { said = true; android.util.Log.i("5broz", "subclock showing at ${positionMs}ms: ${now.first().text.take(60)}") }
         view.setCues(now.map { Cue.Builder().setText(it.text).build() })
     }
 
