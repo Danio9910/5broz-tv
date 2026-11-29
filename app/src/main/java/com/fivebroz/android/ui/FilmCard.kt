@@ -243,6 +243,12 @@ fun FilmCard(
 /** A big round button glowing in the film's colour: the one thing to press. */
 @Composable
 fun PlayOrb(onClick: () -> Unit, glow: () -> Color, icon: ImageVector = Icons.Play, modifier: Modifier = Modifier, focusRequester: androidx.compose.ui.focus.FocusRequester? = null) {
+    // The orb is drawn a beat after its page (inside a BoxWithConstraints), so the page's own
+    // "focus Play" can miss it: when it is the one to start on, it takes focus as it appears.
+    if (focusRequester != null) LaunchedEffect(focusRequester) {
+        kotlinx.coroutines.delay(60)
+        runCatching { focusRequester.requestFocus() }
+    }
     Focusable(onClick, modifier, CircleShape, lift = 1.08f, focusRequester = focusRequester, ring = false) { f ->
         Box(
             Modifier.size(92.dp).drawBehind { drawCircle(glow().copy(alpha = if (f) 0.45f else 0.24f)) },
