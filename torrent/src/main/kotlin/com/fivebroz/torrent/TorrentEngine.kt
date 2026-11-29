@@ -61,6 +61,7 @@ class TorrentEngine(private val workDir: File) {
     private var pieceLength = 1
     private var numPieces = 0
     private var file: File? = null
+    @Volatile private var resumeFraction = 0f
 
     @Synchronized
     private fun session(): SessionManager =
@@ -116,6 +117,7 @@ class TorrentEngine(private val workDir: File) {
         var idx = 0
         var first = 0
         var last = 0
+        var at = -1 // the piece where playback resumes (-1: from the start)
     }
 
     /**
@@ -131,12 +133,20 @@ class TorrentEngine(private val workDir: File) {
      * metadata keeps downloading (no second round of peer discovery).
      * Returns (index of the winner in [items], local URL).
      */
-    fun openFastest(items: List<Pair<String, Int?>>, timeoutSec: Int = 60): Pair<Int, String> {
+    fun openFastest(
+        items: List<Pair<String, Int?>>,
+        timeoutSec: Int = 60,
+        resumeFraction: Float = 0f,
+        startWidth: Int = 3,
+        widenEveryMs: Long = 7_000,
+    ): Pair<Int, String> {
         closeCurrent()
         closed = false
         workDir.mkdirs()
         val s = session()
-        val slots = items.mapIndexed { i, (magnet, idx) ->
+        this.resumeFraction = resumeFraction.coerceIn(0f, 0.97f)
+        fun add(i: Int): Slot {
+            val (magnet, idx) = items[i]
             val hash = hashOf(magnet) ?: throw IOException("bad magnet")
             val existing = s.find(Sha1Hash.parseHex(hash))
             if (existing != null && existing.isValid) {
@@ -147,8 +157,13 @@ class TorrentEngine(private val workDir: File) {
                 s.download(magnet, workDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
             }
             synchronized(this) { prefetched.remove(hash) }
-            Slot(i, hash, idx)
+            return Slot(i, hash, idx)
         }
+        // Start with a few; while nothing has started, let the next ones join the race every few
+        // seconds instead of waiting out a dead group (a resume deep into a file needs this most).
+        val slots = ArrayList<Slot>()
+        for (i in 0 until minOf(startWidth, items.size)) runCatching { slots += add(i) }
+        var nextWiden = System.currentTimeMillis() + widenEveryMs
         val until = System.currentTimeMillis() + timeoutSec * 1000L
         var winner: Slot? = null
         var nextLog = System.currentTimeMillis() + 8000
@@ -156,6 +171,11 @@ class TorrentEngine(private val workDir: File) {
             while (winner == null) {
                 if (closed) throw IOException("closed")
                 if (System.currentTimeMillis() > until) throw IOException("no source started in ${timeoutSec}s")
+                if (System.currentTimeMillis() > nextWiden && slots.size < items.size) {
+                    nextWiden += widenEveryMs
+                    for (i in slots.size until minOf(slots.size + 2, items.size)) runCatching { slots += add(i) }
+                    println("5broz-engine race widened to ${slots.size}")
+                }
                 for (sl in slots) {
                     val th = sl.th ?: s.find(Sha1Hash.parseHex(sl.infoHash))?.also { sl.th = it } ?: continue
                     if (!th.isValid) continue
@@ -164,7 +184,8 @@ class TorrentEngine(private val workDir: File) {
                         val ti = th.torrentFile() ?: continue
                         prepare(sl, th, ti)
                     }
-                    if (th.havePiece(sl.first)) {
+                    // the header, and (when resuming) the piece where playback picks up
+                    if (th.havePiece(sl.first) && (sl.at < 0 || th.havePiece(sl.at))) {
                         winner = sl
                         break
                     }
@@ -217,6 +238,14 @@ class TorrentEngine(private val workDir: File) {
         // MKV/MP4 indexes at the end are needed before the first frame: ask for them right away.
         th.setPieceDeadline(last, 0)
         if (last - 1 > first) th.setPieceDeadline(last - 1, 150)
+        // Resuming: the pieces around where you stopped come right after the header (estimated
+        // from the share of the file already watched), so the seek doesn't wait on the swarm.
+        if (resumeFraction > 0.01f) {
+            val at = ((off + (size * (resumeFraction - 0.004f).coerceAtLeast(0f)).toLong()) / pl).toInt().coerceIn(first, last)
+            val span = maxOf(4, (12L * 1024 * 1024 / pl).toInt())
+            for (i in 0 until span) if (at + i <= last) th.setPieceDeadline(at + i, 100 + 120 * i)
+            sl.at = at
+        }
         sl.idx = idx
         sl.first = first
         sl.last = last

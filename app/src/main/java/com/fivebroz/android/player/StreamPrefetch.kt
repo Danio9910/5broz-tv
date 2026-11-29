@@ -31,7 +31,10 @@ object StreamPrefetch {
         scope.launch {
             try {
                 // Look up the best sources' file lists now, so play only waits for the video itself.
-                val top = rank(job.await(), isTv).map { it.stream }.filter { it.url == null && it.infoHash != null }.take(3)
+                // the source that worked last time for this video first, like the player does
+                val last = com.fivebroz.android.data.Prefs.lastSource(videoId)
+                val top = rank(job.await(), isTv).map { it.stream }.filter { it.url == null && it.infoHash != null }
+                    .sortedByDescending { it.infoHash == last }.take(3)
                 if (top.isNotEmpty()) {
                     Torrents.get(app).prefetch(top.map { com.fivebroz.torrent.TorrentEngine.magnet(it.infoHash!!, it.trackers) })
                 }

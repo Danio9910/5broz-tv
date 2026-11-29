@@ -377,6 +377,18 @@ object Db {
         }
     }
 
+    /** Where this video was left (seconds) and how long it is (0 if unknown). */
+    suspend fun resumeInfo(videoId: String): Pair<Long, Long> {
+        val p = pid ?: return 0L to 0L
+        return try {
+            val a = select("watch_progress?select=position_sec,duration_sec,finished&profile_id=eq.${q(p)}&video_id=eq.${q(videoId)}")
+            val o = a.optJSONObject(0) ?: return 0L to 0L
+            if (o.bool("finished")) 0L to 0L else o.optLong("position_sec", 0) to o.optLong("duration_sec", 0)
+        } catch (_: Exception) {
+            0L to 0L
+        }
+    }
+
     suspend fun resumePosition(videoId: String): Long {
         val p = pid ?: return 0
         return try {

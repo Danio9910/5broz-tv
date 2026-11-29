@@ -380,6 +380,7 @@ private fun Dots(n: Int, current: Int) {
 private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview) -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val w = if (LocalIsTv.current) 260.dp else if (LocalIsTablet.current) 280.dp else 236.dp
+    WarmResume(resume.firstOrNull())
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         SectionTitle("كمّل", Modifier.padding(horizontal = g, vertical = 6.dp))
         LazyRow(
@@ -530,7 +531,12 @@ private fun TvHome(
                         val fr = claim()
                         item("resume") {
                             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { focused = it }
+                                WarmResume(resume.firstOrNull())
+                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { p ->
+                                    focused = p
+                                    // the card under the remote is the likely next play: get its sources ready
+                                    resume.firstOrNull { it.item.id == p.id }?.let { com.fivebroz.android.player.StreamPrefetch.warm(ctx, it.item.type, it.videoId) }
+                                }
                             }
                         }
                     }
@@ -670,5 +676,19 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
                 )
             }
         }
+    }
+}
+
+/**
+ * The first "كمّل" card is the most likely thing to be played next: a few seconds after home
+ * settles, fetch its sources and look up its torrents, so pressing it starts much faster.
+ */
+@Composable
+private fun WarmResume(r: ResumeItem?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(r?.videoId) {
+        if (r == null) return@LaunchedEffect
+        delay(3000)
+        com.fivebroz.android.player.StreamPrefetch.warm(ctx, r.item.type, r.videoId)
     }
 }

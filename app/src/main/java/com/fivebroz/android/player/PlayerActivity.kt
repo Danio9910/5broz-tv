@@ -1059,7 +1059,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         lifecycleScope.launch { translateOk = Api.health()?.translate ?: false }
         lifecycleScope.launch {
             subsAsync = async { runCatching { Api.subtitles(args.type, args.videoId) }.getOrDefault(emptyList()) }
-            val resumeAsync = async { Db.resumePosition(args.videoId) }
+            val resumeAsync = async { Db.resumeInfo(args.videoId) }
             // Downloaded for offline viewing: play the file on the device, no network needed.
             val offline = com.fivebroz.android.data.Offline.fileFor(this@PlayerActivity, args.videoId)
             val ranked = if (offline != null) {
@@ -1091,7 +1091,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 return@launch
             }
             val start = args.startSec.takeIf { it >= 0 }.also { args = args.copy(startSec = -1) }
-            val at = start ?: resumeAsync.await()
+            val info = if (start == null) resumeAsync.await() else (start to 0L)
+            val at = info.first
+            // how far into the file playback starts, so the engine fetches those pieces up front
+            resumeFraction = if (at > 0 && info.second > 60) (at.toFloat() / info.second) else 0f
+            if (at > 0) resumeFrame = Frames.url(this@PlayerActivity, args.metaId)
             PlayTiming.resumedAt(at)
             playNextGroup(at)
         }
@@ -1120,6 +1124,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private val tried = mutableSetOf<Int>()
     private var userPicked = false
     private var launchedAt = 0L
+    private var resumeFraction = 0f
+    private var resumeFrame by androidx.compose.runtime.mutableStateOf<String?>(null)
     private var subsAsync: kotlinx.coroutines.Deferred<List<Subtitle>>? = null
 
     /**
@@ -1133,7 +1139,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val head = rest.first()
         if (candidates[head].url != null) return listOf(head)
         if (userPicked && tried.isEmpty()) return listOf(head) // the person chose this exact source
-        return rest.filter { candidates[it].url == null }.take(3)
+        // every remaining torrent: the engine starts with three and lets the rest join while none has started
+        return rest.filter { candidates[it].url == null }
     }
 
     private fun playNextGroup(positionSec: Long) {
@@ -1197,9 +1204,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // (a detached job, so a stuck native call can't hold the player on this screen)
                 @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
                 val race = kotlinx.coroutines.GlobalScope.async(Dispatchers.IO) {
-                    engine.openFastest(items, timeoutSec = if (group.size > 1) 50 else 40)
+                    engine.openFastest(items, timeoutSec = if (group.size > 1) 60 else 40, resumeFraction = resumeFraction)
                 }
-                withTimeoutOrNull(if (group.size > 1) 58_000L else 48_000L) { race.await() }
+                withTimeoutOrNull(if (group.size > 1) 68_000L else 48_000L) { race.await() }
                     ?: run {
                         Log.w("5broz", "race did not return in time — moving on")
                         throw java.io.IOException("race did not return")
@@ -1593,9 +1600,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     when (val o = overlay) {
                         // Cinematic wait: the title's backdrop, its logo and a thin moving line.
                         is Overlay.Loading -> Box(Modifier.fillMaxSize()) {
-                            val art = backdrop ?: args.poster
+                            // Resuming: the very frame where you stopped, so it feels like it never left.
+                            val art = resumeFrame ?: backdrop ?: args.poster
                             if (art != null) {
-                                com.fivebroz.android.ui.Img(art.replace("/w780/", "/w1280/"), Modifier.fillMaxSize().kenBurns())
+                                com.fivebroz.android.ui.Img(if (art.startsWith("file:")) art else art.replace("/w780/", "/w1280/"), Modifier.fillMaxSize().kenBurns())
                                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.5f to Color.Black.copy(alpha = 0.45f), 1f to Color.Black.copy(alpha = 0.9f))))
                             }
                             Column(
