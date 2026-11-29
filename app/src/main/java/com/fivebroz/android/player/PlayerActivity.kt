@@ -1125,6 +1125,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var userPicked = false
     private var launchedAt = 0L
     private var resumeFraction = 0f
+    private var raceNote = ""
     private var resumeFrame by androidx.compose.runtime.mutableStateOf<String?>(null)
     private var subsAsync: kotlinx.coroutines.Deferred<List<Subtitle>>? = null
 
@@ -1188,10 +1189,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         // Plain words and an honest sense of time, instead of a spinner.
                         overlay = Overlay.Loading(
                             when {
-                                secs < 8 -> "نجهّز الفيلم… ثواني"
-                                secs < 20 && st.peers > 0 -> "يتحمّل… ${"%.1f".format(java.util.Locale.US, st.bytesPerSec / 1_048_576f)} م.ب/ث — قريب"
-                                secs < 20 -> "نتصل بالمصادر…"
-                                else -> "تأخّر شوي — نجرّب أسرع مصدر تلقائياً"
+                                secs < 6 -> "نجهّز الفيلم… ثواني"
+                                engine.racePeers > 0 && engine.raceRate > 50_000 -> "يتحمّل… ${"%.1f".format(java.util.Locale.US, engine.raceRate / 1_048_576f)} م.ب/ث — قريب"
+                                engine.racePeers > 0 -> "لقينا ${engine.racePeers} مصدر يرفعون… نبدأ أول ما يوصل أول جزء"
+                                secs < 30 -> "ندوّر على مصدر شغّال…"
+                                else -> "المصادر بطيئة الحين — نكمل نجرّب غيرها"
                             },
                         )
                     }
@@ -1204,9 +1206,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // (a detached job, so a stuck native call can't hold the player on this screen)
                 @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
                 val race = kotlinx.coroutines.GlobalScope.async(Dispatchers.IO) {
-                    engine.openFastest(items, timeoutSec = if (group.size > 1) 60 else 40, resumeFraction = resumeFraction)
+                    engine.openFastest(items, timeoutSec = if (resumeFraction > 0f) 45 else if (group.size > 1) 110 else 45, resumeFraction = resumeFraction)
                 }
-                withTimeoutOrNull(if (group.size > 1) 68_000L else 48_000L) { race.await() }
+                withTimeoutOrNull(if (group.size > 1) 118_000L else 53_000L) { race.await() }
                     ?: run {
                         Log.w("5broz", "race did not return in time — moving on")
                         throw java.io.IOException("race did not return")
@@ -1225,6 +1227,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     return@launch
                 }
                 tried += group // none of them started
+                raceNote = engine.raceSummary
                 playNextGroup(positionSec)
                 return@launch
             }
@@ -1495,8 +1498,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun onDestroy() {
-        (overlay as? Overlay.Failed)?.let { PlayTiming.finish(this, isTv, "failed", currentKey?.let { !it.contains("://") }, it.text) }
-            ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") })
+        (overlay as? Overlay.Failed)?.let { PlayTiming.finish(this, isTv, "failed", currentKey?.let { !it.contains("://") }, it.text + " | " + raceNote) }
+            ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") }, runCatching { Torrents.get(this).raceSummary }.getOrNull())
         torrentJob?.cancel()
         partyJob?.cancel()
         Thread { engine.close() }.start()

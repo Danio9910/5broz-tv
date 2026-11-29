@@ -118,7 +118,17 @@ class TorrentEngine(private val workDir: File) {
         var first = 0
         var last = 0
         var at = -1 // the piece where playback resumes (-1: from the start)
+        val addedAt = System.currentTimeMillis()
+        var dead = false
     }
+
+    /** Live view of the race, for the loading screen: best peer count and total speed. */
+    @Volatile var racePeers = 0
+        private set
+    @Volatile var raceRate = 0
+        private set
+    @Volatile var raceSummary = ""
+        private set
 
     /**
      * Resolves the magnet, starts downloading the chosen file in order, and
@@ -162,8 +172,11 @@ class TorrentEngine(private val workDir: File) {
         // Start with a few; while nothing has started, let the next ones join the race every few
         // seconds instead of waiting out a dead group (a resume deep into a file needs this most).
         val slots = ArrayList<Slot>()
-        for (i in 0 until minOf(startWidth, items.size)) runCatching { slots += add(i) }
+        var nextIdx = 0
+        while (nextIdx < minOf(startWidth, items.size)) { runCatching { slots += add(nextIdx) }; nextIdx++ }
         var nextWiden = System.currentTimeMillis() + widenEveryMs
+        var nextStat = 0L
+        racePeers = 0; raceRate = 0; raceSummary = ""
         val until = System.currentTimeMillis() + timeoutSec * 1000L
         var winner: Slot? = null
         var nextLog = System.currentTimeMillis() + 8000
@@ -171,12 +184,30 @@ class TorrentEngine(private val workDir: File) {
             while (winner == null) {
                 if (closed) throw IOException("closed")
                 if (System.currentTimeMillis() > until) throw IOException("no source started in ${timeoutSec}s")
-                if (System.currentTimeMillis() > nextWiden && slots.size < items.size) {
+                val now = System.currentTimeMillis()
+                if (now > nextWiden && nextIdx < items.size) {
                     nextWiden += widenEveryMs
-                    for (i in slots.size until minOf(slots.size + 2, items.size)) runCatching { slots += add(i) }
-                    println("5broz-engine race widened to ${slots.size}")
+                    repeat(2) { if (nextIdx < items.size) { runCatching { slots += add(nextIdx) }; nextIdx++ } }
+                    println("5broz-engine race widened to $nextIdx")
+                }
+                if (now > nextStat) {
+                    nextStat = now + 1000
+                    var peers = 0; var rate = 0
+                    for (sl in slots) {
+                        if (sl.dead) continue
+                        val st = runCatching { sl.th?.status() }.getOrNull() ?: continue
+                        peers = maxOf(peers, st.numPeers()); rate += st.downloadPayloadRate()
+                        // A source with no peers after 25 s is dead: drop it so the live ones get the bandwidth.
+                        if (now - sl.addedAt > 25_000 && st.numPeers() == 0 && slots.count { !it.dead } > 2) {
+                            sl.dead = true
+                            if (sl.infoHash !in downloads) runCatching { s.remove(sl.th, SessionHandle.DELETE_FILES) }
+                        }
+                    }
+                    racePeers = peers; raceRate = rate
+                    raceSummary = "tried=$nextIdx/${items.size} live=${slots.count { !it.dead }} peers=$peers rate=${rate / 1024}KB/s"
                 }
                 for (sl in slots) {
+                    if (sl.dead) continue
                     val th = sl.th ?: s.find(Sha1Hash.parseHex(sl.infoHash))?.also { sl.th = it } ?: continue
                     if (!th.isValid) continue
                     if (!sl.ready) {
@@ -201,7 +232,7 @@ class TorrentEngine(private val workDir: File) {
                 }
             }
         } finally {
-            for (sl in slots) if (sl !== winner && sl.infoHash !in downloads) sl.th?.let { runCatching { s.remove(it, SessionHandle.DELETE_FILES) } }
+            for (sl in slots) if (sl !== winner && !sl.dead && sl.infoHash !in downloads) sl.th?.let { runCatching { s.remove(it, SessionHandle.DELETE_FILES) } }
         }
         val w = winner!!
         val ti = w.th!!.torrentFile()
