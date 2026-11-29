@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
@@ -204,11 +205,14 @@ private fun PhoneHome(
 
     // Ambient glow: the page beneath the hero takes on the colour of the title showing.
     var heroItem by remember { mutableStateOf<Preview?>(null) }
-    val glow = rememberGlow(heroItem?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background }).copy(alpha = 0.8f)
+    val glowState = rememberGlowState(heroItem?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
     // Kids get a brighter, playful night sky; everyone else the hero's colour.
-    val sky = if (kids) Brush.verticalGradient(0f to Color(0xFF3A2B70), 0.45f to Color(0xFF15405A), 1f to C.Ink950)
-    else Brush.verticalGradient(0f to glow, 0.55f to C.Ink950)
-    Box(Modifier.fillMaxSize().background(sky)) {
+    val kidsSky = Brush.verticalGradient(0f to Color(0xFF3A2B70), 0.45f to Color(0xFF15405A), 1f to C.Ink950)
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(if (kids) kidsSky else Brush.verticalGradient(0f to glowState.value.copy(alpha = 0.8f), 0.55f to C.Ink950))
+        },
+    ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("hero") {
                 Column {
@@ -311,7 +315,8 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
         }
     }
     LaunchedEffect(pager.currentPage) { onPage(items.getOrNull(pager.currentPage)) }
-    val glow = rememberGlow(items.getOrNull(pager.currentPage)?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
+    val glowState = rememberGlowState(items.getOrNull(pager.currentPage)?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
+    val glow = { glowState.value }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The film in a card, like the install page: its character steps out when there's a clean cut-out.
         HorizontalPager(pager, Modifier.fillMaxWidth(), beyondViewportPageCount = 1) { page ->
@@ -460,12 +465,13 @@ private fun TvHome(
     }
 
     // the film's own colour, deepened so the rows stay easy to read
-    val tvLit = rememberGlow(shown?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
-    val tvGlow = Color(tvLit.red * 0.55f + 0.02f, tvLit.green * 0.55f + 0.02f, tvLit.blue * 0.55f + 0.03f)
+    val tvLit = rememberGlowState(shown?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
+    // read while drawing only: easing the colour never rebuilds the rows
+    fun tvGlow() = tvLit.value.let { Color(it.red * 0.55f + 0.02f, it.green * 0.55f + 0.02f, it.blue * 0.55f + 0.03f) }
     // Like the best TV apps (Nuvio, Apple TV): the picture fills the top corner opposite the text
     // and melts into a solid page. The words sit on plain dark (easy to read), and far less is
     // redrawn as the remote moves — the full-screen moving backdrop was the heaviest thing here.
-    Box(Modifier.fillMaxSize().background(tvGlow)) {
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(tvGlow()) }) {
         Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).fillMaxHeight(0.64f)) {
             Crossfade(shown, animationSpec = tween(400), label = "bg") { p ->
                 Box(Modifier.fillMaxSize()) {
@@ -473,8 +479,8 @@ private fun TvHome(
                 }
             }
             // fade toward the text side (the right, in Arabic) and toward the rows below
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow)))
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow())) })
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to tvGlow())) })
         }
 
         Column(Modifier.fillMaxSize()) {

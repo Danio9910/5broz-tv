@@ -1,6 +1,5 @@
 package com.fivebroz.android.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
@@ -85,29 +85,38 @@ object Cuts {
 
 /** The film's own colour, kept deep enough for white text on top: the glow of the card. */
 @Composable
-fun rememberGlow(url: String?): Color {
+fun rememberGlow(url: String?): Color = rememberGlowState(url).value
+
+/**
+ * The same, as a State: read it while drawing (drawBehind / graphicsLayer), not while composing,
+ * so the colour easing from one film to the next repaints a few pixels instead of rebuilding
+ * the page on every frame. Waits a moment before looking, so fast remote scrolling costs nothing.
+ */
+@Composable
+fun rememberGlowState(url: String?): androidx.compose.runtime.State<Color> {
     val ctx = LocalContext.current
-    var c by remember(url) { mutableStateOf(Color(0xFF3A2A40)) }
+    val anim = remember { androidx.compose.animation.Animatable(Color(0xFF3A2A40)) }
     LaunchedEffect(url) {
         if (url == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(180)
         val req = ImageRequest.Builder(ctx).data(url.replace("/w780/", "/w185/").replace("/w500/", "/w185/"))
             .allowHardware(false).size(160).build()
         val bmp = (coil.Coil.imageLoader(ctx).execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ?: return@LaunchedEffect
-        // the top three quarters only: title text usually sits at the bottom of a poster
-        val top = withContext(Dispatchers.Default) {
-            android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, (bmp.height * 0.75f).toInt())
-        }
-        val p = androidx.palette.graphics.Palette.from(top).generate()
-        val sw = p.vibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch ?: return@LaunchedEffect
-        val base = Color(sw.rgb)
-        val l = 0.3f * base.red + 0.59f * base.green + 0.11f * base.blue
-        // deep enough for white text, bright enough to glow
-        val f = when { l > 0.42f -> 0.42f / l; l in 0.01f..0.24f -> 0.24f / l; else -> 1f }
-        c = Color(minOf(1f, base.red * f), minOf(1f, base.green * f), minOf(1f, base.blue * f))
+        val c = withContext(Dispatchers.Default) {
+            // the top three quarters only: title text usually sits at the bottom of a poster
+            val top = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, (bmp.height * 0.75f).toInt())
+            val p = androidx.palette.graphics.Palette.from(top).generate()
+            val sw = p.vibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch ?: return@withContext null
+            val base = Color(sw.rgb)
+            val l = 0.3f * base.red + 0.59f * base.green + 0.11f * base.blue
+            // deep enough for white text, bright enough to glow
+            val f = when { l > 0.42f -> 0.42f / l; l in 0.01f..0.24f -> 0.24f / l; else -> 1f }
+            Color(minOf(1f, base.red * f), minOf(1f, base.green * f), minOf(1f, base.blue * f))
+        } ?: return@LaunchedEffect
+        anim.animateTo(c, tween(700))
     }
-    val a by animateColorAsState(c, tween(700), label = "glow")
-    return a
+    return anim.asState()
 }
 
 val CardInk = Color(0xFF141217)
@@ -121,7 +130,7 @@ val CardInk = Color(0xFF141217)
 fun FilmCard(
     id: String,
     poster: String?,
-    glow: Color,
+    glow: () -> Color,
     playLabel: String?,
     playSub: String?,
     onPlay: (() -> Unit)?,
@@ -218,7 +227,7 @@ fun FilmCard(
                         VSpace(16.dp)
                         Box(
                             Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(1.dp)
-                                .background(Brush.horizontalGradient(0f to Color.Transparent, 0.5f to glow.copy(alpha = 0.9f), 1f to Color.Transparent)),
+                                .drawBehind { drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.5f to glow().copy(alpha = 0.9f), 1f to Color.Transparent)) },
                         )
                     }
                 } else {
@@ -232,24 +241,31 @@ fun FilmCard(
 
 /** A big round button glowing in the film's colour: the one thing to press. */
 @Composable
-fun PlayOrb(onClick: () -> Unit, glow: Color, icon: ImageVector = Icons.Play, modifier: Modifier = Modifier, focusRequester: androidx.compose.ui.focus.FocusRequester? = null) {
+fun PlayOrb(onClick: () -> Unit, glow: () -> Color, icon: ImageVector = Icons.Play, modifier: Modifier = Modifier, focusRequester: androidx.compose.ui.focus.FocusRequester? = null) {
     Focusable(onClick, modifier, CircleShape, lift = 1.08f, focusRequester = focusRequester, ring = false) { f ->
         Box(
-            Modifier.size(92.dp).background(glow.copy(alpha = if (f) 0.45f else 0.24f), CircleShape),
+            Modifier.size(92.dp).drawBehind { drawCircle(glow().copy(alpha = if (f) 0.45f else 0.24f)) },
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier.size(76.dp)
-                    .shadow(22.dp, CircleShape, ambientColor = glow, spotColor = glow)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                Color(minOf(1f, glow.red * 1.35f + 0.08f), minOf(1f, glow.green * 1.35f + 0.08f), minOf(1f, glow.blue * 1.35f + 0.08f)),
-                                glow,
+                    .graphicsLayer {
+                        val g = glow()
+                        shadowElevation = 22.dp.toPx()
+                        shape = CircleShape
+                        clip = false
+                        ambientShadowColor = g
+                        spotShadowColor = g
+                    }
+                    .drawBehind {
+                        val g = glow()
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(Color(minOf(1f, g.red * 1.35f + 0.08f), minOf(1f, g.green * 1.35f + 0.08f), minOf(1f, g.blue * 1.35f + 0.08f)), g),
+                                center = center, radius = size.minDimension / 2,
                             ),
-                        ),
-                        CircleShape,
-                    )
+                        )
+                    }
                     .border(1.dp, Color.White.copy(alpha = if (f) 0.7f else 0.25f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {

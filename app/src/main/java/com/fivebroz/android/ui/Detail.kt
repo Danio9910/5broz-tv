@@ -408,7 +408,7 @@ private fun PhoneDetail(
                 FilmCard(
                     id = d.base.id,
                     poster = d.base.poster ?: d.base.background,
-                    glow = glow,
+                    glow = { glow },
                     playLabel = m.mainText,
                     playSub = if (resuming) remainingText(d, resumeProgress) else null,
                     onPlay = if (m.mainText != null && m.mainVideo != null) ({ play(m.mainVideo, m.mainLabel, null) }) else null,
@@ -743,7 +743,7 @@ private fun TvDetail(
                     FilmCard(
                         id = d.base.id,
                         poster = d.base.poster ?: d.base.background,
-                        glow = glow,
+                        glow = { glow },
                         playLabel = m.mainText,
                         playSub = null,
                         onPlay = if (m.mainText != null && m.mainVideo != null) ({ play(m.mainVideo, m.mainLabel, null) }) else null,

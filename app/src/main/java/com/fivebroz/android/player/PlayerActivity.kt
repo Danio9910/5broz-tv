@@ -140,6 +140,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     private lateinit var args: PlayArgs
     private lateinit var playerView: PlayerView
+    /** Our own subtitle layer (see SubClock): instant timing changes. */
+    private lateinit var subView: SubtitleView
+    private lateinit var subClock: SubClock
+    private val subUrlByLabel = mutableMapOf<String, String>()
     private var player: ExoPlayer? = null
     private var isTv = false
 
@@ -209,8 +213,19 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             useController = false // our own controls (Controls.kt)
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
         }
+        // Media3's own subtitle drawing stays hidden; SubClock draws them with the person's offset.
+        playerView.subtitleView?.visibility = android.view.View.GONE
+        subView = SubtitleView(this)
+        subClock = SubClock(subView)
         applySubStyle()
         root.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(subView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        lifecycleScope.launch {
+            while (true) {
+                delay(60)
+                player?.let { subClock.render(it.currentPosition, subOffset) }
+            }
+        }
         root.addView(
             ComposeView(this).apply { setContent { OverlayUi() } },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -449,7 +464,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val p = player ?: return
         val sv = playerView.videoSurfaceView as? android.view.SurfaceView ?: return
         if (!sv.holder.surface.isValid || sv.width == 0) return
-        val line = p.currentCues.cues.mapNotNull { it.text?.toString() }.joinToString("\n").trim()
+        val line = subClock.currentText.trim()
         val w = minOf(sv.width, 1600)
         val h = (w * sv.height / sv.width.toFloat()).toInt()
         val frame = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -700,7 +715,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun applySubStyle() {
         val color = if (com.fivebroz.android.data.Prefs.subColor == "yellow") AColor.rgb(255, 221, 87) else AColor.WHITE
         val box = com.fivebroz.android.data.Prefs.subBox
-        playerView.subtitleView?.apply {
+        subView.apply {
             setStyle(
                 CaptionStyleCompat(
                     color, if (box) AColor.argb(170, 0, 0, 0) else AColor.TRANSPARENT, AColor.TRANSPARENT,
@@ -720,18 +735,26 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         reloadSubtitles()
     }
 
-    /** Rebuild the subtitles with a time shift, keeping the video where it is. */
+    /** Move the subtitles earlier or later: instant (SubClock draws them), the film keeps playing. */
     override fun shiftSubtitles(deltaSec: Float) {
         subOffset = (Math.round((subOffset + deltaSec) * 10) / 10f).coerceIn(-180f, 180f)
         com.fivebroz.android.data.Prefs.setSubDelay(args.videoId, subOffset)
-        val p = player ?: return
-        val url = currentUrl ?: return
-        val pos = p.currentPosition
-        val playing = p.playWhenReady
-        p.setMediaItem(buildItem(url), pos)
-        p.playWhenReady = playing
-        p.prepare()
+        player?.let { subClock.render(it.currentPosition, subOffset) }
         poke()
+    }
+
+    /** Whichever subtitle track is chosen, fetch its text once for SubClock. */
+    private fun loadChosenSubtitle(tracks: Tracks) {
+        val p = player ?: return
+        val off = p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
+        val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.label
+        val url = label?.let { subUrlByLabel[it] }
+        if (url == subClock.url) return
+        if (url == null) { subClock.set(null, null); return }
+        lifecycleScope.launch {
+            val text = runCatching { Net.get(url) }.getOrNull()
+            if (player === p) subClock.set(url, text)
+        }
     }
 
     override fun audioOptions(): List<SubOption> {
@@ -762,7 +785,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun setSubtitleSize(scale: Float) {
         com.fivebroz.android.data.Prefs.subScale = scale
         subScale = scale
-        playerView.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale)
+        subView.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale)
     }
 
     override fun otherSource() {
@@ -922,6 +945,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
                     override fun onTracksChanged(tracks: Tracks) {
                         updateBadges(p)
+                        loadChosenSubtitle(tracks)
                         if (ui.nightMode && dynamics == null) applyNightMode()
                         // A file whose audio this device can't decode plays silently — skip it.
                         val audio = tracks.groups.filter { it.type == MC.TRACK_TYPE_AUDIO }
@@ -1217,7 +1241,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val second = if (com.fivebroz.android.data.Prefs.subSecond) english?.url else null
         val ref = subRef
         val configs = mutableListOf<MediaItem.SubtitleConfiguration>()
+        subUrlByLabel.clear()
         fun add(src: String, lang: String, label: String, default: Boolean) {
+            subUrlByLabel[label] = src
             configs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(src))
                 .setMimeType(MimeTypes.TEXT_VTT)
                 .setLanguage(lang)
@@ -1232,16 +1258,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ref != null -> " — مضبوطة تلقائياً"
                 else -> ""
             }
-            add(Api.subtitleProxy(primary.url, subOffset, ref.takeIf { !primary.hash }, second), "ar", "العربية$how", true)
+            add(Api.subtitleProxy(primary.url, 0f, ref.takeIf { !primary.hash }, second), "ar", "العربية$how", true)
         } else if (translateOk && english != null) {
             // No Arabic subtitle exists: translate the best English one.
-            add(Api.subtitleProxy(english.url, subOffset, ref.takeIf { !english.hash }, translate = true), "ar", "العربية (ترجمة آلية)", true)
+            add(Api.subtitleProxy(english.url, 0f, ref.takeIf { !english.hash }, translate = true), "ar", "العربية (ترجمة آلية)", true)
         }
         subs.filter { it.isArabic && it.url != primary?.url }.take(3).forEachIndexed { i, sb ->
-            add(Api.subtitleProxy(sb.url, subOffset, ref.takeIf { !sb.hash }), "ar", "العربية ${i + 2}${if (sb.hash) " ✓" else release(sb)}", false)
+            add(Api.subtitleProxy(sb.url, 0f, ref.takeIf { !sb.hash }), "ar", "العربية ${i + 2}${if (sb.hash) " ✓" else release(sb)}", false)
         }
         subs.filter { it.isEnglish }.sortedByDescending { it.hash }.take(2).forEachIndexed { i, sb ->
-            add(Api.subtitleProxy(sb.url, subOffset, ref.takeIf { !sb.hash }), "en", "English${if (sb.hash) " ✓" else release(sb)}", primary == null && !translateOk && i == 0)
+            add(Api.subtitleProxy(sb.url, 0f, ref.takeIf { !sb.hash }), "en", "English${if (sb.hash) " ✓" else release(sb)}", primary == null && !translateOk && i == 0)
         }
         return MediaItem.Builder().setUri(url).setSubtitleConfigurations(configs).build()
     }
@@ -1536,7 +1562,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         }
                     }
                     val pauseShown = pausedLong && !ui.visible
-                    LaunchedEffect(pauseShown) { playerView.subtitleView?.visibility = if (pauseShown) android.view.View.INVISIBLE else android.view.View.VISIBLE }
+                    LaunchedEffect(pauseShown) { subView.visibility = if (pauseShown) android.view.View.INVISIBLE else android.view.View.VISIBLE }
                     androidx.compose.animation.AnimatedVisibility(
                         pauseShown,
                         enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(700)),

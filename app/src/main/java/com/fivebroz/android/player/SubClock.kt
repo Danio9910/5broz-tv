@@ -1,0 +1,58 @@
+package com.fivebroz.android.player
+
+import androidx.media3.common.text.Cue
+import androidx.media3.ui.SubtitleView
+
+/**
+ * Draws the chosen subtitles ourselves, from the film's clock plus the person's offset, so
+ * moving them earlier or later is instant: nothing reloads, the picture never stops.
+ */
+class SubClock(private val view: SubtitleView) {
+    private class Line(val start: Long, val end: Long, val text: String)
+
+    private var lines: List<Line> = emptyList()
+    private var shown: List<Line> = emptyList()
+    var url: String? = null
+        private set
+
+    /** The words on screen right now (for "share this scene"). */
+    val currentText: String get() = shown.joinToString("\n") { it.text }
+
+    fun set(url: String?, vtt: String?) {
+        this.url = url
+        lines = vtt?.let(::parse) ?: emptyList()
+        shown = emptyList()
+        view.setCues(emptyList())
+    }
+
+    /** [offsetSec] > 0 shows each line later, < 0 earlier. */
+    fun render(positionMs: Long, offsetSec: Float) {
+        val t = positionMs - (offsetSec * 1000).toLong()
+        val now = if (lines.isEmpty()) emptyList() else lines.filter { t >= it.start && t < it.end }
+        if (now == shown) return
+        shown = now
+        view.setCues(now.map { Cue.Builder().setText(it.text).build() })
+    }
+
+    private fun parse(vtt: String): List<Line> {
+        val out = ArrayList<Line>()
+        val blocks = vtt.replace("\r", "").split(Regex("\n{2,}"))
+        val time = Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})""")
+        for (b in blocks) {
+            val rows = b.trim().split('\n')
+            val i = rows.indexOfFirst { time.containsMatchIn(it) }
+            if (i < 0) continue
+            val m = time.find(rows[i]) ?: continue
+            val g = m.groupValues
+            fun ms(h: String, mi: String, s: String, f: String) =
+                ((h.toLongOrNull() ?: 0) * 3600 + mi.toLong() * 60 + s.toLong()) * 1000 + f.padEnd(3, '0').take(3).toLong()
+            val text = rows.drop(i + 1).joinToString("\n")
+                .replace(Regex("<[^>]+>"), "")
+                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+                .trim()
+            if (text.isEmpty()) continue
+            out += Line(ms(g[1], g[2], g[3], g[4]), ms(g[5], g[6], g[7], g[8]), text)
+        }
+        return out.sortedBy { it.start }
+    }
+}

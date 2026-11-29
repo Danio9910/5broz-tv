@@ -640,6 +640,27 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Timing first: it's what people come here for, and it changes live while you watch.
+            Text("توقيت الترجمة", style = MaterialTheme.typography.titleLarge)
+            var off by remember { mutableFloatStateOf(a.subtitleOffset) }
+            Text(
+                when {
+                    off == 0f -> "مضبوطة"
+                    off > 0f -> "مؤخّرة " + "%.1f".format(java.util.Locale.US, off) + " ث"
+                    else -> "مقدّمة " + "%.1f".format(java.util.Locale.US, -off) + " ث"
+                },
+                color = C.Gold, style = MaterialTheme.typography.titleMedium,
+            )
+            Text("الكلام يسبق الترجمة؟ اضغط «أبكر». الترجمة تسبق الكلام؟ اضغط «أبطأ». تتغيّر على طول.", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+            VSpace(4.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("أبكر ½") { a.shiftSubtitles(-0.5f); off = a.subtitleOffset }
+                Pill("أبكر") { a.shiftSubtitles(-0.1f); off = a.subtitleOffset }
+                Pill("أبطأ") { a.shiftSubtitles(0.1f); off = a.subtitleOffset }
+                Pill("أبطأ ½") { a.shiftSubtitles(0.5f); off = a.subtitleOffset }
+            }
+            if (off != 0f) Pill("رجّعها مثل ما كانت") { a.resetSubtitleDelay(); off = 0f }
+            VSpace(14.dp)
             val audio = remember { a.audioOptions() }
             if (audio.isNotEmpty()) {
                 Text("الصوت", style = MaterialTheme.typography.titleLarge)
@@ -665,21 +686,6 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
                     OptionRow(o, f)
                 }
             }
-            VSpace(14.dp)
-            Text("توقيت الترجمة (يُحفظ لهذا الفيديو)", color = C.Muted, style = MaterialTheme.typography.labelLarge)
-            var off by remember { mutableFloatStateOf(a.subtitleOffset) }
-            Text(
-                (if (off > 0) "+" else "") + "%.1f ث".format(java.util.Locale.US, off),
-                color = C.Paper,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("−1") { a.shiftSubtitles(-1f); off = a.subtitleOffset }
-                Pill("−0.1") { a.shiftSubtitles(-0.1f); off = a.subtitleOffset }
-                Pill("+0.1") { a.shiftSubtitles(0.1f); off = a.subtitleOffset }
-                Pill("+1") { a.shiftSubtitles(1f); off = a.subtitleOffset }
-            }
-            if (off != 0f) Pill("رجوع للتوقيت التلقائي") { a.resetSubtitleDelay(); off = 0f }
             VSpace(14.dp)
             Text("لغة ثانية", color = C.Muted, style = MaterialTheme.typography.labelLarge)
             var second by remember { mutableStateOf(a.secondLanguage) }
