@@ -713,7 +713,7 @@ private fun TvDetail(
             item("head") {
                 Row(Modifier.fillMaxWidth().padding(start = g, end = g, top = 64.dp, bottom = 18.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.fillMaxWidth(0.5f).padding(bottom = 20.dp)) {
-                        TitleArt(d.base.name, d.base.logo, 120.dp, 400.dp, MaterialTheme.typography.displayLarge)
+                        TitleArt(d.base.name, d.base.logo, 120.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 44.sp))
                         VSpace(14.dp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Meta(listOf(d.base.year, d.runtime, d.genres.take(2).joinToString("، ").takeIf { it.isNotBlank() }))

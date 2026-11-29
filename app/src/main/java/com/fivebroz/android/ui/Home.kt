@@ -327,7 +327,7 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
                 Backdrop(art, Modifier.fillMaxSize().clickable { onOpen(it) }, zoom = page == pager.currentPage, sharp = if (wide) "w1280" else "w780")
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.48f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.82f), 1f to Color.Black))
+                        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.12f to Color.Black.copy(alpha = 0.35f), 0.26f to Color.Transparent, 0.48f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.82f), 1f to Color.Black))
                     }.grain(),
                 )
                 Column(
@@ -505,7 +505,7 @@ private fun TvHome(
                             logo = l
                         }
                     }
-                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.displayLarge)
+                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 40.sp))
                     VSpace(12.dp)
                     Meta(listOf(if (p.type == "series") "مسلسل" else "فيلم", p.year, p.badge))
                     if (!p.description.isNullOrBlank()) {
