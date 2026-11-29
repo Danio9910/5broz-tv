@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -222,7 +223,7 @@ fun FilmCard(
                     // the orb sits half over the art
                     Column(Modifier.fillMaxWidth().pullUp(46.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         PlayOrb(onPlay, glow, playIcon, focusRequester = playFocus)
-                        playLabel?.let { Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        playLabel?.let { Text(it, Modifier.padding(horizontal = 20.dp).clickable(onClick = onPlay), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         playSub?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         VSpace(16.dp)
                         Box(
