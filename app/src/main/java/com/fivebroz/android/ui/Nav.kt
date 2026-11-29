@@ -374,11 +374,12 @@ fun Wordmark(size: Int = 26) {
     Text(
         buildAnnotatedString {
             append("5")
-            withStyle(SpanStyle(color = C.Gold)) { append("broz") }
+            withStyle(SpanStyle(color = C.Paper.copy(alpha = 0.6f))) { append("broz") }
         },
-        fontFamily = Cormorant,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = size.sp,
+        fontFamily = Cairo,
+        fontWeight = FontWeight.Black,
+        fontSize = (size * 0.85f).sp,
+        letterSpacing = (-0.5).sp,
         color = C.Paper,
     )
 }

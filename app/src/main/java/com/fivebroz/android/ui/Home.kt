@@ -228,7 +228,6 @@ private fun PhoneHome(
                 item("sk") { SkeletonRows(g) }
             } else {
                 item("health") { HealthNotice(g) }
-                item("season") { SeasonBanner(g) }
                 item("night") { MovieNightCard(g, onOpen) }
                 if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }

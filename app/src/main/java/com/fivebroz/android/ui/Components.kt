@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.fivebroz.android.data.Prefs
@@ -125,8 +126,14 @@ fun Focusable(
                 if (it.isFocused) onFocus?.invoke()
             }
             .clip(shape)
-            // a crisp white edge on focus (no glow: a soft shadow is costly to redraw on TVs)
-            .border(if (showRing) 3.dp else 0.dp, if (showRing) C.Paper else Color.Transparent, shape)
+            // focus: a light sheen and a fine edge (no hard frame, no costly shadow)
+            .drawWithContent {
+                drawContent()
+                if (showRing) {
+                    drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), end = androidx.compose.ui.geometry.Offset(size.width * 0.7f, size.height * 0.6f)))
+                }
+            }
+            .border(if (showRing) 1.5.dp else 0.dp, if (showRing) Color.White.copy(alpha = 0.55f) else Color.Transparent, shape)
             .then(
                 if (onLongClick == null) {
                     Modifier.clickable(source, indication = null) {
@@ -386,17 +393,15 @@ fun WideCard(
 fun RankedPoster(rank: Int, item: Preview, width: Dp, onClick: () -> Unit, onFocus: (() -> Unit)? = null) {
     // Fixed to the poster's height so the numeral never pushes the row taller.
     Box(Modifier.width(width * 1.55f).height(width * 1.5f)) {
-        // Gold-foil outline numerals.
+        // Solid, heavy numerals in soft white, fading toward the bottom.
         Text(
             "$rank",
-            Modifier.align(Alignment.BottomStart).offset(y = 18.dp),
+            Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
             style = TextStyle(
-                // Amiri's 1 has a flag; Cormorant's reads as the letter I
-                fontFamily = Amiri,
-                fontWeight = FontWeight.Bold,
+                fontFamily = Cairo,
+                fontWeight = FontWeight.Black,
                 fontSize = (width.value * 1.05f).sp,
-                brush = Brush.verticalGradient(listOf(Color(0xFFF3E3B5), C.Gold, Color(0xFF8A6A33))),
-                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f))),
             ),
         )
         Box(Modifier.align(Alignment.BottomEnd)) { Poster(item, width, onClick, onFocus = onFocus) }

@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                             Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 120.dp, start = 16.dp, end = 16.dp),
                         )
                         var intro by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(savedInstanceState == null) }
-                        if (intro) com.fivebroz.android.ui.LaunchIntro { intro = false }
+                        if (false && intro) com.fivebroz.android.ui.LaunchIntro { intro = false }
                     }
                 }
             }

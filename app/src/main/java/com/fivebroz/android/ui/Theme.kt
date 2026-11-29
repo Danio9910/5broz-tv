@@ -21,19 +21,19 @@ import com.fivebroz.android.R
 object Look {
     val accents = listOf(
         "ذهبي" to Color(0xFFC8A96A),
-        "أبيض" to Color(0xFFE9E6DF),
+        "أبيض" to Color(0xFFF2F2F5),
         "أحمر" to Color(0xFFD9534F),
         "أزرق" to Color(0xFF5B9BD5),
         "بنفسجي" to Color(0xFF9B7BD4),
         "أخضر" to Color(0xFF5DBB8A),
         "عنبري" to Color(0xFFE0A33A),
     )
-    var accent by androidx.compose.runtime.mutableStateOf(accents[0].second)
+    var accent by androidx.compose.runtime.mutableStateOf(accents[1].second)
     var amoled by androidx.compose.runtime.mutableStateOf(false)
 
     fun load() {
-        val i = com.fivebroz.android.data.Prefs.accent.let { if (it < 0) (if (com.fivebroz.android.data.Prefs.profileKids) 6 else 0) else it }
-        accent = accents.getOrNull(i)?.second ?: accents[0].second
+        val i = com.fivebroz.android.data.Prefs.accent.let { if (it < 0) (if (com.fivebroz.android.data.Prefs.profileKids) 6 else 1) else it } // white by default now (Apple TV-calm)
+        accent = accents.getOrNull(i)?.second ?: accents[1].second
         amoled = com.fivebroz.android.data.Prefs.amoled
     }
 }
@@ -65,10 +65,18 @@ private fun cormorant(w: Int) = Font(
 )
 
 val Cairo = FontFamily(cairo(400), cairo(500), cairo(600), cairo(700))
-val Cormorant = FontFamily(cormorant(500), cormorant(600))
-
-/** Classical Arabic display face for titles that have no artwork of their own. */
-val Amiri = FontFamily(Font(R.font.amiri_bold, FontWeight.Bold))
+/**
+ * One family everywhere (like Apple TV): the old display names now point at heavy Cairo, so
+ * the wordmark, numerals and title cards match the rest of the app.
+ */
+@OptIn(ExperimentalTextApi::class)
+private fun heavy(asked: Int, real: Int) = Font(
+    R.font.cairo,
+    weight = FontWeight(asked),
+    variationSettings = FontVariation.Settings(FontVariation.weight(real)),
+)
+val Cormorant = FontFamily(heavy(400, 800), heavy(500, 800), heavy(600, 800), heavy(700, 900))
+val Amiri = FontFamily(heavy(400, 700), heavy(700, 800))
 
 /** Whether we are running on a television (D-pad, 10-foot UI). */
 val LocalIsTv = staticCompositionLocalOf { false }
