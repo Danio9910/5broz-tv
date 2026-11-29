@@ -960,7 +960,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
-                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") })
+                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + Torrents.get(this@PlayerActivity).raceSummary })
                         }
                         if (state == Player.STATE_READY && overlay is Overlay.Loading) overlay = Overlay.None
                         if (state == Player.STATE_READY && syncedFor != currentUrl) {
@@ -984,6 +984,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var currentHeaders: Map<String, String> = emptyMap()
     /** infoHash or URL of the source now playing. */
     private var currentKey: String? = null
+    private var currentTitle = ""
     private var translateOk = false
 
     /**
@@ -1234,6 +1235,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val (w, local) = result
             tried += group[w]
             currentKey = candidates[group[w]].infoHash
+            currentTitle = candidates[group[w]].title.replace("\n", " ")
             PlayTiming.firstPiece(group.size)
             Log.i("5broz", "TIMING first piece in ${System.currentTimeMillis() - t0} ms (race of ${group.size}, winner #${group[w]}) total ${System.currentTimeMillis() - launchedAt} ms file=${engine.fileName}")
             awaitSubs(1200)

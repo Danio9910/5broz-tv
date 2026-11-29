@@ -207,6 +207,12 @@ class TorrentEngine(private val workDir: File) {
         var nextWiden = System.currentTimeMillis() + widenEveryMs
         var nextStat = 0L
         racePeers = 0; raceRate = 0; raceSummary = ""
+        // where the time goes, for the play report: DHT size at the start, first file list, first peer
+        val raceStart = System.currentTimeMillis()
+        val dhtAtStart = runCatching { s.dhtNodes() }.getOrDefault(-1L)
+        var metaMs = -1L
+        var peerMs = -1L
+        var maxSeeds = 0
         val until = System.currentTimeMillis() + timeoutSec * 1000L
         var winner: Slot? = null
         var nextLog = System.currentTimeMillis() + 8000
@@ -234,7 +240,9 @@ class TorrentEngine(private val workDir: File) {
                         }
                     }
                     racePeers = peers; raceRate = rate
-                    raceSummary = "tried=$nextIdx/${items.size} live=${slots.count { !it.dead }} peers=$peers rate=${rate / 1024}KB/s"
+                    if (peers > 0 && peerMs < 0) peerMs = now - raceStart
+                    for (sl in slots) runCatching { sl.th?.status()?.let { st -> maxSeeds = maxOf(maxSeeds, st.numSeeds()); if (metaMs < 0 && st.hasMetadata()) metaMs = now - raceStart } }
+                    raceSummary = "dht=$dhtAtStart meta=${metaMs}ms peer1=${peerMs}ms tried=$nextIdx/${items.size} live=${slots.count { !it.dead }} peers=$peers seeds=$maxSeeds rate=${rate / 1024}KB/s"
                 }
                 for (sl in slots) {
                     if (sl.dead) continue
@@ -266,6 +274,7 @@ class TorrentEngine(private val workDir: File) {
         }
         val w = winner!!
         val ti = w.th!!.torrentFile()
+        raceSummary += " piece=${(ti?.pieceLength() ?: 0) / 1024}KB size=${"%.1f".format(java.util.Locale.US, (ti?.totalSize() ?: 0L) / 1e9)}GB win=${w.index}"
         val fs = ti.files()
         fileOffset = fs.fileOffset(w.idx)
         fileSize = fs.fileSize(w.idx)
