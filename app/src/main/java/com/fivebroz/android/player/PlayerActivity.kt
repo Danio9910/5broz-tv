@@ -749,6 +749,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val off = p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
         val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.label
         val url = label?.let { subUrlByLabel[it] }
+        android.util.Log.i("5broz", "subclock chosen label=$label known=${subUrlByLabel.keys.size}")
         if (url == subClock.url) return
         if (url == null) { subClock.set(null, null); return }
         lifecycleScope.launch {

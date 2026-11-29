@@ -193,7 +193,7 @@ adb shell "cat /data/local/tmp/5broz-upd.xml | run-as $PKG sh -c 'cat > shared_p
 # so most of it can only arrive while the screen is off.
 # Keep the playback log (with TIMING lines) before the update test clears it.
 adb logcat -d -s 5broz:V System.out:I AndroidRuntime:E > $OUT/play-log.txt
-grep -E "TIMING|PLAYER READY|race|player error|autosync|introdb" $OUT/play-log.txt > $OUT/timing.txt; echo end >> $OUT/timing.txt
+grep -E "TIMING|PLAYER READY|race|player error|autosync|subclock|introdb" $OUT/play-log.txt > $OUT/timing.txt; echo end >> $OUT/timing.txt
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity; sleep 14; shot 13-update-offer
 tap_text "تحديث الآن"

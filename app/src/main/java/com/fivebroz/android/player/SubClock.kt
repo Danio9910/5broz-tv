@@ -21,6 +21,7 @@ class SubClock(private val view: SubtitleView) {
     fun set(url: String?, vtt: String?) {
         this.url = url
         lines = vtt?.let(::parse) ?: emptyList()
+        android.util.Log.i("5broz", "subclock lines=${lines.size} first=${lines.firstOrNull()?.start} url=${url?.takeLast(40)}")
         shown = emptyList()
         view.setCues(emptyList())
     }
