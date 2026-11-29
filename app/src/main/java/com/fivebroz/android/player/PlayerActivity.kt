@@ -1178,7 +1178,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         player?.stop()
         if (overlay !is Overlay.Loading) overlay = Overlay.Loading("نجهّز الفيلم… ثواني")
-        if (TorrServer.state != false) { tsPlay(group, positionSec); return }
+        if (!com.fivebroz.android.data.Prefs.oldEngine && TorrServer.state != false) { tsPlay(group, positionSec); return }
         torrentJob = lifecycleScope.launch {
             // Live progress while peers are found and the first pieces arrive.
             val ticker = launch {
@@ -1336,7 +1336,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         tsHash = null
         lifecycleScope.launch(Dispatchers.IO) {
             if (h != null) TorrServer.remove(h)
-            if (TorrServer.state != true) engine.close()
+            engine.close()
         }
     }
 
@@ -1593,7 +1593,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         torrentJob?.cancel()
         partyJob?.cancel()
         val h = tsHash
-        Thread { if (h != null) TorrServer.remove(h); if (TorrServer.state != true) engine.close() }.start()
+        Thread { if (h != null) TorrServer.remove(h); engine.close() }.start()
         saveJob?.cancel()
         nextJob?.cancel()
         session?.release()

@@ -174,6 +174,13 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
 
             Section("ملخص 5broz", "سنتك في المشاهدة حتى اليوم.") { YearRecapCard(0.dp, always = true) }
 
+            Section("محرك التشغيل", "الجديد أسرع في اختباراتنا. لو حسيت القديم أسرع على جهازك، بدّل وقل لنا.") {
+                FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
+                    Choice("الجديد", !Prefs.oldEngine) { Prefs.oldEngine = false; changed() }
+                    Choice("القديم", Prefs.oldEngine) { Prefs.oldEngine = true; changed() }
+                }
+            }
+
             Section("عن التطبيق") {
                 Text("5broz — الإصدار ${com.fivebroz.android.BuildConfig.VERSION_NAME}", color = C.Muted)
                 VSpace(10.dp)

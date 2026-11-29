@@ -176,6 +176,10 @@ object Prefs {
     }
 
     /** Show English under the Arabic line. */
+    /** The old libtorrent engine instead of TorrServer (whole device, for comparing). */
+    var oldEngine: Boolean
+        get() = sp.getBoolean("oldEngine", false)
+        set(v) = sp.edit().putBoolean("oldEngine", v).apply()
     var subSecond: Boolean
         get() = sp.getBoolean(k("subSecond"), false)
         set(v) = sp.edit().putBoolean(k("subSecond"), v).apply()

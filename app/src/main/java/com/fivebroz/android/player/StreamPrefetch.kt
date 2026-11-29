@@ -37,7 +37,7 @@ object StreamPrefetch {
                     .sortedByDescending { it.infoHash == last }.take(3)
                 if (top.isNotEmpty()) {
                     val magnets = top.map { com.fivebroz.torrent.TorrentEngine.magnet(it.infoHash!!, it.trackers) }
-                    if (TorrServer.start(app)) {
+                    if (!com.fivebroz.android.data.Prefs.oldEngine && TorrServer.start(app)) {
                         // TorrServer: asking for the stats adds each torrent and fetches its file list
                         magnets.forEach { m -> launch { TorrServer.stat(m) } }
                     } else {
@@ -72,7 +72,7 @@ object StreamPrefetch {
             kotlinx.coroutines.delay(4000)
             try {
                 // TorrServer when it runs on this device; the old engine otherwise
-                if (!TorrServer.start(app)) Torrents.get(app).warmUp()
+                if (com.fivebroz.android.data.Prefs.oldEngine || !TorrServer.start(app)) Torrents.get(app).warmUp()
             } catch (t: Throwable) {
                 Log.w("5broz", "engine warm-up failed: $t")
             }
