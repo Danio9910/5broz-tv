@@ -80,6 +80,7 @@ val torrServerBins = mapOf(
     "arm64-v8a" to ("TorrServer-android-arm64" to "168045641261c30cef6ce035ad0d14cda74b143f242f844a0733b04680401522"),
     "armeabi-v7a" to ("TorrServer-android-arm7" to "b0268b7394aa070b9272d94314dddc39d986f20dffb7ce582514a301fe15f486"),
     "x86_64" to ("TorrServer-android-amd64" to "f57e5b4df291cb6c66e669818350388b71c90ca5429e23b002bda5d921ef4810"),
+    "x86" to ("TorrServer-android-386" to "1c46ec806f104606f6054ac6404cd67d41fde2b56917be028d37f1055c591a0b"),
 )
 val fetchTorrServer by tasks.registering {
     val outDir = layout.buildDirectory.dir("torrserver-jni")

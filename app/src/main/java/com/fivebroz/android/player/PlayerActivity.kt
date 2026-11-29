@@ -1271,10 +1271,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val limit = if (resumeFraction > 0f) 50_000L else 60_000L
             while (winner < 0 && System.currentTimeMillis() - t0 < limit) {
                 val stats = withContext(Dispatchers.IO) { magnets.map { m -> async { TorrServer.stat(m) } }.map { it.await() } }
-                for ((k, st) in stats.withIndex()) {
-                    if (st != null && st.files.isNotEmpty() && st.peers > 0) {
-                        winner = k; file = TorrServer.pick(st.files, candidates[race[k]].fileIdx); last = st; break
-                    }
+                // The best-ranked one that is really flowing (a few peers, or data coming in);
+                // after 6 s, whichever has the most peers.
+                val elapsed = System.currentTimeMillis() - t0
+                val ready = stats.withIndex().filter { (_, st) -> st != null && st.files.isNotEmpty() && st.peers > 0 }
+                val pickIt = ready.firstOrNull { (_, st) -> st!!.peers >= 3 || st.bytesPerSec >= 256_000 }
+                    ?: if (elapsed > 6_000) ready.maxByOrNull { (_, st) -> st!!.peers } else null
+                if (pickIt != null) {
+                    winner = pickIt.index; last = pickIt.value
+                    file = TorrServer.pick(last!!.files, candidates[race[winner]].fileIdx)
                 }
                 if (winner < 0) {
                     val best = stats.filterNotNull().maxByOrNull { it.peers }
