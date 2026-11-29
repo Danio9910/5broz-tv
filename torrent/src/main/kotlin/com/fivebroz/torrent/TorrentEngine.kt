@@ -46,7 +46,7 @@ class TorrentEngine(private val workDir: File) {
     }
 
     /** A/B switch while measuring: streaming-tuned settings or libtorrent defaults. */
-    var TUNED = false
+    var TUNED = true
     private var session: SessionManager? = null
     private var handle: TorrentHandle? = null
     @Volatile private var currentHash: String? = null
