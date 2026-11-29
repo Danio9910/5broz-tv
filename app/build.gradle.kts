@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 47
-        versionName = "4.17"
+        versionName = "4.17a"
     }
 
     // The keystore is committed; its password lives only in the CI secret

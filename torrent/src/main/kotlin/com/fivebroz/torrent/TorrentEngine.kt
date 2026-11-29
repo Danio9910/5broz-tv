@@ -45,6 +45,8 @@ class TorrentEngine(private val workDir: File) {
             sources.filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
     }
 
+    /** A/B switch while measuring: streaming-tuned settings or libtorrent defaults. */
+    var TUNED = false
     private var session: SessionManager? = null
     private var handle: TorrentHandle? = null
     @Volatile private var currentHash: String? = null
@@ -66,7 +68,7 @@ class TorrentEngine(private val workDir: File) {
     @Synchronized
     private fun session(): SessionManager =
         session ?: SessionManager(false).also {
-            it.start(org.libtorrent4j.SessionParams(streamingSettings()))
+            if (TUNED) it.start(org.libtorrent4j.SessionParams(streamingSettings())) else it.start()
             session = it
         }
 
