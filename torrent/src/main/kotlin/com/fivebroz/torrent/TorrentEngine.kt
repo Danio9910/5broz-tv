@@ -66,9 +66,42 @@ class TorrentEngine(private val workDir: File) {
     @Synchronized
     private fun session(): SessionManager =
         session ?: SessionManager(false).also {
-            it.start()
+            it.start(org.libtorrent4j.SessionParams(streamingSettings()))
             session = it
         }
+
+    /**
+     * libtorrent's defaults are made for background downloading: only 3 torrents active, peers
+     * asked from one tracker, slow and patient connections. Streaming wants the opposite —
+     * the same tuning players like Stremio's server use — so the first piece arrives in seconds.
+     */
+    private fun streamingSettings(): org.libtorrent4j.SettingsPack {
+        val sp = org.libtorrent4j.SettingsPack()
+            .activeDownloads(20)
+            .activeSeeds(10)
+            .activeLimit(40)
+            .activeDhtLimit(100)
+            .activeTrackerLimit(200)
+            .connectionsLimit(400)
+        fun bool(name: org.libtorrent4j.swig.settings_pack.bool_types, v: Boolean) { sp.setBoolean(name.swigValue(), v) }
+        fun int(name: org.libtorrent4j.swig.settings_pack.int_types, v: Int) { sp.setInteger(name.swigValue(), v) }
+        // ask every tracker at once, not just the first that answers
+        bool(org.libtorrent4j.swig.settings_pack.bool_types.announce_to_all_trackers, true)
+        bool(org.libtorrent4j.swig.settings_pack.bool_types.announce_to_all_tiers, true)
+        // connect to many peers quickly, give up on dead ones quickly
+        bool(org.libtorrent4j.swig.settings_pack.bool_types.smooth_connects, false)
+        int(org.libtorrent4j.swig.settings_pack.int_types.connection_speed, 200)
+        int(org.libtorrent4j.swig.settings_pack.int_types.torrent_connect_boost, 80)
+        int(org.libtorrent4j.swig.settings_pack.int_types.peer_connect_timeout, 5)
+        int(org.libtorrent4j.swig.settings_pack.int_types.min_reconnect_time, 5)
+        int(org.libtorrent4j.swig.settings_pack.int_types.max_failcount, 2)
+        // a slow peer holding the piece we need is asked again elsewhere sooner
+        int(org.libtorrent4j.swig.settings_pack.int_types.request_timeout, 8)
+        int(org.libtorrent4j.swig.settings_pack.int_types.piece_timeout, 8)
+        bool(org.libtorrent4j.swig.settings_pack.bool_types.strict_end_game_mode, false)
+        bool(org.libtorrent4j.swig.settings_pack.bool_types.close_redundant_connections, true)
+        return sp
+    }
 
     /**
      * Starts the BitTorrent session (and its DHT) ahead of time, so the first
