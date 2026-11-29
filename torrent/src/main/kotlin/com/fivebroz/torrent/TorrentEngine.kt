@@ -261,9 +261,9 @@ class TorrentEngine(private val workDir: File) {
                         prepare(sl, th, ti)
                     }
                     // the header, and (when resuming) the piece where playback picks up
-                    // the header, the file's last piece (MKV/MP4 keep their index there and the
-                    // player reads it before the first frame), and the resume point if any
-                    if (th.havePiece(sl.first) && th.havePiece(sl.last) && (sl.at < 0 || th.havePiece(sl.at))) {
+                    // the header (and the resume point if any). Not the last piece: waiting for it
+                    // here keeps every racer sharing the bandwidth longer — measured slower (4.19).
+                    if (th.havePiece(sl.first) && (sl.at < 0 || th.havePiece(sl.at))) {
                         winner = sl
                         break
                     }
