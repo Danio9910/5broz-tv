@@ -695,7 +695,7 @@ private fun TvDetail(
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
         Img(d.base.background ?: d.base.poster, Modifier.fillMaxSize().graphicsLayer { alpha = 0.35f })
         TrailerBackground(d.trailer, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(glow.copy(alpha = 0.75f), C.Ink950.copy(alpha = 0.6f)), radius = 1400f)))
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(glow.copy(alpha = 0.32f), C.Ink950.copy(alpha = 0.78f)), radius = 1400f)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Ink950)))
 
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {

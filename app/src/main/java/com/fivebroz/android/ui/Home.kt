@@ -466,7 +466,7 @@ private fun TvHome(
     // the film's own colour, deepened so the rows stay easy to read
     val tvLit = rememberGlowState(shown?.let { Cuts.now(it.id)?.poster ?: it.poster ?: it.background })
     // read while drawing only: easing the colour never rebuilds the rows
-    fun tvGlow() = tvLit.value.let { Color(it.red * 0.38f + 0.02f, it.green * 0.38f + 0.02f, it.blue * 0.38f + 0.03f) }
+    fun tvGlow() = tvLit.value.let { Color(it.red * 0.22f + 0.025f, it.green * 0.22f + 0.025f, it.blue * 0.22f + 0.03f) }
     // Like the best TV apps (Nuvio, Apple TV): the picture fills the top corner opposite the text
     // and melts into a solid page. The words sit on plain dark (easy to read), and far less is
     // redrawn as the remote moves — the full-screen moving backdrop was the heaviest thing here.
