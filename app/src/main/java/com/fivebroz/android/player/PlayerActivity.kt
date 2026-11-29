@@ -958,7 +958,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
+                        if (state == Player.STATE_READY) {
+                            Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
+                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") })
+                        }
                         if (state == Player.STATE_READY && overlay is Overlay.Loading) overlay = Overlay.None
                         if (state == Player.STATE_READY && syncedFor != currentUrl) {
                             currentKey?.let { com.fivebroz.android.data.Prefs.setLastSource(args.videoId, it) }
@@ -1037,6 +1040,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         overlay = Overlay.Loading("نجهّز الفيلم… ثواني")
         tried.clear()
         launchedAt = System.currentTimeMillis()
+        PlayTiming.begin(args.type)
         subOffset = com.fivebroz.android.data.Prefs.subDelay(args.videoId)
         syncedFor = null
         segments = null
@@ -1080,13 +1084,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             candidates = (listOfNotNull(picked) + ordered)
                 .distinctBy { it.url ?: it.infoHash }
                 .take(8)
+            PlayTiming.sources(candidates.size, candidates.count { it.url == null }, offline != null)
             Log.i("5broz", "TIMING sources in ${System.currentTimeMillis() - launchedAt} ms; candidates=${candidates.size} torrents=${candidates.count { it.url == null }}")
             if (candidates.isEmpty()) {
                 overlay = Overlay.Failed("لم نجد مصدراً جاهزاً لهذا العنوان الآن.")
                 return@launch
             }
             val start = args.startSec.takeIf { it >= 0 }.also { args = args.copy(startSec = -1) }
-            playNextGroup(start ?: resumeAsync.await())
+            val at = start ?: resumeAsync.await()
+            PlayTiming.resumedAt(at)
+            playNextGroup(at)
         }
         // The title's page data: backdrop + logo for the loading screen, the episode list for
         // the in-player picker, and (when started from "continue watching") the autoplay queue.
@@ -1210,6 +1217,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val (w, local) = result
             tried += group[w]
             currentKey = candidates[group[w]].infoHash
+            PlayTiming.firstPiece(group.size)
             Log.i("5broz", "TIMING first piece in ${System.currentTimeMillis() - t0} ms (race of ${group.size}, winner #${group[w]}) total ${System.currentTimeMillis() - launchedAt} ms file=${engine.fileName}")
             awaitSubs(1200)
             overlay = Overlay.Loading("يبدأ الحين…")
@@ -1274,6 +1282,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private fun playUrl(url: String, positionSec: Long, headers: Map<String, String> = emptyMap()) {
+        PlayTiming.buffering()
         if (url != currentUrl) {
             subPrimary = null
             subRef = null
@@ -1472,6 +1481,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun onDestroy() {
+        (overlay as? Overlay.Failed)?.let { PlayTiming.finish(this, isTv, "failed", currentKey?.let { !it.contains("://") }, it.text) }
+            ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") })
         torrentJob?.cancel()
         partyJob?.cancel()
         Thread { engine.close() }.start()
