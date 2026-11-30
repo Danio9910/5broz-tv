@@ -98,6 +98,25 @@ fun RemoteScreen(preselect: String?, onBack: () -> Unit) {
     }
     fun key(k: String) = send("key", JSONObject().put("key", k))
     val voice = rememberVoice { said -> send("text", JSONObject().put("text", said)); note = "«$said» على التلفزيون" }
+    // A subtitle file from this phone, for whatever the TV is playing (or the next thing it plays).
+    val pickSub = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val t = tv
+        if (uri == null || t == null) return@rememberLauncherForActivityResult
+        note = "نرسل الملف…"
+        scope.launch {
+            val r = ctx.contentResolver
+            val (name, vtt) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val n = r.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "ترجمة"
+                    val bytes = r.openInputStream(uri)!!.use { it.readBytes().take(4_000_000).toByteArray() }
+                    n.substringBeforeLast('.').take(40) to com.fivebroz.android.data.UserSubs.toVtt(com.fivebroz.android.data.UserSubs.decode(bytes))
+                }.getOrDefault("" to null)
+            }
+            if (vtt == null) { note = "الملف ما فيه ترجمة نقدر نقرأها"; return@launch }
+            val id = com.fivebroz.android.data.UserSubs.add("pending", name, vtt)
+            note = if (id != null && Household.send(t.id, "sub", JSONObject().put("id", id))) "وصلت للتلفزيون، تطلع في قائمة الترجمة" else "ما وصل — تأكد من النت"
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
         Column(
@@ -155,6 +174,8 @@ fun RemoteScreen(preselect: String?, onBack: () -> Unit) {
                         }, Modifier.weight(1f), center = false)
                         if (canListen()) RoundKey(Icons.Mic, null) { voice() }
                     }
+                    VSpace(14.dp)
+                    GoldButton("أرسل ملف ترجمة", { runCatching { pickSub.launch(arrayOf("*/*")) } }, filled = false)
                     note?.let { VSpace(10.dp); Text(it, color = C.Muted) }
                     if ((list?.size ?: 0) > 1) {
                         VSpace(18.dp)

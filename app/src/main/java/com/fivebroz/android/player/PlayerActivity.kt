@@ -118,6 +118,9 @@ private sealed interface Overlay {
 class PlayerActivity : ComponentActivity(), PlayerActions {
 
     companion object {
+        /** A subtitle a phone sent while this TV wasn't playing anything: used by the next film. */
+        @Volatile var pendingSub: String? = null
+
         /** A source chosen by hand in the sources panel (handed over in-process). */
         var pendingPick: Stream? = null
         private var current: java.lang.ref.WeakReference<PlayerActivity>? = null
@@ -743,7 +746,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val p = player ?: return emptyList()
         val off = p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
         val out = mutableListOf(
-            SubOption("بدون ترجمة", off) {
+            SubOption("بدون ترجمة", off && userSubId == null) {
+                leaveUserSub()
                 com.fivebroz.android.data.Prefs.subLang = "off"
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, true).build()
@@ -752,7 +756,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         p.currentTracks.groups.filter { it.type == MC.TRACK_TYPE_TEXT }.forEachIndexed { i, g ->
             val f = g.getTrackFormat(0)
             val label = f.label ?: f.language?.let { if (it.startsWith("ar")) "العربية" else it } ?: "ترجمة ${i + 1}"
-            out += SubOption(label, !off && g.isSelected && g.mediaTrackGroup != refGroup) {
+            out += SubOption(label, !off && userSubId == null && g.isSelected && g.mediaTrackGroup != refGroup) {
+                leaveUserSub()
                 com.fivebroz.android.data.Prefs.subLang = if (f.language?.startsWith("en") == true) "en" else "ar"
                 if (!chooseText(p, g.mediaTrackGroup)) {
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -762,7 +767,116 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 }
             }
         }
+        // Files people added themselves
+        for (u in userSubs) {
+            val name = if (u.mine) "ملفي: ${u.label}" else "من ${u.byName ?: "العائلة"}: ${u.label}"
+            out += SubOption(name, userSubId == u.id) { useUserSub(u) }
+        }
+        userSubs.firstOrNull { it.id == userSubId && it.mine && !it.shared }?.let { u ->
+            out += SubOption("شارك «${u.label}» مع العائلة", false) {
+                lifecycleScope.launch {
+                    if (com.fivebroz.android.data.UserSubs.setShared(u.id, true)) {
+                        userSubs = userSubs.map { if (it.id == u.id) it.copy(shared = true) else it }
+                        flash("صارت للعائلة كلها ✓")
+                    } else flash("ما انحفظت — تأكد من النت")
+                }
+            }
+        }
+        out += if (isTv) {
+            SubOption("ملف ترجمة من جوالك…", false) { flash("من جوالك: الريموت ← «أرسل ملف ترجمة»") }
+        } else {
+            SubOption("إضافة ملف ترجمة من جهازي…", false) { runCatching { pickSub.launch(arrayOf("*/*")) } }
+        }
         return out
+    }
+
+    // ---------- subtitle files people add ----------
+
+    private var userSubs by mutableStateOf<List<com.fivebroz.android.data.UserSubs.Item>>(emptyList())
+    private var userSubId: String? = null
+
+    private val pickSub = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) addFromDevice(uri)
+    }
+
+    private fun loadUserSubs(thenUse: String? = null) {
+        val vid = args.videoId
+        lifecycleScope.launch {
+            val list = com.fivebroz.android.data.UserSubs.list(vid)
+            if (vid != args.videoId) return@launch
+            userSubs = list
+            Log.i("5broz", "usersubs ${list.size} for $vid")
+            (thenUse?.let { id -> list.firstOrNull { it.id == id } })?.let { useUserSub(it) }
+        }
+    }
+
+    private fun addFromDevice(uri: Uri) {
+        lifecycleScope.launch {
+            val (name, vtt) = withContext(Dispatchers.IO) {
+                runCatching {
+                    val n = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    } ?: "ترجمة"
+                    val bytes = contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(4_000_000) }
+                    n.substringBeforeLast('.').take(40) to com.fivebroz.android.data.UserSubs.toVtt(com.fivebroz.android.data.UserSubs.decode(bytes))
+                }.getOrDefault("" to null)
+            }
+            if (vtt == null) { flash("الملف ما فيه ترجمة نقدر نقرأها"); return@launch }
+            val id = com.fivebroz.android.data.UserSubs.add(args.videoId, name, vtt)
+            if (id == null) {
+                // still works now, just not saved
+                showUserSub("local", name, vtt)
+                flash("تشتغل الحين، بس ما انحفظت — تأكد من النت")
+                return@launch
+            }
+            flash("انضافت ✓ تقدر تشاركها من قائمة الترجمة")
+            loadUserSubs(thenUse = id)
+        }
+    }
+
+    private fun useUserSub(u: com.fivebroz.android.data.UserSubs.Item) {
+        lifecycleScope.launch {
+            val vtt = com.fivebroz.android.data.UserSubs.text(u.id) ?: run { flash("ما قدرت أجيب الملف"); return@launch }
+            showUserSub(u.id, u.label, vtt)
+        }
+    }
+
+    private fun showUserSub(id: String, label: String, vtt: String) {
+        userSubId = id
+        subClock.set("user:$id", vtt)
+        subClock.scale = 1.0
+        currentSubLabel = label
+        firstPick = null
+        sharedBy = null
+        autoKind = null
+        Log.i("5broz", "usersub showing $id lines=${subClock.starts().size}")
+        // Someone already fixed this file's timing on this copy of the film: use it.
+        lifecycleScope.launch {
+            val key = syncKey() ?: return@launch
+            val shared = withContext(Dispatchers.IO) { com.fivebroz.android.data.Db.sharedSync(key) } ?: return@launch
+            if (userSubId == id && (shared.offset != 0f || shared.scale != 1.0)) {
+                subOffset = shared.offset
+                subClock.scale = shared.scale
+                sharedBy = shared.by
+            }
+        }
+    }
+
+    /** Back to the subtitles the player found (the menu's other choices). */
+    private fun leaveUserSub() {
+        if (userSubId == null) return
+        userSubId = null
+        subClock.set(null, null)
+        player?.let { loadChosenSubtitle(it.currentTracks) }
+    }
+
+    /** A phone sent a subtitle file to this TV. */
+    fun receiveSub(id: String) {
+        lifecycleScope.launch {
+            com.fivebroz.android.data.UserSubs.claim(id, args.videoId)
+            flash("وصلت الترجمة من الجوال ✓")
+            loadUserSubs(thenUse = id)
+        }
     }
 
     override val subtitleOffset: Float get() = subOffset
@@ -972,6 +1086,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private fun loadChosenSubtitle(tracks: Tracks) {
         val p = player ?: return
         val off = p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
+        if (userSubId != null) return // a file the person added is showing
         val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected && it.mediaTrackGroup != refGroup }?.getTrackFormat(0)?.label
         val url = label?.let { subUrlByLabel[it] }
         android.util.Log.i("5broz", "subclock chosen label=$label known=${subUrlByLabel.keys.size}")
@@ -1343,6 +1458,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             Log.i("5broz", "introdb $vid intro=${s?.intro} recap=${s?.recap} outro=${s?.outro}")
         }
         lifecycleScope.launch { translateOk = Api.health()?.translate ?: false }
+        userSubId = null
+        userSubs = emptyList()
+        val sent = pendingSub
+        pendingSub = null
+        if (sent != null) receiveSub(sent) else loadUserSubs()
+        // CI: add a subtitle file the way the file picker would
+        intent.getStringExtra("testAddSub")?.takeIf { com.fivebroz.android.BuildConfig.DEBUG }?.let { f ->
+            lifecycleScope.launch { delay(8000); addFromDevice(Uri.parse(f)) }
+        }
         lifecycleScope.launch {
             subsAsync = async { runCatching { Api.subtitles(args.type, args.videoId) }.getOrDefault(emptyList()) }
             val resumeAsync = async { Db.resumeInfo(args.videoId) }
@@ -2234,4 +2358,15 @@ private class PickyRenderer(
     }
 
     override fun getCapabilities(): androidx.media3.exoplayer.RendererCapabilities = caps
+}
+
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (out.size() < max) {
+        val n = read(buf)
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }

@@ -129,6 +129,12 @@ class FiveBrozApp : Application() {
                 bringMainToFront()
                 RemoteBus.events.tryEmit(RemoteEvent.Open(p.optString("type", "movie"), p.optString("id")))
             }
+            "sub" -> {
+                // A subtitle file sent from the phone: the film playing now, or the next one.
+                val id = p.optString("id").ifBlank { return }
+                val pl = top as? PlayerActivity
+                if (pl != null) pl.receiveSub(id) else PlayerActivity.pendingSub = id
+            }
             "play" -> {
                 // "Continue on the TV": same film, same second.
                 (top as? PlayerActivity)?.finish()

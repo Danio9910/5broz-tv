@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity() {
                 android.content.Intent(this, com.fivebroz.android.player.PlayerActivity::class.java)
                     .putExtra("type", "movie").putExtra("metaId", "test").putExtra("name", "Test")
                     .putExtra("videoId", "test-" + (d.getQueryParameter("id") ?: "1")).putExtra("label", "")
-                    .putExtra("testUrl", d.getQueryParameter("url")).putExtra("testSub", d.getQueryParameter("sub")),
+                    .putExtra("testUrl", d.getQueryParameter("url")).putExtra("testSub", d.getQueryParameter("sub"))
+                    .putExtra("testAddSub", d.getQueryParameter("add")),
             )
             intent = intent.setData(null)
         }

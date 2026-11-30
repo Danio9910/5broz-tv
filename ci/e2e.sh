@@ -276,6 +276,12 @@ for f in ref.mkv noref.mp4; do
   sleep 140; shot 15-autosync-${f%%.*}
   { echo "=== $f (expected about -2.5 s)"; adb logcat -d -s 5broz:V | grep -iE "autosync|subclock|TIMING begin|player error"; } >> $OUT/autosync.txt
 done
+# A subtitle file added from the device: old Arabic Windows encoding, 2.5 s late.
+adb push $A/ar1256.srt /data/local/tmp/ > /dev/null; adb shell chmod 644 /data/local/tmp/ar1256.srt
+adb shell am force-stop $PKG; adb logcat -c
+adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=add&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Fref.mkv&add=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Far1256.srt' $PKG"
+sleep 75
+{ echo "=== added file (expected Arabic text, then about -2.5 s)"; adb logcat -d -s 5broz:V | grep -iE "usersub|autosync|subclock|player error"; } >> $OUT/autosync.txt
 echo "--- app log ---" > $OUT/logcat.txt
 adb logcat -d -s 5broz:V ExoPlayerImpl:V AndroidRuntime:E >> $OUT/logcat.txt
 grep -q "PLAYER READY" $OUT/logcat.txt && echo "E2E: PLAYER READY" || echo "E2E: player never became ready"
