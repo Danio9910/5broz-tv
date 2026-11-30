@@ -227,6 +227,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             while (true) {
                 delay(60)
                 player?.let { subClock.render(it.currentPosition, subOffset) }
+                // While picking a line by ear, the list of lines takes the subtitle's place.
+                val want = if (ui.syncOpen) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                if (subView.visibility != want) subView.visibility = want
             }
         }
         root.addView(
@@ -712,7 +715,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override val subtitleOffset: Float get() = subOffset
 
-    override fun resetSubtitleDelay() = shiftSubtitles(-subOffset)
+    override fun resetSubtitleDelay() {
+        subClock.scale = 1.0
+        firstPick = null
+        shiftSubtitles(-subOffset)
+    }
 
     /** Colour, background box, size and height of the subtitles (per profile). */
     override fun applySubStyle() {
@@ -743,7 +750,69 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         subOffset = (Math.round((subOffset + deltaSec) * 10) / 10f).coerceIn(-180f, 180f)
         com.fivebroz.android.data.Prefs.setSubDelay(args.videoId, subOffset)
         player?.let { subClock.render(it.currentPosition, subOffset) }
+        shareSync()
         poke()
+    }
+
+    private var currentSubLabel: String? = null
+    private var sharedBy by mutableStateOf<String?>(null)
+    /** First line picked by ear (video ms, subtitle ms): a second pick far away also fixes drift. */
+    private var firstPick: Pair<Long, Long>? = null
+    private var shareJob: Job? = null
+
+    override fun syncLines(): Pair<List<SubClock.Pick>, Int> =
+        player?.let { subClock.around(it.currentPosition, subOffset) } ?: (emptyList<SubClock.Pick>() to -1)
+
+    override fun pickLine(startMs: Long) {
+        val p = player ?: return
+        val v = p.currentPosition - 400 // people choose a moment after they hear it
+        val fp = firstPick
+        if (fp != null && kotlin.math.abs(v - fp.first) > 8 * 60_000 && startMs != fp.second) {
+            // Two points far apart: the subtitle runs at a different speed (25 vs 23.976 fps).
+            val sc = (v - fp.first).toDouble() / (startMs - fp.second)
+            if (sc in 0.94..1.06) {
+                subClock.scale = sc
+                subOffset = ((fp.first - fp.second * sc) / 1000.0).toFloat()
+            } else {
+                subOffset = ((v - startMs * subClock.scale) / 1000.0).toFloat()
+            }
+        } else {
+            subOffset = ((v - startMs * subClock.scale) / 1000.0).toFloat()
+        }
+        subOffset = (Math.round(subOffset * 20) / 20f).coerceIn(-600f, 600f)
+        firstPick = v to startMs
+        sharedBy = null
+        com.fivebroz.android.data.Prefs.setSubDelay(args.videoId, subOffset)
+        subClock.render(p.currentPosition, subOffset)
+        shareSync()
+        flash("انضبطت ✓")
+    }
+
+    override fun subtitleStatus(): String? = when {
+        currentSubLabel == null -> null
+        sharedBy != null && (subOffset != 0f || subClock.scale != 1.0) -> "ضبطها $sharedBy ✓"
+        subOffset != 0f || subClock.scale != 1.0 -> "معدّلة ✓"
+        currentSubLabel?.contains("مطابقة") == true -> "مطابقة لهالنسخة ✓"
+        currentSubLabel?.contains("مضبوطة تلقائياً") == true -> "مضبوطة تلقائياً ✓"
+        else -> null
+    }
+
+    /** This exact subtitle on this exact file, for sharing a fix with the family. */
+    private fun syncKey(): String? {
+        val u = subClock.url ?: return null
+        val src = runCatching { Uri.parse(u).getQueryParameter("u") }.getOrNull() ?: u
+        val f = currentFile ?: currentKey ?: return null
+        val raw = "${args.videoId}|$src|$f"
+        return java.security.MessageDigest.getInstance("SHA-1").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun shareSync() {
+        val key = syncKey() ?: return
+        shareJob?.cancel()
+        shareJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(3000)
+            com.fivebroz.android.data.Db.saveSharedSync(key, subOffset, subClock.scale)
+        }
     }
 
     /** Whichever subtitle track is chosen, fetch its text once for SubClock. */
@@ -753,11 +822,27 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.label
         val url = label?.let { subUrlByLabel[it] }
         android.util.Log.i("5broz", "subclock chosen label=$label known=${subUrlByLabel.keys.size}")
+        currentSubLabel = label
         if (url == subClock.url) return
         if (url == null) { subClock.set(null, null); return }
         lifecycleScope.launch {
             val text = runCatching { Net.get(url) }.getOrNull()
-            if (player === p) subClock.set(url, text)
+            if (player !== p) return@launch
+            subClock.set(url, text)
+            subClock.scale = 1.0
+            firstPick = null
+            sharedBy = null
+            // Someone in the family already fixed this exact subtitle on this exact file: use it.
+            if (com.fivebroz.android.data.Prefs.subDelay(args.videoId) == 0f) {
+                val key = syncKey() ?: return@launch
+                val shared = withContext(Dispatchers.IO) { com.fivebroz.android.data.Db.sharedSync(key) } ?: return@launch
+                if (shared.offset != 0f || shared.scale != 1.0) {
+                    subOffset = shared.offset
+                    subClock.scale = shared.scale
+                    sharedBy = shared.by
+                    Log.i("5broz", "subtitle timing from the family: ${shared.offset}s x${shared.scale} by ${shared.by}")
+                }
+            }
         }
     }
 
@@ -1501,9 +1586,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- remote / keys ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
-            if ((ui.subsOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
+        if (overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
+            if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
+                    ui.syncOpen = false
                     ui.subsOpen = false
                     ui.chatOpen = false
                     ui.audioOpen = false

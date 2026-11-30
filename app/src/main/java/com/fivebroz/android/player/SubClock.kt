@@ -16,6 +16,23 @@ class SubClock(private val view: SubtitleView) {
     var url: String? = null
         private set
 
+    /** Frame-rate stretch (a subtitle timed for 25 fps on a 23.976 film drifts; this undoes it). */
+    var scale = 1.0
+
+    val hasLines: Boolean get() = lines.isNotEmpty()
+
+    data class Pick(val text: String, val startMs: Long)
+
+    /** The lines around now (a few before, a few after) and which one is current, for picking by ear. */
+    fun around(positionMs: Long, offsetSec: Float, before: Int = 2, after: Int = 3): Pair<List<Pick>, Int> {
+        if (lines.isEmpty()) return emptyList<Pick>() to -1
+        val t = ((positionMs - offsetSec * 1000) / scale).toLong()
+        val i = lines.indexOfLast { it.start <= t }.coerceAtLeast(0)
+        val from = (i - before).coerceAtLeast(0)
+        val to = (i + after).coerceAtMost(lines.lastIndex)
+        return lines.subList(from, to + 1).map { Pick(it.text, it.start) } to (i - from)
+    }
+
     /** The words on screen right now (for "share this scene"). */
     val currentText: String get() = shown.joinToString("\n") { it.text }
 
@@ -29,7 +46,7 @@ class SubClock(private val view: SubtitleView) {
 
     /** [offsetSec] > 0 shows each line later, < 0 earlier. */
     fun render(positionMs: Long, offsetSec: Float) {
-        val t = positionMs - (offsetSec * 1000).toLong()
+        val t = ((positionMs - offsetSec * 1000) / scale).toLong()
         val now = if (lines.isEmpty()) emptyList() else lines.filter { t >= it.start && t < it.end }
         if (now == shown) return
         shown = now

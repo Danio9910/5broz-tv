@@ -241,6 +241,22 @@ object Db {
 
     private val pid: String? get() = Prefs.profileId?.takeIf { it != "guest" }
 
+    /** Subtitle timing someone in the family fixed for this exact file and subtitle (offset s, scale, who). */
+    data class SharedSync(val offset: Float, val scale: Double, val by: String?)
+
+    suspend fun sharedSync(key: String): SharedSync? = try {
+        select("sub_offsets?select=offset_sec,scale,by_name&key=eq.${q(key)}").optJSONObject(0)?.let {
+            SharedSync(it.optDouble("offset_sec", 0.0).toFloat(), it.optDouble("scale", 1.0), it.optString("by_name").takeIf { n -> n.isNotBlank() && n != "null" })
+        }
+    } catch (_: Exception) { null }
+
+    suspend fun saveSharedSync(key: String, offset: Float, scale: Double) {
+        runCatching {
+            upsert("sub_offsets", "key", JSONObject().put("key", key).put("offset_sec", offset.toDouble()).put("scale", scale)
+                .put("by_name", Prefs.profileName.takeIf { it.isNotBlank() } ?: JSONObject.NULL).put("updated_at", java.time.Instant.now().toString()))
+        }
+    }
+
     suspend fun profiles(): List<Profile> = select(
         "profiles?select=id,name,avatar,symbol,is_kids,family,pin&order=created_at.asc",
     ).mapObjects { o ->
