@@ -68,6 +68,10 @@ for p in 2 3 4 5; do sleep 7.2; shot 1-hero-$p; done
 adb shell "echo 1 > /data/local/tmp/5broz-fake-resume; chmod 644 /data/local/tmp/5broz-fake-resume"
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 16; shot 1d-continue-hero
 adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H*2/5)) 400; sleep 3; shot 1d2-on-this-day
+# back to a series after a month (made-up history): "وش صار قبل؟" on its page
+adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0903747" $PKG; sleep 14
+adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/4)) 500; sleep 3; shot 1i-recap
+adb shell input keyevent 4; sleep 2
 adb shell rm -f /data/local/tmp/5broz-fake-resume
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 10
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 400
