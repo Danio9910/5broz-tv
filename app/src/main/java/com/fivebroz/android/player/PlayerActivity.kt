@@ -1592,6 +1592,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private fun onEnded() {
+        Log.i("5broz", "ENDED at ${(player?.currentPosition ?: 0) / 1000}s of ${(player?.duration ?: 0) / 1000}s")
         saveNow()
         scrobble("stop")
         if (args.queueIds.isEmpty()) {
