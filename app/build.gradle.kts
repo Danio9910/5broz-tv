@@ -72,7 +72,35 @@ android {
     // extracted (legacy packaging) because it is executed, not loaded.
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("torrserver-jni"))
     packaging { jniLibs { useLegacyPackaging = true } }
+    // The face model ("in this scene"), fetched at build time like TorrServer; kept uncompressed
+    // so it can be mapped straight from the APK.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("facemodel"))
+    androidResources { noCompress.add("tflite") }
 }
+
+// MobileFaceNet (foamliu/MobileFaceNet, Apache-2.0) as exported by Qualcomm AI Hub Models (BSD-3).
+val faceModelUrl = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.67.0/mobile_facenet-tflite-float.zip"
+val faceModelSha = "" // filled in once the first build has fetched it
+val fetchFaceModel by tasks.registering {
+    val outDir = layout.buildDirectory.dir("facemodel")
+    outputs.dir(outDir)
+    doLast {
+        fun sha(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        val out = outDir.get().file("mobile_facenet.tflite").asFile
+        if (out.exists() && (faceModelSha.isEmpty() || sha(out) == faceModelSha)) return@doLast
+        out.parentFile.mkdirs()
+        java.util.zip.ZipInputStream(URI(faceModelUrl).toURL().openStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.name.endsWith(".tflite")) { out.outputStream().use { o -> z.copyTo(o) }; break }
+            }
+        }
+        check(out.exists() && out.length() > 100_000) { "face model missing from the zip" }
+        println("face model sha256 ${sha(out)} size ${out.length()}")
+        check(faceModelSha.isEmpty() || sha(out) == faceModelSha) { "face model checksum mismatch" }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchFaceModel) }
 
 // TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
 val torrServerRelease = "MatriX.152"
@@ -109,7 +137,7 @@ androidComponents {
     // (x86 copies stay in test builds for the emulators). Keeps one APK for everyone.
     onVariants { v ->
         if (v.buildType != "debug") {
-            v.packaging.jniLibs.excludes.addAll(listOf("lib/x86/libtorrserver.so", "lib/x86_64/libtorrserver.so"))
+            v.packaging.jniLibs.excludes.addAll(listOf("lib/x86/libtorrserver.so", "lib/x86_64/libtorrserver.so", "lib/x86/libtensorflowlite_jni.so", "lib/x86_64/libtensorflowlite_jni.so"))
         }
     }
 }
@@ -143,6 +171,8 @@ dependencies {
     // names each composable in performance traces (benchmark builds only)
     "benchImplementation"("androidx.compose.runtime:runtime-tracing")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // on-device face matching for "in this scene"
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
 
     val media3 = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

@@ -72,6 +72,14 @@ for T in movie/tt15239678 series/tt0903747 movie/tt1375666; do
   P=$(adb shell pidof $PKG | tr -d '\r')
   for i in $(seq 1 45); do adb logcat -d -s 5broz:V | grep " $P " | grep -q "PLAYER READY" && break; sleep 2; done
   N=$(echo $T | tr / -); shot tv8-$N
+  if [ "$T" = "movie/tt1375666" ]; then
+    # pause on a scene with people: who is in it, the preview over the timeline, the scenes strip
+    sleep 40; key DPAD_CENTER 1; key DPAD_CENTER 6; shot tv9-paused
+    key DPAD_RIGHT 0.2; key DPAD_RIGHT 0.2; key DPAD_RIGHT 2; shot tv9b-scrub-preview
+    sleep 2; key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_CENTER 8; shot tv9c-scenes
+    key DPAD_UP 1; key DPAD_LEFT 1; key DPAD_CENTER 8; shot tv9d-tab
+    adb logcat -d -s 5broz:V | grep -E "faces|thumb" > $OUT/faces.txt || true
+  fi
   adb logcat -d -s 5broz:V System.out:I | grep " $P " | grep -E "ENDED|TIMING|PLAYER READY|race|player error|autosync|introdb|frame rate|5broz-engine|STALL" | sed "s|^|$T |" >> $OUT/timing.txt
 done
 echo end >> $OUT/timing.txt

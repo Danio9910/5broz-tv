@@ -1,6 +1,8 @@
 package com.fivebroz.android.player
 
 import com.fivebroz.android.ui.glass
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -115,6 +117,14 @@ class PlayerUi {
     var tvChoices by mutableStateOf<List<com.fivebroz.android.data.Device>>(emptyList())
     /** The title's own wordmark, shown above the timeline like Apple TV. */
     var logo by mutableStateOf<String?>(null)
+    /** The sheet under the controls: 0 scenes, 1 in this scene, 2 about; null closed. */
+    var tabsOpen by mutableStateOf<Int?>(null)
+    /** Who is in the paused frame (null: not looked yet). */
+    var sceneCast by mutableStateOf<List<SceneActor>?>(null)
+    var sceneBusy by mutableStateOf(false)
+    var overview by mutableStateOf<String?>(null)
+    var info by mutableStateOf<List<String>>(emptyList())
+    var thumbs: Thumbs? = null
     var lastPoke = 0L
 }
 
@@ -167,6 +177,10 @@ interface PlayerActions {
     fun shareScene()
     /** Hand the film over to a TV in the house, at this second. */
     fun continueOnTv(to: com.fivebroz.android.data.Device? = null)
+    /** Find the cast in the paused frame (fills ui.sceneCast). */
+    fun lookInScene()
+    /** Spacing of the scenes strip for a film this long. */
+    fun sceneStep(durationMs: Long): Long
 }
 
 private fun fmt(ms: Long): String {
@@ -314,7 +328,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                             Spacer(Modifier.width(10.dp))
                             CircleIcon(com.fivebroz.android.ui.Icons.Audio, "الصوت") { ui.audioOpen = true }
                             Spacer(Modifier.width(16.dp))
-                            Box(Modifier.weight(1f)) { Scrubber(ui, a, scrubFr) }
+                            Box(Modifier.weight(1f)) { Scrubber(ui, a, scrubFr, isTv) }
                         }
                         VSpace(if (isTv) 12.dp else 8.dp)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -326,7 +340,26 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                                 if (a.episodes.isNotEmpty() && !a.inParty) Pill("الحلقات") { ui.episodesOpen = true }
                                 if (a.hasNextEpisode && (!a.inParty || a.partyIsHost)) Pill("الحلقة التالية") { a.nextEpisode() }
                                 if (!a.inParty) Pill(if (ui.speed == 1f) "السرعة" else speedLabel(ui.speed)) { ui.speedOpen = true }
+                                if (!isTv) Pill("المشاهد") { ui.tabsOpen = 0 }
                                 Pill("المزيد") { ui.moreOpen = true }
+                            }
+                        }
+                        // TV: the tabs peek under everything; down on the remote reaches them
+                        if (isTv) {
+                            VSpace(6.dp)
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                    TABS.forEachIndexed { i, t ->
+                                        Focusable({ ui.tabsOpen = i }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
+                                            Text(
+                                                t,
+                                                Modifier.background(if (f) Color.White else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 6.dp),
+                                                color = if (f) Color.Black else Color.White.copy(alpha = 0.5f),
+                                                style = MaterialTheme.typography.labelLarge,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -346,6 +379,22 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                 )
             }
         }
+        // Paused: who is in this frame, quietly at the side (Prime's X-Ray, from the faces).
+        val calm = ui.visible && !ui.playing && !ui.buffering && ui.tabsOpen == null && !ui.subsOpen && !ui.audioOpen &&
+            !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen && !ui.syncOpen
+        LaunchedEffect(calm) { if (calm) { kotlinx.coroutines.delay(1200); a.lookInScene() } }
+        AnimatedVisibility(
+            calm && !ui.sceneCast.isNullOrEmpty(),
+            Modifier.align(Alignment.TopEnd).padding(top = if (isTv) 84.dp else 76.dp, end = if (isTv) 52.dp else 28.dp),
+            enter = fadeIn(tween(500)),
+            exit = fadeOut(tween(200)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("في هالمشهد", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelLarge)
+                ui.sceneCast.orEmpty().take(4).forEach { p -> ActorRow(p, if (isTv) 52.dp else 40.dp) }
+            }
+        }
+        if (ui.tabsOpen != null) TabsSheet(ui, a, isTv)
         if (ui.subsOpen) SubtitlePanel(ui, a)
         if (ui.syncOpen) SyncByEar(ui, a, isTv)
         if (ui.audioOpen) AudioPanel(ui, a)
@@ -643,16 +692,25 @@ private fun endsAt(leftMs: Long): String? {
 
 /** Gold timeline. Drag/tap on touch; on TV focus it and use ◀ ▶. */
 @Composable
-private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null) {
+private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null, isTv: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
+    // TV: arrows move a target with a picture of it; the jump happens once you stop pressing
+    var pending by remember { mutableStateOf<Long?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var commit by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val dur = ui.duration.coerceAtLeast(1L)
-    val frac = dragFrac ?: (ui.position.toFloat() / dur).coerceIn(0f, 1f)
+    val frac = dragFrac ?: pending?.let { (it.toFloat() / dur).coerceIn(0f, 1f) } ?: (ui.position.toFloat() / dur).coerceIn(0f, 1f)
+    val target = dragFrac?.let { (it * dur).toLong() } ?: pending
+    // ask for a picture of where the finger / target rests
+    LaunchedEffect(target?.let { Thumbs.snap(it) }) {
+        if (target != null) { kotlinx.coroutines.delay(300); ui.thumbs?.request(target, first = true) }
+    }
     val bufFrac = (ui.buffered.toFloat() / dur).coerceIn(0f, 1f)
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(fmt(dragFrac?.let { (it * dur).toLong() } ?: ui.position), color = C.Paper, style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(min = 54.dp))
+        Text(fmt(target ?: ui.position), color = C.Paper, style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(min = 54.dp))
         BoxWithConstraints(
             Modifier
                 .weight(1f)
@@ -662,8 +720,22 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null)
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
-                        Key.DirectionLeft -> { a.seekBy(-10); true }
-                        Key.DirectionRight -> { a.seekBy(10); true }
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            // held down: bigger steps
+                            val r = e.nativeKeyEvent.repeatCount
+                            val stepSec = when { r > 12 -> 120; r > 4 -> 30; else -> 10 }
+                            val dir = if (e.key == Key.DirectionRight) 1 else -1
+                            pending = ((pending ?: ui.position) + dir * stepSec * 1000L).coerceIn(0L, dur)
+                            a.poke()
+                            commit?.cancel()
+                            commit = scope.launch {
+                                kotlinx.coroutines.delay(900)
+                                pending?.let { a.seekTo(it) }
+                                kotlinx.coroutines.delay(400)
+                                pending = null
+                            }
+                            true
+                        }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { a.togglePlay(); a.poke(); true }
                         else -> false
                     }
@@ -695,9 +767,32 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null)
             Box(
                 Modifier.offset(x = maxWidth * frac - thumb / 2).size(thumb).background(Color.White, CircleShape),
             )
+            // the picture of where you are heading, over the line
+            if (target != null) {
+                val pw = if (isTv) 256.dp else 160.dp
+                val ph = pw * 9 / 16
+                val img = ui.thumbs?.near(target, 45_000)
+                Box(
+                    Modifier
+                        .offset(x = (maxWidth * frac - pw / 2).coerceIn(0.dp, maxWidth - pw), y = -(ph / 2 + 30.dp))
+                        .size(pw, ph)
+                        .background(Color(0xFF1C1D22), RoundedCornerShape(12.dp))
+                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    Text(
+                        fmt(target),
+                        Modifier.padding(bottom = 6.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
         Text(
-            "-" + fmt(dur - (dragFrac?.let { (it * dur).toLong() } ?: ui.position)),
+            "-" + fmt(dur - (target ?: ui.position)),
             color = C.Muted,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(start = 10.dp).widthIn(min = 60.dp),
@@ -1082,5 +1177,145 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
                 }
             }
         }
+    }
+}
+
+private val TABS = listOf("المشاهد", "في المشهد", "معلومات")
+
+@Composable
+private fun ActorRow(p: SceneActor, size: androidx.compose.ui.unit.Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(size).background(Color(0xFF2A2C33), CircleShape).border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape).clip(CircleShape)) {
+            p.photo?.let { com.fivebroz.android.ui.Img(it, Modifier.fillMaxSize()) }
+        }
+        Column {
+            Text(p.name, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            p.character?.let { Text(it, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+
+/** Minutes as people say them: "الدقيقة 42". */
+private fun minuteLabel(ms: Long) = "الدقيقة ${ms / 60_000}"
+
+/**
+ * The sheet under the controls (Apple TV's tabs): the film's scenes as a strip you can jump
+ * into, who is in the paused frame, and a few lines about the title.
+ */
+@Composable
+private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
+    val tab = ui.tabsOpen ?: return
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 0.45f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.95f)))
+            .pointerInput(Unit) { detectTapGestures { ui.tabsOpen = null } },
+    ) {
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (isTv) 52.dp else 20.dp, vertical = if (isTv) 44.dp else 18.dp)
+                .pointerInput(Unit) { detectTapGestures { } },
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 22.dp else 14.dp),
+        ) {
+            // where we are in the film
+            val dur = ui.duration.coerceAtLeast(1L)
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(Modifier.fillMaxWidth((ui.position.toFloat() / dur).coerceIn(0f, 1f)).height(4.dp).background(Color.White, RoundedCornerShape(50)))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TABS.forEachIndexed { i, t ->
+                    val on = i == tab
+                    Focusable({ ui.tabsOpen = i }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
+                        Text(
+                            t,
+                            Modifier.background(if (on || f) Color.White.copy(alpha = if (on) 1f else 0.25f) else Color.Transparent, RoundedCornerShape(50))
+                                .padding(horizontal = if (isTv) 24.dp else 16.dp, vertical = if (isTv) 9.dp else 7.dp),
+                            color = if (on) Color.Black else Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = if (isTv) 190.dp else 130.dp)) {
+                when (tab) {
+                    0 -> ScenesStrip(ui, a, isTv)
+                    1 -> InSceneTab(ui, a, isTv)
+                    else -> AboutTab(ui)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScenesStrip(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
+    val dur = ui.duration
+    if (dur <= 0) return
+    val step = remember(dur) { a.sceneStep(dur) }
+    val now = remember { ui.position }
+    // the scenes every few minutes, with "now" in its place among them
+    val times = remember(dur, now) { ((0L until dur step step).toList() + now).sorted().distinct() }
+    val nowIdx = times.indexOf(now)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (nowIdx - 2).coerceAtLeast(0))
+    val nowFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { nowFr.requestFocus() } }
+    val w = if (isTv) 236.dp else 150.dp
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 10.dp)) {
+            items(times.size) { i ->
+                val t = times[i]
+                val isNow = i == nowIdx
+                LaunchedEffect(t) { if (!isNow) ui.thumbs?.request(t) }
+                val img = ui.thumbs?.let { th -> if (isNow) th.near(t, 30_000) else th.near(t, step / 2) }
+                Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Focusable({ a.seekTo(t); ui.tabsOpen = null }, shape = RoundedCornerShape(12.dp), lift = 1.1f, focusRequester = if (isNow) nowFr else null) { f ->
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF1C1D22), RoundedCornerShape(12.dp))
+                                .then(if (f || isNow) Modifier.border(if (f) 3.dp else 1.5.dp, Color.White.copy(alpha = if (f) 1f else 0.5f), RoundedCornerShape(12.dp)) else Modifier),
+                        ) {
+                            if (img != null) {
+                                androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                            }
+                        }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Text(
+                            if (isNow) "الحين" else minuteLabel(t),
+                            Modifier.fillMaxWidth(),
+                            color = Color.White.copy(alpha = if (isNow) 0.95f else 0.7f),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun InSceneTab(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
+    LaunchedEffect(Unit) { a.lookInScene() }
+    val cast = ui.sceneCast
+    when {
+        cast == null || ui.sceneBusy -> Text("نشوف مين في اللقطة…", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.titleSmall)
+        cast.isEmpty() -> Text(
+            if (ui.playing) "وقّف الفيلم على اللقطة اللي تبي تعرف مين فيها" else "ما عرفنا أحد في هاللقطة",
+            color = Color.White.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        else -> Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 40.dp else 22.dp)) {
+            cast.forEach { p -> ActorRow(p, if (isTv) 72.dp else 52.dp) }
+        }
+    }
+}
+
+@Composable
+private fun AboutTab(ui: PlayerUi) {
+    Column(Modifier.widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val line = (ui.info + listOfNotNull(ui.badges)).joinToString("   ")
+        if (line.isNotBlank()) Text(line, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
+        ui.overview?.let { Text(it, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis) }
     }
 }

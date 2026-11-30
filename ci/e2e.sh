@@ -137,6 +137,12 @@ sleep 2; shot 6c-subtitles
 tap_text "التوقيت"
 sleep 2; shot 6c2-sync-by-ear
 adb shell input keyevent 4; sleep 1
+# The tabs: scenes, who is in this frame, about.
+tap_text "المشاهد"; sleep 8; shot 6m-scenes
+tap_text "في المشهد"; sleep 10; shot 6n-in-scene
+tap_text "معلومات"; sleep 1.5; shot 6o-about
+adb shell input keyevent 4; sleep 1
+adb logcat -d -s 5broz:V | grep -E "faces|thumb" > $OUT/faces.txt || true
 # Picture-in-picture: resume, then go home — the film should shrink into a floating window.
 adb shell input keyevent 126; sleep 3
 adb shell input keyevent 3; sleep 5

@@ -274,6 +274,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     ui.position = p.currentPosition
                     ui.duration = p.duration.takeIf { it > 0 } ?: 0L
                     ui.buffered = p.bufferedPosition
+                    if (p.isPlaying && !ui.playing) ui.sceneCast = null // a new moment: look again on the next pause
                     ui.playing = p.isPlaying
                     ui.buffering = p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_IDLE
                     // No intro markers exist for torrents, so offer the skip in the opening minutes of an episode.
@@ -470,6 +471,35 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
             d.enabled = true
             dynamics = d
+        }
+    }
+
+    private val thumbs = Thumbs()
+    private val faces by lazy { Faces(applicationContext) }
+    private var looking = false
+
+    init { ui.thumbs = thumbs }
+
+    override fun sceneStep(durationMs: Long): Long = if (durationMs > 40 * 60_000) 5 * 60_000L else 2 * 60_000L
+
+    override fun lookInScene() {
+        if (looking || ui.sceneCast != null) return
+        val cast = pageDetail?.people.orEmpty()
+        if (cast.isEmpty()) { ui.sceneCast = emptyList(); return }
+        looking = true
+        ui.sceneBusy = true
+        val pos = player?.currentPosition ?: 0
+        val spoken = subClock.around(pos, subOffset, before = 8, after = 2).first.joinToString(" ") { it.text }
+        thumbs.grabScreen(playerView.videoSurfaceView as? android.view.SurfaceView) { frame ->
+            if (frame == null) { looking = false; ui.sceneBusy = false; ui.sceneCast = emptyList(); return@grabScreen }
+            lifecycleScope.launch {
+                val who = withContext(Dispatchers.IO) { runCatching { faces.whoIsIn(frame, cast, spoken) }.getOrElse { Log.w("5broz", "faces failed: $it"); emptyList() } }
+                looking = false
+                ui.sceneBusy = false
+                // only if still paused on the same moment
+                if (player?.isPlaying != true) ui.sceneCast = who
+                Log.i("5broz", "faces: in scene ${who.map { it.name }}")
+            }
         }
     }
 
@@ -1212,6 +1242,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             logo = d.base.logo
             ui.logo = d.base.logo
             pageDetail = d
+            ui.overview = d.base.description
+            ui.info = listOfNotNull(d.base.year, d.runtime, d.genres.take(3).joinToString("، ").takeIf { it.isNotBlank() }, d.director.firstOrNull()?.let { "إخراج $it" })
             val eps = d.episodes.filter { it.season > 0 }
             allEpisodes = eps
             if (args.type == "series" && args.queueIds.isEmpty() && partyId == null) {
@@ -1512,6 +1544,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             else s.player = p
         }
         currentUrl = url
+        thumbs.reset(url, headers)
+        ui.sceneCast = null
         p.setMediaItem(buildItem(url))
         if (positionSec > 30) p.seekTo(positionSec * 1000)
         p.playWhenReady = true
@@ -1583,6 +1617,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             Db.saveProgress(a.metaId, a.videoId, a.type, a.name, a.poster, pos, dur)
         }
         if (p.isPlaying) Frames.capture(this, playerView.videoSurfaceView as? android.view.SurfaceView, a.metaId)
+        if (p.isPlaying) thumbs.copyScreen(playerView.videoSurfaceView as? android.view.SurfaceView, p.currentPosition)
+        // the next scenes ahead, only while plenty is buffered so playback never waits for them
+        if (p.isPlaying && p.totalBufferedDuration > 40_000 && p.duration > 0) {
+            val step = sceneStep(p.duration)
+            val next = (1..6).map { (p.currentPosition / step + it) * step }.firstOrNull { it < p.duration && thumbs.near(it, Thumbs.GRID / 2) == null }
+            next?.let { thumbs.request(it) }
+        }
         if (isTv) {
             val app = applicationContext
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1636,7 +1677,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- remote / keys ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
+        if (ui.tabsOpen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) ui.tabsOpen = null
+            return true
+        }
+        if (ui.tabsOpen != null || overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
             if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
                     ui.syncOpen = false
