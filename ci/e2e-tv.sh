@@ -31,6 +31,7 @@ adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 sleep 25; shot tv1-home
 key DPAD_LEFT; key DPAD_LEFT 2; shot tv2-moved-in-row
+sleep 12; shot tv2b-trailer   # resting on a title: its trailer behind, silent
 key DPAD_DOWN 2; shot tv3-next-row
 key MENU 3; shot tv3b-item-menu
 key BACK 2
