@@ -614,11 +614,13 @@ private fun leftInWords(ms: Long): String {
     val m = (ms.coerceAtLeast(0) / 60_000).toInt()
     val h = m / 60
     val mm = m % 60
+    val hours = when (h) { 1 -> "ساعة"; 2 -> "ساعتين"; in 3..10 -> "$h ساعات"; else -> "$h ساعة" }
+    val mins = when (mm) { 1 -> "دقيقة"; 2 -> "دقيقتين"; in 3..10 -> "$mm دقائق"; else -> "$mm دقيقة" }
     return when {
         m < 1 -> "أقل من دقيقة"
-        h == 0 -> "باقي $mm دقيقة"
-        mm == 0 -> "باقي ${if (h == 1) "ساعة" else "$h ساعات"}"
-        else -> "باقي ${if (h == 1) "ساعة" else "$h ساعات"} و$mm دقيقة"
+        h == 0 -> "باقي $mins"
+        mm == 0 -> "باقي $hours"
+        else -> "باقي $hours و$mins"
     }
 }
 
