@@ -670,7 +670,7 @@ private fun clockNow(): String {
 }
 
 /** "باقي ساعة و٥٨ دقيقة" */
-private fun leftInWords(ms: Long): String {
+internal fun leftInWords(ms: Long): String {
     val m = (ms.coerceAtLeast(0) / 60_000).toInt()
     val h = m / 60
     val mm = m % 60

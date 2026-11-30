@@ -598,13 +598,57 @@ fun TitleArt(
     center: Boolean = false,
     modifier: Modifier = Modifier,
     mono: Boolean = false, // the wordmark in plain white (some logos are too dark on a coloured page)
+    original: String? = null, // the original title, small under the Arabic one
+) {
+    if (original.isNullOrBlank() || original == name) return TitleArtOnly(name, logo, maxHeight, maxWidth, style, center, modifier, mono)
+    Column(modifier, horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+        TitleArtOnly(name, logo, maxHeight, maxWidth, style, center, Modifier, mono)
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+            Text(
+                original,
+                color = C.Paper.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Logos so dark they vanish on the page (black lettering) are drawn white; measured once each. */
+private val darkLogo = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+@Composable
+private fun TitleArtOnly(
+    name: String,
+    logo: String?,
+    maxHeight: Dp,
+    maxWidth: Dp,
+    style: androidx.compose.ui.text.TextStyle,
+    center: Boolean,
+    modifier: Modifier,
+    mono: Boolean,
 ) {
     if (logo != null) {
+        val ctx = LocalContext.current
+        var dark by remember(logo) { mutableStateOf(darkLogo[logo] ?: false) }
+        val req = remember(logo) {
+            ImageRequest.Builder(ctx).data(logo).allowHardware(false)
+                .listener(onSuccess = { _, r ->
+                    if (darkLogo[logo] == null) {
+                        val bmp = (r.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        val d = bmp != null && logoIsDark(bmp)
+                        darkLogo[logo] = d
+                        dark = d
+                    }
+                }).build()
+        }
         AsyncImage(
-            model = logo,
+            model = req,
             contentDescription = name,
             contentScale = ContentScale.Fit,
-            colorFilter = if (mono) androidx.compose.ui.graphics.ColorFilter.tint(Color.White) else null,
+            colorFilter = if (mono || dark) androidx.compose.ui.graphics.ColorFilter.tint(Color.White) else null,
             alignment = if (center) Alignment.Center else Alignment.CenterStart,
             modifier = modifier.height(maxHeight).androidxWidthIn(maxWidth),
         )
@@ -825,4 +869,28 @@ object LaunchFrom {
         rect = null
         return r?.takeIf { it.width() > 0 && it.height() > 0 }
     }
+}
+
+/** Mean lightness of the logo's visible pixels below 0.4: it would sink into a dark page. */
+private fun logoIsDark(b: android.graphics.Bitmap): Boolean {
+    val step = maxOf(1, maxOf(b.width, b.height) / 120)
+    var sum = 0.0
+    var n = 0
+    var y = 0
+    while (y < b.height) {
+        var x = 0
+        while (x < b.width) {
+            val c = b.getPixel(x, y)
+            if ((c ushr 24) > 160) {
+                val r = (c shr 16) and 255
+                val g = (c shr 8) and 255
+                val bl = c and 255
+                sum += (0.2126 * r + 0.7152 * g + 0.0722 * bl) / 255.0
+                n++
+            }
+            x += step
+        }
+        y += step
+    }
+    return n > 20 && sum / n < 0.4
 }

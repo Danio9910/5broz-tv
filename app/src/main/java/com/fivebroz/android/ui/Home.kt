@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fivebroz.android.data.Api
+import androidx.compose.runtime.key
 import com.fivebroz.android.data.Db
 import com.fivebroz.android.data.Home
 import com.fivebroz.android.data.Prefs
@@ -210,16 +212,22 @@ private fun PhoneHome(
     var heroItem by remember { mutableStateOf<Preview?>(null) }
     // Kids get a brighter, playful night sky; everyone else the hero's colour.
     val kidsSky = Brush.verticalGradient(0f to Color(0xFF3A2B70), 0.45f to Color(0xFF15405A), 1f to C.Ink950)
+    // Phones: what you left half-way is the first thing you see.
+    val resumeHero = !tablet && resume.isNotEmpty()
+    val amb = rememberAmbient(
+        if (resumeHero) resume.first().item.let { it.background ?: it.poster } else heroItem?.let { it.posterClean ?: it.background ?: it.poster },
+    )
     Box(
         Modifier.fillMaxSize().drawBehind {
-            if (kids) drawRect(kidsSky) else drawRect(Color.Black)
+            if (kids) drawRect(kidsSky) else drawRect(amb)
         },
     ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("hero") {
                 Box {
                     if (home == null) Skeleton(Modifier.fillMaxWidth().height(heroH), RectShape)
-                    else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen) { heroItem = it }
+                    else if (resumeHero) ContinueHero(resume.first(), if (kids) C.Ink950 else amb, onTab != null)
+                    else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen, if (kids) Color.Black else amb, kids) { heroItem = it }
                     else Spacer(Modifier.statusBarsPadding().height(110.dp))
                     // the kinds of home, as quiet words over the picture
                     if (onTab != null) Box(Modifier.statusBarsPadding().padding(top = 58.dp)) { HomeTabs(tab, onTab, g) }
@@ -230,7 +238,8 @@ private fun PhoneHome(
             } else {
                 item("health") { HealthNotice(g) }
                 item("night") { MovieNightCard(g, onOpen) }
-                if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
+                if (resumeHero) { if (resume.size > 1) item("resume") { ContinueRow(resume.drop(1), g, title = "وكمّل بعدها") } }
+                else if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }
                 if (home.top10.isNotEmpty()) item("top10") {
                     PosterRow(top10Title(kids, family), home.top10, onOpen, g, ranked = true)
@@ -306,7 +315,7 @@ private fun JoinChip(g: Dp) {
  * its own wordmark sits on it, with one white "تشغيل" and a frosted "التفاصيل". Swipe for the next.
  */
 @Composable
-private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (Preview) -> Unit, onPage: (Preview?) -> Unit = {}) {
+private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (Preview) -> Unit, base: Color = Color.Black, kids: Boolean = false, onPage: (Preview?) -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
@@ -317,7 +326,9 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
             if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % items.size, animationSpec = tween(700))
         }
     }
-    LaunchedEffect(pager.currentPage) { onPage(items.getOrNull(pager.currentPage)) }
+    var muted by remember { mutableStateOf(true) }
+    var trailerOn by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.currentPage) { onPage(items.getOrNull(pager.currentPage)); trailerOn = false; muted = true }
     Box(Modifier.fillMaxWidth().height(height)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             val it = items[page]
@@ -325,9 +336,16 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
                 // phones: the poster without its words (tall, fills the screen); tablets: the wide still
                 val art = if (wide) it.background ?: it.poster else it.posterClean ?: it.background ?: it.poster
                 Backdrop(art, Modifier.fillMaxSize().clickable { onOpen(it) }, zoom = page == pager.currentPage, sharp = if (wide) "w1280" else "w780")
+                // after a moment on a title, its trailer plays behind, without sound (tap to hear)
+                if (page == pager.currentPage) {
+                    val tk = rememberTrailer(it)
+                    key(tk) {
+                        com.fivebroz.android.ui.TrailerBackground(tk, Modifier.fillMaxSize(), muted = muted, enabled = Prefs.heroTrailer && !kids, wait = 600) { p -> trailerOn = p }
+                    }
+                }
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.12f to Color.Black.copy(alpha = 0.35f), 0.26f to Color.Transparent, 0.48f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.82f), 1f to Color.Black))
+                        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.12f to Color.Black.copy(alpha = 0.35f), 0.26f to Color.Transparent, 0.48f to Color.Transparent, 0.8f to base.copy(alpha = 0.84f), 1f to base))
                     }.grain(),
                 )
                 Column(
@@ -335,7 +353,7 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(Modifier.clickable { onOpen(it) }) {
-                        TitleArt(it.name, it.logo, if (wide) 96.dp else 78.dp, if (wide) 360.dp else 250.dp, MaterialTheme.typography.headlineMedium, center = true)
+                        TitleArt(it.name, it.logo, if (wide) 96.dp else 78.dp, if (wide) 360.dp else 250.dp, MaterialTheme.typography.headlineMedium, center = true, original = it.original)
                     }
                     VSpace(10.dp)
                     Meta(listOf(if (it.type == "series") "مسلسل" else "فيلم", it.year, it.badge))
@@ -358,6 +376,60 @@ private fun PhoneHero(items: List<Preview>, height: Dp, wide: Boolean, onOpen: (
             }
         }
         if (items.size > 1) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) { Dots(items.size, pager.currentPage) }
+        // the one control the trailer has: sound
+        androidx.compose.animation.AnimatedVisibility(
+            trailerOn,
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 104.dp, end = 18.dp),
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut(),
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                    .clickable { muted = !muted },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(if (muted) Icons.Mute else Icons.Volume, if (muted) "شغّل الصوت" else "اكتم الصوت", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** Phones: the title you left half-way, as the first thing on the page, one tap from where you were. */
+@Composable
+private fun ContinueHero(r: ResumeItem, base: Color, tabs: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg = LocalConfiguration.current
+    var left by remember(r.videoId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(r.videoId) {
+        val (pos, dur) = com.fivebroz.android.data.Db.resumeInfo(r.videoId)
+        if (dur > 0 && pos < dur) left = com.fivebroz.android.player.leftInWords((dur - pos) * 1000)
+    }
+    WarmResume(r)
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (tabs) 104.dp else 64.dp, start = 18.dp, end = 18.dp, bottom = 14.dp)) {
+        val shape = RoundedCornerShape(22.dp)
+        Box(
+            Modifier.fillMaxWidth().height(minOf(cfg.screenHeightDp * 0.56f, cfg.screenWidthDp * 1.15f).dp)
+                .shadow(24.dp, shape).clip(shape).clickable { resumePlay(ctx, r) },
+        ) {
+            Backdrop(r.item.background ?: r.item.poster, Modifier.fillMaxSize(), zoom = true, sharp = "w780")
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.36f to Color.Transparent, 0.68f to base.copy(alpha = 0.72f), 1f to base.copy(alpha = 0.97f))))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp)) {
+                Text("كمّل من حيث وقفت", color = C.Paper.copy(alpha = 0.72f), style = MaterialTheme.typography.labelLarge)
+                VSpace(6.dp)
+                TitleArt(r.item.name, r.item.logo, 64.dp, 230.dp, MaterialTheme.typography.headlineSmall, original = r.item.original)
+                VSpace(8.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    episodeTag(r.videoId)?.let { Text(it, color = C.Paper.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall) }
+                    left?.let { Text(it, color = C.Paper.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall) }
+                }
+                VSpace(8.dp)
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+                    Box(Modifier.fillMaxWidth(r.progress.coerceIn(0.02f, 1f)).height(3.dp).background(Color.White))
+                }
+                VSpace(14.dp)
+                GoldButton("كمّل", { resumePlay(ctx, r) }, Modifier.fillMaxWidth(), fill = true, icon = Icons.Play)
+            }
+        }
     }
 }
 
@@ -377,12 +449,12 @@ private fun Dots(n: Int, current: Int) {
 }
 
 @Composable
-private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview) -> Unit)? = null) {
+private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview) -> Unit)? = null, title: String = "كمّل") {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val w = if (LocalIsTv.current) 260.dp else if (LocalIsTablet.current) 280.dp else 236.dp
     WarmResume(resume.firstOrNull())
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        SectionTitle("كمّل", Modifier.padding(horizontal = g, vertical = 6.dp))
+        SectionTitle(title, Modifier.padding(horizontal = g, vertical = 6.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = g, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -426,7 +498,7 @@ fun resumePlay(ctx: android.content.Context, r: ResumeItem) {
 /** "tt123:2:5" -> "الموسم ٢ · الحلقة ٥" */
 private fun episodeTag(videoId: String): String? {
     val p = videoId.split(":")
-    return if (p.size == 3) "الموسم ${p[1]} · الحلقة ${p[2]}" else null
+    return if (p.size == 3) "الموسم ${p[1]}، الحلقة ${p[2]}" else null
 }
 
 // ---------------------------------------------------------------- TV
@@ -479,14 +551,21 @@ private fun TvHome(
 
     // Apple TV: the picture of whatever is under the remote fills the whole screen. It darkens toward
     // the words (right, in Arabic) and toward the rows, with a fine grain so the dark never bands.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The page takes its colour from the picture: warm for a desert, cold for the sea.
+    val amb = rememberAmbient(shown?.let { it.background ?: it.poster })
+    // After a moment on a title, its trailer plays behind the words, without sound.
+    val trailerKey = rememberTrailer(shown)
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Crossfade(shown, animationSpec = tween(450), label = "bg") { p ->
             if (p != null) Backdrop((p.background ?: p.poster), Modifier.fillMaxSize(), zoom = true, blurUp = false)
         }
+        key(trailerKey) {
+            com.fivebroz.android.ui.TrailerBackground(trailerKey, Modifier.fillMaxSize(), enabled = Prefs.heroTrailer && !kids, wait = 600)
+        }
         Box(
             Modifier.fillMaxSize().drawBehind {
-                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.9f)))
-                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.16f to Color.Transparent, 0.36f to Color.Transparent, 0.58f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black.copy(alpha = 0.95f)))
+                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.72f to amb.copy(alpha = 0.66f), 1f to amb.copy(alpha = 0.92f)))
+                drawRect(Brush.verticalGradient(0f to amb.copy(alpha = 0.4f), 0.16f to Color.Transparent, 0.36f to Color.Transparent, 0.58f to amb.copy(alpha = 0.84f), 1f to amb.copy(alpha = 0.97f)))
             }.grain(),
         )
 
@@ -494,7 +573,7 @@ private fun TvHome(
             // Info for the focused title.
             if (onTab != null) Box(Modifier.padding(top = 22.dp)) { HomeTabs(tab, onTab, g) }
             Column(
-                Modifier.fillMaxWidth(0.46f).height(if (onTab != null) 214.dp else 244.dp).padding(start = g, top = if (onTab != null) 22.dp else 48.dp),
+                Modifier.fillMaxWidth(0.46f).height(if (onTab != null) 238.dp else 268.dp).padding(start = g, top = if (onTab != null) 22.dp else 48.dp),
             ) {
                 val p = shown
                 if (p != null) {
@@ -506,7 +585,7 @@ private fun TvHome(
                             logo = l
                         }
                     }
-                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 40.sp))
+                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 40.sp), original = p.original)
                     VSpace(12.dp)
                     Meta(listOf(if (p.type == "series") "مسلسل" else "فيلم", p.year, p.badge))
                     if (!p.description.isNullOrBlank()) {
@@ -691,4 +770,19 @@ private fun WarmResume(r: ResumeItem?) {
         delay(3000)
         com.fivebroz.android.player.StreamPrefetch.warm(ctx, r.item.type, r.videoId)
     }
+}
+
+/**
+ * The YouTube trailer of [p], once its page details are at hand (they are fetched as the remote
+ * rests on it). Null until then, or when the title has none.
+ */
+@Composable
+internal fun rememberTrailer(p: Preview?): String? {
+    var key by remember(p?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(p?.id) {
+        if (p == null) return@LaunchedEffect
+        delay(2200) // only for a title you stay on
+        key = (Api.detailNow(p.type, p.id) ?: runCatching { Api.detail(p.type, p.id) }.getOrNull())?.trailer
+    }
+    return key
 }

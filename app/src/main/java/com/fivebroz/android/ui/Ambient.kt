@@ -84,13 +84,14 @@ fun TrailerBackground(
     muted: Boolean = true,
     enabled: Boolean = com.fivebroz.android.data.Prefs.trailerBackground,
     onPlaying: (Boolean) -> Unit = {},
+    wait: Long = 3500,
 ) {
     if (key == null || !enabled) return
     var load by remember { mutableStateOf(false) }
     // Only shown once YouTube reports real playback, so a blocked or slow video never covers the picture.
     var playing by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) {
-        delay(3500)
+        delay(wait)
         load = true
     }
     LaunchedEffect(playing) { onPlaying(playing) }
@@ -109,8 +110,9 @@ fun TrailerBackground(
                     fun state(s: Int) { post { playing = s == 1 || (playing && s == 3) } }
                 }, "Bridge")
                 val html = """
-                    <html><body style="margin:0;background:transparent;overflow:hidden">
-                    <div id="p" style="width:100%;height:100%"></div>
+                    <html><body style="margin:0;background:transparent;overflow:hidden;height:100vh">
+                    <!-- cover the box whatever its shape (a tall phone hero crops the sides) -->
+                    <div style="position:absolute;left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)"><div id="p" style="width:100%;height:100%"></div></div>
                     <script src="https://www.youtube.com/iframe_api"></script>
                     <script>
                       var player;
