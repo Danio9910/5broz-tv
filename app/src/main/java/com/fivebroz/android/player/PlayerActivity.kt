@@ -979,7 +979,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (url == subClock.url) return
         if (url == null) { subClock.set(null, null); return }
         lifecycleScope.launch {
-            val text = runCatching { Net.get(url) }.getOrNull()
+            val text = runCatching {
+                if (url.startsWith("file://")) withContext(Dispatchers.IO) { java.io.File(Uri.parse(url).path!!).readText() } else Net.get(url)
+            }.getOrNull()
             if (player !== p) return@launch
             subClock.set(url, text)
             subClock.scale = 1.0
@@ -1346,7 +1348,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val resumeAsync = async { Db.resumeInfo(args.videoId) }
             // Downloaded for offline viewing: play the file on the device, no network needed.
             val offline = com.fivebroz.android.data.Offline.fileFor(this@PlayerActivity, args.videoId)
-            val ranked = if (offline != null) {
+            val testUrl = intent.getStringExtra("testUrl")?.takeIf { com.fivebroz.android.BuildConfig.DEBUG }
+            val ranked = if (testUrl != null) {
+                Log.i("5broz", "TIMING begin test file $testUrl")
+                listOf(Stream(url = testUrl, name = "test", title = "test", source = "offline", filename = testUrl.substringAfterLast('/'), sizeBytes = 1))
+            } else if (offline != null) {
                 Log.i("5broz", "TIMING begin offline ${offline.name}")
                 listOf(Stream(url = android.net.Uri.fromFile(offline).toString(), name = "على الجهاز", title = offline.name, source = "offline", filename = offline.name, sizeBytes = offline.length()))
             } else try {
@@ -1653,7 +1659,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 .build()
         }
         fun release(sb: Subtitle) = sb.file?.substringBeforeLast('.')?.take(30)?.let { " · $it" } ?: ""
-        if (primary != null) {
+        val testSub = intent.getStringExtra("testSub")?.takeIf { com.fivebroz.android.BuildConfig.DEBUG }
+        if (testSub != null) {
+            add(testSub, "ar", "العربية", true)
+        } else if (primary != null) {
             val how = when {
                 primary.hash -> " — مطابقة لهذا الملف"
                 ref != null -> " — مضبوطة تلقائياً"

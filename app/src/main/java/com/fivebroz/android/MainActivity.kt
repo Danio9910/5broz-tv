@@ -67,6 +67,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (intent?.data != null && (!Prefs.gatePassed || Prefs.profileId == null)) intent = intent.setData(null)
+        // Debug builds (CI): play a local test file with a given subtitle, to check automatic timing.
+        val d = intent?.data
+        if (BuildConfig.DEBUG && d?.scheme == "fivebroz" && d.host == "test-play") {
+            startActivity(
+                android.content.Intent(this, com.fivebroz.android.player.PlayerActivity::class.java)
+                    .putExtra("type", "movie").putExtra("metaId", "test").putExtra("name", "Test")
+                    .putExtra("videoId", "test-" + (d.getQueryParameter("id") ?: "1")).putExtra("label", "")
+                    .putExtra("testUrl", d.getQueryParameter("url")).putExtra("testSub", d.getQueryParameter("sub")),
+            )
+            intent = intent.setData(null)
+        }
         // Phones browse upright like other streaming apps (the player rotates on its own).
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
             !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
