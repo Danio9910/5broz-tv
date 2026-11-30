@@ -153,7 +153,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     /** Our own subtitle layer (see SubClock): instant timing changes. */
     private lateinit var subView: SubtitleView
     private lateinit var subClock: SubClock
-    private val subUrlByLabel = mutableMapOf<String, String>()
+    private val subUrlByLabel = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var player: ExoPlayer? = null
     private var isTv = false
 
@@ -887,7 +887,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val p = player ?: return
         if (!subClock.hasLines) return
         val fit = autoSync.estimate(subClock.starts(), allowEar = !hasReference)
-        Log.i("5broz", "autosync file=${autoSync.fileCount} ear=${autoSync.earCount} fit=${fit?.let { "${it.kind} ${it.offsetSec}s x${"%.4f".format(it.scale)} agree=${"%.2f".format(it.agree)}" }} now=${subOffset}s")
+        Log.i("5broz", "autosync file=${autoSync.fileCount} ear=${autoSync.earCount} vote=[${autoSync.lastVote}] fit=${fit?.let { "${it.kind} ${it.offsetSec}s x${"%.4f".format(it.scale)} agree=${"%.2f".format(it.agree)}" }} now=${subOffset}s")
         fit ?: return
         val exact = currentSubLabel?.let { it.contains("مطابقة") || it.contains("✓") } == true
         if (autoOff || exact || sharedBy != null) return
@@ -1175,8 +1175,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         extensionRendererMode: Int,
                         out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
                     ) {
-                        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
-                        val ref = androidx.media3.exoplayer.text.TextRenderer({ g -> onReferenceCues(g) }, outputLooper)
+                        // Each track goes to one reader only, so split them: ours (fetched) to the main
+                        // reader, the file's own tracks to the reference reader.
+                        val mine = { f: androidx.media3.common.Format -> f.label != null && subUrlByLabel.containsKey(f.label) }
+                        val main = ArrayList<androidx.media3.exoplayer.Renderer>()
+                        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, main)
+                        main.forEach { out += PickyRenderer(it, mine) }
+                        val ref = PickyRenderer(androidx.media3.exoplayer.text.TextRenderer({ g -> onReferenceCues(g) }, outputLooper)) { !mine(it) }
                         refRenderer = ref
                         out += ref
                     }
@@ -2205,4 +2210,19 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
         }
     }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+/** A renderer that takes only the tracks [want] accepts; everything else it says it can't play. */
+private class PickyRenderer(
+    private val r: androidx.media3.exoplayer.Renderer,
+    private val want: (androidx.media3.common.Format) -> Boolean,
+) : androidx.media3.exoplayer.Renderer by r {
+    private val caps = object : androidx.media3.exoplayer.RendererCapabilities by r.capabilities {
+        override fun supportsFormat(format: androidx.media3.common.Format): Int =
+            if (want(format)) r.capabilities.supportsFormat(format)
+            else androidx.media3.exoplayer.RendererCapabilities.create(androidx.media3.common.C.FORMAT_UNSUPPORTED_SUBTYPE)
+    }
+
+    override fun getCapabilities(): androidx.media3.exoplayer.RendererCapabilities = caps
 }
