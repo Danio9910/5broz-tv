@@ -730,7 +730,7 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null,
                             a.poke()
                             commit?.cancel()
                             commit = scope.launch {
-                                kotlinx.coroutines.delay(900)
+                                kotlinx.coroutines.delay(1100)
                                 pending?.let { a.seekTo(it) }
                                 kotlinx.coroutines.delay(400)
                                 pending = null
@@ -1207,9 +1207,11 @@ private fun minuteLabel(ms: Long) = "الدقيقة ${ms / 60_000}"
 @Composable
 private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val tab = ui.tabsOpen ?: return
+    // the sheet takes the place of the controls, not on top of them
+    LaunchedEffect(Unit) { ui.visible = false }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 0.45f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.95f)))
+            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.45f to Color.Black.copy(alpha = 0.75f), 1f to Color.Black.copy(alpha = 0.95f)))
             .pointerInput(Unit) { detectTapGestures { ui.tabsOpen = null } },
     ) {
         Column(

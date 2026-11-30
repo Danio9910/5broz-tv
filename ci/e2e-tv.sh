@@ -75,7 +75,7 @@ for T in movie/tt15239678 series/tt0903747 movie/tt1375666; do
   if [ "$T" = "movie/tt1375666" ]; then
     # pause on a scene with people: who is in it, the preview over the timeline, the scenes strip
     sleep 40; key DPAD_CENTER 6; shot tv9-paused
-    key DPAD_RIGHT 0.15; key DPAD_RIGHT 0.15; key DPAD_RIGHT 0.6; shot tv9b-scrub-preview
+    adb shell "input keyevent 22; input keyevent 22; input keyevent 22"; sleep 0.3; shot tv9b-scrub-preview
     sleep 3; key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_CENTER 8; shot tv9c-scenes
     # jump to minute 5 (a close-up), stay paused: who is in it
     key DPAD_RIGHT 1; key DPAD_CENTER 1; key DPAD_UP 20; shot tv9e-in-scene
