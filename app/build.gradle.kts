@@ -81,7 +81,7 @@ android {
 
 // MobileFaceNet (foamliu/MobileFaceNet, Apache-2.0) as exported by Qualcomm AI Hub Models (BSD-3).
 val faceModelUrl = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.67.0/mobile_facenet-tflite-float.zip"
-val faceModelSha = "" // filled in once the first build has fetched it
+val faceModelSha = "153e303d70dcefa0b5052c0a1719dde417eb6f48020cd13f5bdc6e39c48c59f7"
 val fetchFaceModel by tasks.registering {
     val outDir = layout.buildDirectory.dir("facemodel")
     outputs.dir(outDir)
