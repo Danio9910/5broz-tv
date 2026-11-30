@@ -238,6 +238,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // (and under the pause screen and the tabs sheet)
                 val want = if (ui.syncOpen || ui.tabsOpen != null || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 if (subView.visibility != want) subView.visibility = want
+                // with the controls showing, the lines rise above them instead of sitting on the bar
+                val lift = if (ui.visible && overlay is Overlay.None) maxOf(com.fivebroz.android.data.Prefs.subPos, if (isTv) 0.36f else 0.42f) else com.fivebroz.android.data.Prefs.subPos
+                if (lift != subLift) { subLift = lift; subView.setBottomPaddingFraction(lift) }
             }
         }
         root.addView(
@@ -478,6 +481,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     private val thumbs = Thumbs()
     @Volatile private var pauseShowing = false
+    private var subLift = -1f
     private val faces by lazy { Faces(applicationContext) }
     private var looking = false
 
@@ -776,6 +780,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * com.fivebroz.android.data.Prefs.subScale)
             setBottomPaddingFraction(com.fivebroz.android.data.Prefs.subPos)
         }
+        subLift = -1f // the render loop re-applies the right height
     }
 
     override val secondLanguage: Boolean get() = com.fivebroz.android.data.Prefs.subSecond
@@ -1509,7 +1514,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         fun release(sb: Subtitle) = sb.file?.substringBeforeLast('.')?.take(30)?.let { " · $it" } ?: ""
         if (primary != null) {
             val how = when {
-                primary.hash -> " — مطابقة لهذا الملف ✓"
+                primary.hash -> " — مطابقة لهذا الملف"
                 ref != null -> " — مضبوطة تلقائياً"
                 else -> ""
             }
