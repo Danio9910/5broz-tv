@@ -247,7 +247,7 @@ private fun PhoneHome(
                 if (home.genres.isNotEmpty()) item("genres") { GenreRow(home.genres, g) { LocalGenreNav.value?.invoke(it) } }
                 home.rows.forEachIndexed { i, row ->
                     // contentType lets rows scrolled away be reused for the rows coming in
-                    item("row$i", contentType = if (row.style == "wide") "wide-row" else "row") { PosterRow(row.title, row.items, onOpen, g, wide = row.style == "wide") }
+                    item("row$i", contentType = if (row.style == "wide") "wide-row" else "row") { PosterRow(row.title, row.items, onOpen, g, wide = row.style == "wide", more = row.more) }
                 }
                 item("end") { VSpace(if (LocalIsTablet.current) 28.dp else BottomBarSpace) }
             }
@@ -635,8 +635,8 @@ private fun TvHome(
                         val fr = claim()
                         item("row$i", contentType = if (row.style == "wide") "wide-row" else "row") {
                             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                                if (row.style == "wide") TvWideRow(row.title, row.items, emptyList(), onOpen, g, fr) { focused = it }
-                                else TvPosterRow(row.title, row.items, onOpen, g, fr) { focused = it }
+                                if (row.style == "wide") TvWideRow(row.title, row.items, emptyList(), onOpen, g, fr, more = row.more) { focused = it }
+                                else TvPosterRow(row.title, row.items, onOpen, g, fr, more = row.more) { focused = it }
                             }
                         }
                         if (i == 1 && home.genres.isNotEmpty()) item("genres") {
@@ -659,16 +659,21 @@ private fun TvPosterRow(
     g: Dp,
     firstFocus: FocusRequester?,
     ranked: Boolean = false,
+    more: String? = null,
     onFocusItem: (Preview) -> Unit,
 ) {
     val w = posterWidth()
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = rememberEndless(items, more, state)
+    val wideCards = Prefs.cardStyle == "wide"
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 18.dp),
         ) {
-            itemsIndexed(items, key = { i, it -> "${it.id}#$i" }) { i, it ->
+            itemsIndexed(list, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
                     if (ranked) RankedPoster(i + 1, it, w, { onOpen(it) }) { onFocusItem(it) }
@@ -676,6 +681,7 @@ private fun TvPosterRow(
                     else Poster(it, w, { onOpen(it) }, onFocus = { onFocusItem(it) })
                 }
             }
+            if (more != null) item("all") { SeeAllCard(if (wideCards) w * 1.9f else w, wideCards) { LocalSeeAll.value?.invoke(title, more) } }
         }
     }
 }
@@ -688,20 +694,25 @@ private fun TvWideRow(
     onOpen: (Preview) -> Unit,
     g: Dp,
     firstFocus: FocusRequester?,
+    more: String? = null,
     onFocusItem: (Preview) -> Unit,
 ) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = rememberEndless(items, more, state)
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            itemsIndexed(items, key = { i, it -> "${it.id}#$i" }) { i, it ->
+            itemsIndexed(list, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
                     WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) })
                 }
             }
+            if (more != null) item("all") { SeeAllCard(264.dp, true) { LocalSeeAll.value?.invoke(title, more) } }
         }
     }
 }

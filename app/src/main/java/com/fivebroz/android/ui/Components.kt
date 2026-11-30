@@ -484,11 +484,23 @@ fun PosterRow(
     progress: ((Int) -> Float?)? = null,
     onFocusItem: ((Preview) -> Unit)? = null,
     wide: Boolean = false, // landscape cards (e.g. new episodes)
+    more: String? = null, // the row's source: it keeps going, and ends on "عرض الكل"
 ) {
     if (items.isEmpty()) return
     val w = posterWidth()
     Column(Modifier.fillMaxWidth().padding(bottom = if (LocalIsTv.current) 18.dp else 22.dp)) {
-        SectionTitle(title, Modifier.padding(horizontal = gutter, vertical = 6.dp))
+        if (more != null && !LocalIsTv.current) {
+            // phones: the whole row is a tap away from its title line
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(end = gutter), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(title, Modifier.weight(1f).padding(start = gutter, top = 6.dp, bottom = 6.dp))
+                Text(
+                    "عرض الكل",
+                    Modifier.clip(RoundedCornerShape(50)).clickable { LocalSeeAll.value?.invoke(title, more) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    color = C.Paper.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        } else SectionTitle(title, Modifier.padding(horizontal = gutter, vertical = 6.dp))
         // When the page scrolls a new row into view, its first cards are already built in the
         // gaps between frames (nested prefetch) instead of all at once on arrival — that "all at
         // once" was the occasional 35–45 ms frame measured on a Huawei Y9.
@@ -496,17 +508,64 @@ fun PosterRow(
         val rowState = androidx.compose.foundation.lazy.rememberLazyListState(
             prefetchStrategy = androidx.compose.foundation.lazy.LazyListPrefetchStrategy(nestedPrefetchItemCount = 5),
         )
+        val list = rememberEndless(items, more, rowState)
         LazyRow(
             state = rowState,
             contentPadding = PaddingValues(horizontal = gutter, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 10.dp),
         ) {
-            itemsIndexed(items, key = { i, it -> "${it.id}#$i" }, contentType = { _, _ -> "poster" }) { i, it ->
+            itemsIndexed(list, key = { i, it -> "${it.id}#$i" }, contentType = { _, _ -> "poster" }) { i, it ->
                 val focus = onFocusItem?.let { f -> { f(it) } }
                 if (ranked) RankedPoster(i + 1, it, w, { onOpen(it) }, focus)
                 else if (wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") WideCard(it, w * 1.9f, { onOpen(it) }, progress = progress?.invoke(i), onFocus = focus)
                 else Poster(it, w, onClick = { onOpen(it) }, progress = progress?.invoke(i), onFocus = focus)
             }
+            if (more != null) item("all") {
+                SeeAllCard(if (wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") w * 1.9f else w, wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") { LocalSeeAll.value?.invoke(title, more) }
+            }
+        }
+    }
+}
+
+/** Opens a row as a full page ("عرض الكل"); set by the navigation host. */
+object LocalSeeAll {
+    var value: ((title: String, more: String) -> Unit)? = null
+}
+
+/**
+ * A row that goes on a little: when its end comes into view the next page of its source is
+ * added (about 40 in all), then "عرض الكل" opens the whole of it.
+ */
+@Composable
+fun rememberEndless(items: List<Preview>, more: String?, state: androidx.compose.foundation.lazy.LazyListState): List<Preview> {
+    var all by remember(items) { mutableStateOf(items) }
+    var page by remember(items) { mutableStateOf(1) }
+    var done by remember(items) { mutableStateOf(more == null) }
+    val near by remember(items) {
+        androidx.compose.runtime.derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= all.size - 6 }
+    }
+    androidx.compose.runtime.LaunchedEffect(near, page, done) {
+        if (!near || done || more == null) return@LaunchedEffect
+        val next = com.fivebroz.android.data.Api.more(more, page + 1)
+        val seen = all.mapTo(HashSet()) { it.id }
+        val add = next.filter { it.id !in seen }
+        // a row stays a row (~40); the rest is one press away in "عرض الكل"
+        if (next.isEmpty() || page >= 1) done = true
+        all = all + add
+        page += 1
+    }
+    return all
+}
+
+/** The last card of a row: the whole of it, as a page. */
+@Composable
+fun SeeAllCard(w: Dp, wide: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, Modifier.width(w).aspectRatio(if (wide) 16f / 9f else 2f / 3f), RoundedCornerShape(10.dp)) { f ->
+        Box(
+            Modifier.fillMaxSize().background(if (f) C.Paper else Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("عرض الكل", color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleSmall)
         }
     }
 }

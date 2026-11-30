@@ -53,7 +53,19 @@ data class Detail(
 
 data class CastMember(val id: String, val name: String, val character: String?, val photo: String?)
 
-data class Row(val title: String, val items: List<Preview>, val style: String? = null)
+/** Library filters; null = any. */
+data class Browse(
+    val type: String? = null, // movie | series | anime
+    val genre: String? = null, // film genre id ("-": series only)
+    val tvgenre: String? = null, // series genre id ("-": films only)
+    val from: Int? = null,
+    val to: Int? = null,
+    val lang: String? = null,
+    val country: String? = null, // ISO code, or "gulf"
+    val sort: String = "popular", // popular | new | top
+)
+
+data class Row(val title: String, val items: List<Preview>, val style: String? = null, val more: String? = null)
 
 /** A genre tile on the home page (artwork from a popular title in it). */
 data class GenreTile(val id: String, val name: String, val image: String?)
@@ -150,7 +162,7 @@ object Api {
             top10 = o.optJSONArray("top10").mapObjects(::parsePreview),
             rows = o.optJSONArray("rows").mapObjects { r ->
                 val items = r.optJSONArray("items").mapObjects(::parsePreview)
-                if (items.isEmpty()) null else Row(r.str("title") ?: "", items, r.str("style"))
+                if (items.isEmpty()) null else Row(r.str("title") ?: "", items, r.str("style"), r.str("more"))
             },
             genres = o.optJSONArray("genres").mapObjects { g -> GenreTile(g.str("id") ?: return@mapObjects null, g.str("name") ?: "", g.str("image")) },
         )
@@ -236,6 +248,32 @@ object Api {
         val sentence = q.trim().split(Regex("\\s+")).size >= 3
         val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (sentence) "&ask=1" else ""}")
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
+    }
+
+    /** The next page of a home row ([more] is the row's source, from the server). */
+    suspend fun more(more: String, page: Int): List<Preview> = try {
+        Net.getObj("$B/api/home?more=${enc(more)}&page=$page${kidsParam()}").optJSONArray("results").mapObjects(::parsePreview)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** One page of the library; every filter optional (see [Browse]). */
+    suspend fun browse(f: Browse, page: Int): List<Preview> = try {
+        val q = buildString {
+            append("$B/api/home?browse=1&page=$page")
+            f.type?.let { append("&type=$it") }
+            f.genre?.let { append("&genre=${enc(it)}") }
+            f.tvgenre?.let { append("&tvgenre=${enc(it)}") }
+            f.from?.let { append("&from=$it") }
+            f.to?.let { append("&to=$it") }
+            f.lang?.let { append("&lang=$it") }
+            f.country?.let { append("&country=$it") }
+            if (f.sort != "popular") append("&sort=${f.sort}")
+            append(kidsParam())
+        }
+        Net.getObj(q).optJSONArray("results").mapObjects(::parsePreview)
+    } catch (_: Exception) {
+        emptyList()
     }
 
     suspend fun trending(): List<Preview> = try {

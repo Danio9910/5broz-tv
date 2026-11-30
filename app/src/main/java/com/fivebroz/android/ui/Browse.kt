@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.fivebroz.android.data.Api
 import com.fivebroz.android.data.Db
 import com.fivebroz.android.data.Preview
+import com.fivebroz.android.data.Browse
 import com.fivebroz.android.data.ResumeItem
 import kotlinx.coroutines.delay
 
@@ -47,10 +48,22 @@ private fun PosterGrid(
     items: List<Preview>,
     onOpen: (Preview) -> Unit,
     header: (@Composable () -> Unit)? = null,
+    onNearEnd: (() -> Unit)? = null, // endless: asked for more as the end comes into view
 ) {
     val w = posterWidth()
     val g = gutter()
+    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    if (onNearEnd != null) {
+        val near by remember {
+            androidx.compose.runtime.derivedStateOf {
+                val info = state.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 14
+            }
+        }
+        LaunchedEffect(near, items.size) { if (near) onNearEnd() }
+    }
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Adaptive(w),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = g, end = g, top = if (LocalIsTv.current) 32.dp else 8.dp, bottom = if (LocalIsTv.current || LocalIsTablet.current) 40.dp else BottomBarSpace),
@@ -58,7 +71,155 @@ private fun PosterGrid(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(items) { Poster(it, w, onClick = { onOpen(it) }) }
+        items(items, key = { it.id }) { Poster(it, w, onClick = { onOpen(it) }) }
+    }
+}
+
+/** Pages of titles, fetched one after another as the grid nears its end (no repeats). */
+private class Pages(private val load: suspend (Int) -> List<Preview>) {
+    val items = androidx.compose.runtime.mutableStateListOf<Preview>()
+    var started by mutableStateOf(false)
+    var done by mutableStateOf(false)
+    private var page = 0
+    private var busy = false
+    private val seen = HashSet<String>()
+
+    suspend fun next() {
+        if (busy || done) return
+        busy = true
+        val got = runCatching { load(page + 1) }.getOrDefault(emptyList())
+        page++
+        val add = got.filter { seen.add(it.id) }
+        items.addAll(add)
+        if (got.isEmpty() || page >= 60) done = true
+        started = true
+        busy = false
+    }
+}
+
+/** A row's whole list ("عرض الكل"), endless. */
+@Composable
+fun MoreScreen(title: String, more: String, onOpen: (Preview) -> Unit, onBack: () -> Unit) {
+    val pages = remember(more) { Pages { Api.more(more, it) } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(more) { pages.next() }
+    Box(Modifier.fillMaxSize().background(C.Ink950)) {
+        if (!pages.started) Centered("…")
+        else PosterGrid(pages.items, onOpen, header = { PageTitle(title) }, onNearEnd = { scope.launch { pages.next() } })
+        if (!LocalIsTv.current) BackDot(onBack)
+    }
+}
+
+@Composable
+private fun BackDot(onBack: () -> Unit) {
+    Focusable(onBack, Modifier.statusBarsPadding().padding(12.dp), shape = CircleShape, lift = 1f, ring = false) {
+        Box(Modifier.padding(8.dp)) { Ic(Icons.Back, 20.dp) }
+    }
+}
+
+// ---------------------------------------------------------------- the library's filters
+
+private class Pick(val label: String, val apply: (Browse) -> Browse, val on: (Browse) -> Boolean)
+
+private val THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+private fun decade(label: String, from: Int, to: Int) = Pick(label, { it.copy(from = from, to = to) }, { it.from == from && it.to == to })
+
+private val TYPES = listOf(
+    Pick("أفلام", { it.copy(type = "movie") }, { it.type == "movie" }),
+    Pick("مسلسلات", { it.copy(type = "series") }, { it.type == "series" }),
+    Pick("أنمي", { it.copy(type = "anime") }, { it.type == "anime" }),
+)
+
+private val YEARS = listOf(
+    decade("هالسنة", THIS_YEAR, THIS_YEAR),
+    decade("من 2020", 2020, THIS_YEAR),
+    decade("عقد 2010", 2010, 2019),
+    decade("عقد 2000", 2000, 2009),
+    decade("التسعينات", 1990, 1999),
+    decade("الثمانينات", 1980, 1989),
+    decade("السبعينات", 1970, 1979),
+    decade("الستينات", 1960, 1969),
+    decade("الخمسينات", 1950, 1959),
+    decade("الأربعينات", 1940, 1949),
+    decade("الثلاثينات", 1930, 1939),
+    decade("العشرينات (1920)", 1920, 1929),
+)
+
+private fun lang(label: String, l: String) = Pick(label, { it.copy(lang = l, country = null) }, { it.lang == l && it.country == null })
+private fun country(label: String, c: String, l: String? = null) = Pick(label, { it.copy(country = c, lang = l) }, { it.country == c })
+
+private val PLACES = listOf(
+    lang("عربي", "ar"),
+    country("خليجي", "gulf"),
+    country("مصري", "EG", "ar"),
+    lang("كوري", "ko"),
+    lang("ياباني", "ja"),
+    lang("تركي", "tr"),
+    lang("هندي", "hi"),
+    lang("صيني", "zh"),
+    lang("إسباني", "es"),
+    lang("فرنسي", "fr"),
+    lang("إنجليزي", "en"),
+)
+
+private val SORTS = listOf(
+    Pick("الأشهر", { it.copy(sort = "popular") }, { it.sort == "popular" }),
+    Pick("الأحدث", { it.copy(sort = "new") }, { it.sort == "new" }),
+    Pick("الأعلى تقييماً", { it.copy(sort = "top") }, { it.sort == "top" }),
+)
+
+private fun genrePicks(kids: Boolean) = (if (kids) KIDS_GENRES else GENRES).map { gn ->
+    Pick(gn.label, { it.copy(genre = gn.movie ?: "-", tvgenre = gn.tv ?: "-") }, { it.genre == (gn.movie ?: "-") && it.tvgenre == (gn.tv ?: "-") })
+}
+
+/** The words for what's picked: "أفلام، كوري، التسعينات". */
+private fun describe(f: Browse, kids: Boolean): String {
+    val parts = listOfNotNull(
+        TYPES.firstOrNull { it.on(f) }?.label,
+        genrePicks(kids).firstOrNull { it.on(f) }?.label,
+        PLACES.firstOrNull { it.on(f) }?.label,
+        YEARS.firstOrNull { it.on(f) }?.label,
+        SORTS.firstOrNull { it.on(f) && f.sort != "popular" }?.label,
+    )
+    return if (parts.isEmpty()) "كل شي، الأشهر أول" else parts.joinToString("، ")
+}
+
+/**
+ * Optional filters over the whole library: five quiet buttons; one opens its choices under
+ * it. Nothing picked = everything, most popular first.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun Filters(f: Browse, kids: Boolean, onChange: (Browse) -> Unit) {
+    var open by remember { mutableStateOf<String?>(null) }
+    val groups = listOf(
+        Triple("النوع", TYPES, { b: Browse -> b.copy(type = null) }),
+        Triple("التصنيف", genrePicks(kids), { b: Browse -> b.copy(genre = null, tvgenre = null) }),
+        Triple("البلد واللغة", PLACES, { b: Browse -> b.copy(lang = null, country = null) }),
+        Triple("الفترة", YEARS, { b: Browse -> b.copy(from = null, to = null) }),
+        Triple("الترتيب", SORTS, { b: Browse -> b.copy(sort = "popular") }),
+    )
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        groups.forEach { (name, picks, _) ->
+            val chosen = picks.firstOrNull { it.on(f) }?.takeIf { name != "الترتيب" || f.sort != "popular" }
+            Chip(chosen?.label ?: name, chosen != null || open == name) { open = if (open == name) null else name }
+        }
+        if (f != Browse()) Chip("مسح", false) { onChange(Browse()); open = null }
+    }
+    val g = groups.firstOrNull { it.first == open } ?: return
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (g.first != "الترتيب") Chip("الكل", g.second.none { it.on(f) }) { onChange(g.third(f)); open = null }
+        g.second.forEach { p ->
+            Chip(p.label, p.on(f)) { onChange(if (p.on(f)) g.third(f) else p.apply(f)); open = null }
+        }
     }
 }
 
@@ -87,6 +248,11 @@ private val KIDS_GENRES = listOf(
     Genre("كوميديا", "35", "35"),
 )
 
+/** The library's last filters, kept while the app is open. */
+object LibraryFilters {
+    var last = Browse()
+}
+
 object RemoteSearch {
     var text by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
@@ -99,34 +265,21 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var understood by remember { mutableStateOf<String?>(null) }
     val listen = rememberVoice { said -> q = said }
-    var trending by remember { mutableStateOf<List<Preview>>(emptyList()) }
-    var genre by remember { mutableStateOf<Genre?>(null) }
-    var genreItems by remember { mutableStateOf<List<Preview>?>(null) }
     var recent by remember { mutableStateOf(Prefs.recentSearches) }
-
-    LaunchedEffect(Unit) { trending = Api.trending() }
+    // The whole library under the search field, filtered only by what's picked.
+    var filters by remember { mutableStateOf(LibraryFilters.last) }
+    val kids = Prefs.profileKids
+    val pages = remember(filters) { Pages { Api.browse(filters, it) } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(filters) { LibraryFilters.last = filters; pages.next() }
     // Typed or spoken on a phone that's this TV's remote.
     LaunchedEffect(RemoteSearch.text) { RemoteSearch.text?.let { q = it; RemoteSearch.text = null } }
-    LaunchedEffect(genre) {
-        val gn = genre ?: return@LaunchedEffect
-        genreItems = null
-        // Films and series of that genre, interleaved.
-        val films = gn.movie?.let { Api.genre(it, "movie") }.orEmpty()
-        val shows = gn.tv?.let { Api.genre(it, "series") }.orEmpty()
-        val mixed = ArrayList<Preview>()
-        for (i in 0 until maxOf(films.size, shows.size)) {
-            films.getOrNull(i)?.let(mixed::add)
-            shows.getOrNull(i)?.let(mixed::add)
-        }
-        genreItems = mixed
-    }
     LaunchedEffect(q) {
         val term = q.trim()
         if (term.length < 2) {
             results = emptyList()
             return@LaunchedEffect
         }
-        genre = null
         delay(300) // wait until typing pauses
         searching = true
         val (list, read) = try {
@@ -147,13 +300,9 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         }
         onOpen(p)
     }
-    val items = when {
-        typing -> results
-        genre != null -> genreItems.orEmpty()
-        else -> trending
-    }
+    val items = if (typing) results else pages.items
 
-    PosterGrid(items, open, header = {
+    PosterGrid(items, open, onNearEnd = if (typing) null else ({ scope.launch { pages.next() } }), header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             PageTitle("بحث")
             Row(Modifier.fillMaxWidth().widthIn(max = 640.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,20 +340,13 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                         }
                     }
                 }
-                SectionTitle("تصفّح حسب النوع", Modifier.padding(top = 18.dp, bottom = 8.dp))
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    (if (Prefs.profileKids) KIDS_GENRES else GENRES).forEach { gn ->
-                        Chip(gn.label, genre == gn) { genre = if (genre == gn) null else gn }
-                    }
-                }
+                SectionTitle("تصفّح كل شي", Modifier.padding(top = 18.dp, bottom = 8.dp))
+                Filters(filters, kids) { filters = it }
                 SectionTitle(
                     when {
-                        genre != null && genreItems == null -> "جارٍ التحميل…"
-                        genre != null -> genre!!.label
-                        else -> "الأكثر رواجاً هذا الأسبوع"
+                        !pages.started -> "…"
+                        pages.items.isEmpty() -> "ما فيه شي بهالاختيار. جرّب تشيل واحد من الفلاتر."
+                        else -> describe(filters, kids)
                     },
                     Modifier.padding(top = 22.dp),
                 )
@@ -373,20 +515,13 @@ fun TonightScreen(onOpen: (Preview) -> Unit) {
 /** All the films of one genre (from a home-page genre tile). */
 @Composable
 fun GenreScreen(id: String, name: String, onOpen: (Preview) -> Unit, onBack: () -> Unit) {
-    var items by remember { mutableStateOf<List<Preview>?>(null) }
-    LaunchedEffect(id) {
-        val films = Api.genre(id, "movie")
-        val shows = Api.genre(id, "series")
-        val mixed = ArrayList<Preview>()
-        for (i in 0 until maxOf(films.size, shows.size)) {
-            films.getOrNull(i)?.let(mixed::add)
-            shows.getOrNull(i)?.let(mixed::add)
-        }
-        items = mixed
-    }
-    val list = items
+    // films and series of the genre (series have their own ids), endless
+    val tv = GENRES.firstOrNull { it.movie == id }?.tv ?: when (id) { "28" -> "10759"; "878" -> "10765"; else -> null }
+    val pages = remember(id) { Pages { Api.browse(Browse(genre = id, tvgenre = tv ?: "-"), it) } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(id) { pages.next() }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(C.Ink950)) {
-        if (list == null) Centered("…") else PosterGrid(list, onOpen, header = { PageTitle(name) })
+        if (!pages.started) Centered("…") else PosterGrid(pages.items, onOpen, header = { PageTitle(name) }, onNearEnd = { scope.launch { pages.next() } })
         if (!LocalIsTv.current) {
             Focusable(onBack, Modifier.statusBarsPadding().padding(12.dp), shape = androidx.compose.foundation.shape.CircleShape, lift = 1f, ring = false) {
                 androidx.compose.foundation.layout.Box(Modifier.padding(8.dp)) { Ic(Icons.Back, 20.dp) }

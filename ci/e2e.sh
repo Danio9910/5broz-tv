@@ -77,11 +77,24 @@ XY=$(python3 ci/find.py /tmp/ui.xml "@poster"); echo "long-press $XY"
 [ -n "$XY" ] && adb shell input swipe $XY $XY 1000
 sleep 3; shot 1c-item-menu
 adb shell input keyevent 4; sleep 2
+# A row as a whole page ("عرض الكل"), endless.
+tap_text "عرض الكل"; sleep 6; shot 1e-see-all
+for k in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 0.8; done
+sleep 4; shot 1f-see-all-scrolled
+adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300
 sleep 1
 # Find a well-known, released film through search.
 tap_text "بحث"
 sleep 3
+# The library under the search field, with its optional filters.
+sleep 3; shot 2l-library
+tap_text "البلد واللغة"; sleep 1.5; shot 2m-filter-open
+tap_text "كوري"; sleep 6; shot 2n-korean
+for k in 1 2 3 4 5 6 7; do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 0.8; done
+sleep 4; shot 2o-library-scrolled
+for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 0.3; done
+sleep 1; tap_text "مسح"; sleep 3
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml $OUT/ui-search.xml
 tap_text "@edit"
 sleep 2; shot 2a-after-tap

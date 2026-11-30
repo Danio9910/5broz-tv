@@ -84,6 +84,7 @@ fun AppNav() {
     }
     // Genre tiles on the home page open their own page.
     LocalGenreNav.value = { g -> nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
+    LocalSeeAll.value = { title, more -> nav.navigate("more/${enc(more)}/${enc(title)}") }
     @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
     androidx.compose.animation.SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedScope provides this) {
@@ -137,6 +138,13 @@ fun AppNav() {
         composable("person/{id}") { e ->
             ItemMenuHost({ nav.openTitle(it) }) {
                 PersonScreen(dec(e.arguments?.getString("id") ?: ""), onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
+            }
+        }
+        composable("more/{more}/{title}") { e ->
+            CompositionLocalProvider(LocalNavAnimScope provides this) {
+                ItemMenuHost({ nav.openTitle(it) }) {
+                    MoreScreen(dec(e.arguments?.getString("title") ?: ""), dec(e.arguments?.getString("more") ?: ""), onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
+                }
             }
         }
         composable("genre/{id}/{name}") { e ->
