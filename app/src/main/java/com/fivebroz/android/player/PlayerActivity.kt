@@ -1943,7 +1943,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     // Paused for a while with the controls gone: what you're watching, like Netflix.
                     var pausedLong by remember { mutableStateOf(false) }
                     val resting = overlay is Overlay.None && !ui.playing && !ui.buffering && ui.position > 0 && partyId == null &&
-                        !ui.subsOpen && !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen
+                        !ui.subsOpen && !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen && ui.tabsOpen == null && !ui.syncOpen
                     LaunchedEffect(resting, ui.visible) {
                         if (!resting) { pausedLong = false; return@LaunchedEffect }
                         if (ui.visible) {

@@ -2,6 +2,7 @@ package com.fivebroz.android.player
 
 import com.fivebroz.android.ui.glass
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
@@ -775,7 +776,7 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null,
                 Box(
                     Modifier
                         .offset(x = (maxWidth * frac - pw / 2).coerceIn(0.dp, maxWidth - pw), y = -(ph / 2 + 30.dp))
-                        .size(pw, ph)
+                        .requiredSize(pw, ph)
                         .background(Color(0xFF1C1D22), RoundedCornerShape(12.dp))
                         .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(12.dp)),

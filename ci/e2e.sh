@@ -138,6 +138,7 @@ tap_text "التوقيت"
 sleep 2; shot 6c2-sync-by-ear
 adb shell input keyevent 4; sleep 1
 # The tabs: scenes, who is in this frame, about.
+adb shell input tap $CX $CY; sleep 1.2   # controls back
 tap_text "المشاهد"; sleep 8; shot 6m-scenes
 tap_text "في المشهد"; sleep 10; shot 6n-in-scene
 tap_text "معلومات"; sleep 1.5; shot 6o-about
