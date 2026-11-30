@@ -1,3 +1,4 @@
+import java.util.zip.ZipInputStream
 import java.net.URI
 import java.security.MessageDigest
 
@@ -89,7 +90,7 @@ val fetchFaceModel by tasks.registering {
         val out = outDir.get().file("mobile_facenet.tflite").asFile
         if (out.exists() && (faceModelSha.isEmpty() || sha(out) == faceModelSha)) return@doLast
         out.parentFile.mkdirs()
-        java.util.zip.ZipInputStream(URI(faceModelUrl).toURL().openStream()).use { z ->
+        ZipInputStream(URI(faceModelUrl).toURL().openStream()).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
                 if (e.name.endsWith(".tflite")) { out.outputStream().use { o -> z.copyTo(o) }; break }
