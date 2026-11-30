@@ -720,13 +720,24 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.subsOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 96.dp).width(320.dp)
+            Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 84.dp, top = 24.dp).width(320.dp)
                 .heightIn(max = 520.dp)
                 .glass(RoundedCornerShape(22.dp), 1.7f)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .verticalScroll(rememberScrollState()).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            // Timing first: on a phone held sideways the card is short, and it's what people come for.
+            Focusable({ ui.subsOpen = false; ui.syncOpen = true }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
+                Row(
+                    Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("التوقيت", color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text(a.subtitleStatus() ?: "مو مضبوطة؟", color = (if (f) C.Ink950 else C.Paper).copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
             options.forEachIndexed { i, o ->
                 Focusable(
                     { o.select(); ui.subsOpen = false },
@@ -740,16 +751,6 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
             var second by remember { mutableStateOf(a.secondLanguage) }
             Focusable({ second = !second; a.setSecondLanguage(second) }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
                 OptionRow(SubOption("العربية والإنجليزية مع بعض", second) {}, f)
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-            Focusable({ ui.subsOpen = false; ui.syncOpen = true }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
-                Row(
-                    Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("التوقيت", color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Text(a.subtitleStatus() ?: "مو مضبوطة؟", color = (if (f) C.Ink950 else C.Paper).copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
-                }
             }
             Focusable({ lookOpen = !lookOpen }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
                 Text(
@@ -945,12 +946,12 @@ private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
 @Composable
 private fun OptionRow(o: SubOption, f: Boolean) {
     Row(
-        Modifier.fillMaxWidth().background(if (f) C.Paper else C.Ink800).padding(horizontal = 14.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(18.dp)) {
-            if (o.selected) com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Check, 18.dp, if (f) C.Ink950 else C.Gold)
+            if (o.selected) com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Check, 18.dp, if (f) C.Ink950 else C.Paper)
         }
         Text(o.label, color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.bodyLarge)
     }
