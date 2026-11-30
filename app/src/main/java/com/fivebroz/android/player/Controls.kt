@@ -798,6 +798,7 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     var dragSec by remember { mutableFloatStateOf(0f) }
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        ui.visible = false // only the film and its lines
         runCatching { fr.requestFocus() }
         while (true) {
             kotlinx.coroutines.delay(300)
