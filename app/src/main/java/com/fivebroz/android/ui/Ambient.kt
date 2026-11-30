@@ -83,8 +83,8 @@ fun TrailerBackground(
     modifier: Modifier,
     muted: Boolean = true,
     enabled: Boolean = com.fivebroz.android.data.Prefs.trailerBackground,
-    onPlaying: (Boolean) -> Unit = {},
     wait: Long = 3500,
+    onPlaying: (Boolean) -> Unit = {},
 ) {
     if (key == null || !enabled) return
     var load by remember { mutableStateOf(false) }
