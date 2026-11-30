@@ -871,10 +871,14 @@ object LaunchFrom {
     }
 }
 
-/** Mean lightness of the logo's visible pixels below 0.4: it would sink into a dark page. */
+/**
+ * Would the logo sink into a dark page? Very dark lettering, or one flat mid-dark colour (a
+ * slate-blue wordmark). Logos with highlights and shading (chrome, fire) stay as they are.
+ */
 private fun logoIsDark(b: android.graphics.Bitmap): Boolean {
     val step = maxOf(1, maxOf(b.width, b.height) / 120)
     var sum = 0.0
+    var sq = 0.0
     var n = 0
     var y = 0
     while (y < b.height) {
@@ -885,12 +889,17 @@ private fun logoIsDark(b: android.graphics.Bitmap): Boolean {
                 val r = (c shr 16) and 255
                 val g = (c shr 8) and 255
                 val bl = c and 255
-                sum += (0.2126 * r + 0.7152 * g + 0.0722 * bl) / 255.0
+                val l = (0.2126 * r + 0.7152 * g + 0.0722 * bl) / 255.0
+                sum += l
+                sq += l * l
                 n++
             }
             x += step
         }
         y += step
     }
-    return n > 20 && sum / n < 0.4
+    if (n <= 20) return false
+    val mean = sum / n
+    val sd = kotlin.math.sqrt((sq / n - mean * mean).coerceAtLeast(0.0))
+    return mean < 0.3 || (mean < 0.6 && sd < 0.05)
 }

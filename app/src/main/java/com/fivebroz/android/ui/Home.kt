@@ -400,6 +400,10 @@ private fun ContinueHero(r: ResumeItem, base: Color, tabs: Boolean) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cfg = LocalConfiguration.current
     var left by remember(r.videoId) { mutableStateOf<String?>(null) }
+    // progress rows carry only the poster: the page details give the wide picture and the artwork
+    var d by remember(r.item.id) { mutableStateOf(Api.detailNow(r.item.type, r.item.id)) }
+    LaunchedEffect(r.item.id) { if (d == null) d = Api.detail(r.item.type, r.item.id) }
+    val item = d?.base ?: r.item
     LaunchedEffect(r.videoId) {
         val (pos, dur) = com.fivebroz.android.data.Db.resumeInfo(r.videoId)
         if (dur > 0 && pos < dur) left = com.fivebroz.android.player.leftInWords((dur - pos) * 1000)
@@ -411,12 +415,12 @@ private fun ContinueHero(r: ResumeItem, base: Color, tabs: Boolean) {
             Modifier.fillMaxWidth().height(minOf(cfg.screenHeightDp * 0.56f, cfg.screenWidthDp * 1.15f).dp)
                 .shadow(24.dp, shape).clip(shape).clickable { resumePlay(ctx, r) },
         ) {
-            Backdrop(r.item.background ?: r.item.poster, Modifier.fillMaxSize(), zoom = true, sharp = "w780")
+            Backdrop(item.background ?: item.poster, Modifier.fillMaxSize(), zoom = true, sharp = "w780")
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.36f to Color.Transparent, 0.68f to base.copy(alpha = 0.72f), 1f to base.copy(alpha = 0.97f))))
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp)) {
                 Text("كمّل من حيث وقفت", color = C.Paper.copy(alpha = 0.72f), style = MaterialTheme.typography.labelLarge)
                 VSpace(6.dp)
-                TitleArt(r.item.name, r.item.logo, 64.dp, 230.dp, MaterialTheme.typography.headlineSmall, original = r.item.original)
+                TitleArt(item.name.ifBlank { r.item.name }, item.logo, 64.dp, 230.dp, MaterialTheme.typography.headlineSmall, original = item.original)
                 VSpace(8.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     episodeTag(r.videoId)?.let { Text(it, color = C.Paper.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall) }
