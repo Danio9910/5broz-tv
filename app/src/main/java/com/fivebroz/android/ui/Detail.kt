@@ -389,6 +389,8 @@ private fun PhoneDetail(
     val cfgW = LocalConfiguration.current.screenWidthDp.toFloat()
     // the picture, edge to edge (a tablet keeps the whole wide still)
     val headH = if (tablet) (cfgW * 0.5f).coerceAtMost(520f).dp else (cfgW * 1.16f).dp
+    val nextEp = m.episodes.firstOrNull { it.id == m.mainVideo }
+    val recap = rememberRecap(d, nextEp)
 
     // the page takes its colour from the title's picture, as the home does
     val amb = rememberAmbient(d.base.background ?: d.base.poster)
@@ -455,6 +457,7 @@ private fun PhoneDetail(
                     }
                 }
             }
+            recap?.let { r -> item("recap") { RecapCard(r, nextEp, g) } }
             item("info") {
                 Column(Modifier.padding(horizontal = g + 4.dp).widthIn(max = 760.dp)) {
                     ratingsLine(d.ratings)?.let { Text(it, Modifier.padding(top = 14.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -724,7 +727,14 @@ private fun TvDetail(
                         }
                         ratingsLine(d.ratings)?.let { Text(it, Modifier.padding(top = 4.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 4.dp), color = if (d.guide.values.any { v -> v >= 2 }) C.Gold else C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                        if (!d.base.description.isNullOrBlank()) {
+                        // back after a while: what happened before, in place of the story line
+                        val nextEp = m.episodes.firstOrNull { it.id == m.mainVideo }
+                        val recap = rememberRecap(d, nextEp)
+                        if (recap != null) {
+                            VSpace(12.dp)
+                            Text("وش صار قبل؟", style = MaterialTheme.typography.titleSmall, color = C.Paper.copy(alpha = 0.7f))
+                            Text(recap, style = MaterialTheme.typography.bodyLarge, color = C.Paper.copy(alpha = 0.9f), maxLines = 5, overflow = TextOverflow.Ellipsis)
+                        } else if (!d.base.description.isNullOrBlank()) {
                             VSpace(12.dp)
                             Text(d.base.description, style = MaterialTheme.typography.bodyLarge, color = C.Paper.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }

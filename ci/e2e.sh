@@ -104,6 +104,11 @@ sleep 1; tap_text "مسح"; sleep 3
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml $OUT/ui-search.xml
 tap_text "@edit"
 sleep 2; shot 2a-after-tap
+# a remembered line: which film says it
+adb shell input text "Houston%swe%shave%sa%sproblem"; sleep 12
+adb shell input keyevent 111; sleep 1; shot 2q-quote
+tap_text "@edit"; sleep 1
+for k in $(seq 1 30); do adb shell input keyevent 67; done
 adb shell input text "Shawshank"
 sleep 8; shot 2-search
 adb shell input keyevent 111   # hide keyboard

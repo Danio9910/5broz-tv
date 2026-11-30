@@ -378,6 +378,18 @@ object Db {
         }
     }
 
+    /** When this profile last watched anything of [metaId] (epoch ms), or null. */
+    suspend fun lastWatchedAt(metaId: String): Long? {
+        if (com.fivebroz.android.BuildConfig.DEBUG && java.io.File("/data/local/tmp/5broz-fake-resume").exists()) {
+            return System.currentTimeMillis() - 30L * 86_400_000
+        }
+        val p = pid ?: return null
+        return runCatching {
+            select("watch_progress?select=updated_at&profile_id=eq.${q(p)}&meta_id=eq.${q(metaId)}&order=updated_at.desc&limit=1")
+                .optJSONObject(0)?.str("updated_at")?.let { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }
+        }.getOrNull()
+    }
+
     /** Something watched on this day a year ago (or else a month ago): "في مثل هذا اليوم". */
     data class OnThisDay(val item: Preview, val when_: String, val episode: String?)
 

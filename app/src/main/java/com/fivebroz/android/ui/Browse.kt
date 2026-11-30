@@ -262,6 +262,8 @@ object RemoteSearch {
 fun SearchScreen(onOpen: (Preview) -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Preview>>(emptyList()) }
+    // a sentence (not a title) may be a line from a film: which one says it
+    var quote by remember { mutableStateOf<Api.Quote?>(null) }
     var searching by remember { mutableStateOf(false) }
     var understood by remember { mutableStateOf<String?>(null) }
     val listen = rememberVoice { said -> q = said }
@@ -278,10 +280,14 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         val term = q.trim()
         if (term.length < 2) {
             results = emptyList()
+            quote = null
             return@LaunchedEffect
         }
         delay(300) // wait until typing pauses
         searching = true
+        // three words or more: maybe a remembered line (asked alongside, not instead)
+        quote = null
+        if (term.split(Regex("\\s+")).size >= 3) launch { quote = Api.quote(term) }
         val (list, read) = try {
             Api.searchAsk(term)
         } catch (_: Exception) {
@@ -325,9 +331,10 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 typing && understood != null -> "فهمنا: $understood"
                 else -> null
             }
-            if (msg != null) {
+            if (msg != null && !(quote != null && results.isEmpty())) {
                 Text(msg, color = C.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
             }
+            if (typing) quote?.let { QuoteCard(it, 0.dp, open) }
             if (!typing) {
                 if (recent.isNotEmpty()) {
                     SectionTitle("عمليات بحث سابقة", Modifier.padding(top = 18.dp, bottom = 8.dp))

@@ -251,6 +251,31 @@ object Api {
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
     }
 
+    /** "وش صار قبل؟": a short reminder of the episodes before season [s] episode [e]. */
+    suspend fun recap(type: String, id: String, s: Int, e: Int): String? = try {
+        Net.getObj("$B/api/detail?recap=1&type=$type&id=${enc(id)}&s=$s&e=$e").optString("text").takeIf { it.isNotBlank() && it != "null" }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** "دوّر بالجملة": which film or episode says this line. */
+    data class Quote(val item: Preview, val season: Int?, val episode: Int?, val line: String?, val sure: Boolean)
+
+    suspend fun quote(q: String): Quote? = try {
+        val o = Net.getObj("$B/api/search?quote=1&q=${enc(q)}${kidsParam()}").optJSONObject("quote")
+        o?.optJSONObject("item")?.let(::parsePreview)?.let { item ->
+            Quote(
+                item,
+                o.optInt("season", 0).takeIf { it > 0 },
+                o.optInt("episode", 0).takeIf { it > 0 },
+                o.optString("line").takeIf { it.isNotBlank() },
+                o.optBoolean("sure"),
+            )
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     /** Today's short clips: titles with a YouTube clip or trailer each. */
     suspend fun clips(): List<Pair<Preview, String>> = try {
         val a = Net.getObj("$B/api/home?clips=1${kidsParam()}").optJSONArray("results")
