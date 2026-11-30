@@ -345,6 +345,13 @@ object Db {
     }
 
     suspend fun continueWatching(): List<ResumeItem> {
+        // test builds only: the emulator run has no history, so it can ask for one to see "كمّل"
+        if (com.fivebroz.android.BuildConfig.DEBUG && java.io.File("/data/local/tmp/5broz-fake-resume").exists()) {
+            return listOf(
+                ResumeItem(Preview("tt0111161", "movie", "الخلاص من شاوشانك"), "tt0111161", 0.36f),
+                ResumeItem(Preview("tt0903747", "series", "بريكنج باد"), "tt0903747:1:3", 0.6f),
+            )
+        }
         val p = pid ?: return emptyList()
         return try {
             select(

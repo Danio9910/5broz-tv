@@ -64,6 +64,11 @@ sleep 0.4; shot 0b-intro
 sleep 19; shot 1-home
 # the hero turns every 7 s: catch each film's card (checks cut-outs sit on their posters)
 for p in 2 3 4 5; do sleep 7.2; shot 1-hero-$p; done
+# phones open on what you left half-way (a made-up history, test build only)
+adb shell "echo 1 > /data/local/tmp/5broz-fake-resume; chmod 644 /data/local/tmp/5broz-fake-resume"
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 16; shot 1d-continue-hero
+adb shell rm -f /data/local/tmp/5broz-fake-resume
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 10
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 400
 sleep 2; shot 1b-home-scrolled
 # Long-press a poster: the quick-actions menu.
