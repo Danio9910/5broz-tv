@@ -251,6 +251,18 @@ object Api {
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
     }
 
+    /** Today's short clips: titles with a YouTube clip or trailer each. */
+    suspend fun clips(): List<Pair<Preview, String>> = try {
+        val a = Net.getObj("$B/api/home?clips=1${kidsParam()}").optJSONArray("results")
+        (0 until (a?.length() ?: 0)).mapNotNull { i ->
+            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+            val key = o.optString("clip").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            parsePreview(o)?.let { it to key }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     /** The next page of a home row ([more] is the row's source, from the server). */
     suspend fun more(more: String, page: Int): List<Preview> = try {
         Net.getObj("$B/api/home?more=${enc(more)}&page=$page${kidsParam()}").optJSONArray("results").mapObjects(::parsePreview)

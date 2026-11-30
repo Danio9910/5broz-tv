@@ -83,6 +83,11 @@ tap_text "عرض الكل"; sleep 6; shot 1e-see-all
 for k in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 0.8; done
 sleep 4; shot 1f-see-all-scrolled
 adb shell input keyevent 4; sleep 2
+# Today's clips: one title per screen, swipe up for the next.
+adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 1
+tap_text "مقاطع"; sleep 14; shot 1g-clips
+adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 300; sleep 10; shot 1h-clip-2
+adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300
 sleep 1
 # Find a well-known, released film through search.

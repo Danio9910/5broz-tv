@@ -85,6 +85,7 @@ fun AppNav() {
     // Genre tiles on the home page open their own page.
     LocalGenreNav.value = { g -> nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
     LocalSeeAll.value = { title, more -> nav.navigate("more/${enc(more)}/${enc(title)}") }
+    LocalClips.value = { nav.navigate("clips") }
     @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
     androidx.compose.animation.SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedScope provides this) {
@@ -139,6 +140,9 @@ fun AppNav() {
             ItemMenuHost({ nav.openTitle(it) }) {
                 PersonScreen(dec(e.arguments?.getString("id") ?: ""), onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
             }
+        }
+        composable("clips") {
+            ClipsScreen(onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
         }
         composable("more/{more}/{title}") { e ->
             CompositionLocalProvider(LocalNavAnimScope provides this) {
@@ -465,6 +469,16 @@ fun PhoneHeader(solid: () -> Float, onProfile: () -> Unit, onPick: (() -> Unit)?
     ) {
         Wordmark(26)
         Spacer(Modifier.weight(1f))
+        // today's clips: a quick way to find something
+        if (onPick != null && LocalClips.value != null) {
+            Focusable({ LocalClips.value?.invoke() }, Modifier.padding(end = 8.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
+                Text(
+                    "مقاطع",
+                    Modifier.background(C.Paper.copy(alpha = 0.14f)).border(1.dp, C.Paper.copy(alpha = 0.18f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
         onPick?.let { pick ->
             // One tap when you don't know what to watch: three picks, not fifty.
             Focusable(pick, Modifier.padding(end = 10.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {

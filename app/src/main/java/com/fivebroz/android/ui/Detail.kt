@@ -390,7 +390,9 @@ private fun PhoneDetail(
     // the picture, edge to edge (a tablet keeps the whole wide still)
     val headH = if (tablet) (cfgW * 0.5f).coerceAtMost(520f).dp else (cfgW * 1.16f).dp
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // the page takes its colour from the title's picture, as the home does
+    val amb = rememberAmbient(d.base.background ?: d.base.poster)
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         val headPx = with(density) { headH.toPx() }
@@ -409,7 +411,7 @@ private fun PhoneDetail(
                         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
                         Box(
                             Modifier.fillMaxSize().drawBehind {
-                                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black))
+                                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to amb.copy(alpha = 0.88f), 1f to amb))
                             }.grain(),
                         )
                     }
@@ -522,7 +524,7 @@ private fun PhoneDetail(
         if (barOn) {
             Box(
                 Modifier.fillMaxWidth().graphicsLayer { alpha = ((past - 0.75f) * 4f).coerceIn(0f, 1f) }
-                    .background(Brush.verticalGradient(0f to C.Ink950, 1f to C.Ink950.copy(alpha = 0.82f)))
+                    .background(Brush.verticalGradient(0f to amb, 1f to amb.copy(alpha = 0.86f)))
                     .statusBarsPadding().height(62.dp).padding(start = 62.dp, end = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -698,13 +700,14 @@ private fun TvDetail(
 
     val artKey = remember { Shared.fresh() }
     // The film's picture fills the screen (Apple TV), darkening toward the words and the rows.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val amb = rememberAmbient(d.base.background ?: d.base.poster)
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
         TrailerBackground(d.trailer, Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().drawBehind {
-                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to Color.Black.copy(alpha = 0.66f), 1f to Color.Black.copy(alpha = 0.92f)))
-                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black))
+                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to amb.copy(alpha = 0.7f), 1f to amb.copy(alpha = 0.94f)))
+                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to amb.copy(alpha = 0.88f), 1f to amb))
             }.grain(),
         )
 
