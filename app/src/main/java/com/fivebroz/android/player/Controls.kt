@@ -44,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -107,6 +110,8 @@ class PlayerUi {
     val floaters = androidx.compose.runtime.mutableStateListOf<Pair<Long, String>>()
     /** TVs to choose from when more than one is on. */
     var tvChoices by mutableStateOf<List<com.fivebroz.android.data.Device>>(emptyList())
+    /** The title's own wordmark, shown above the timeline like Apple TV. */
+    var logo by mutableStateOf<String?>(null)
     var lastPoke = 0L
 }
 
@@ -232,22 +237,22 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                         ),
                     ),
                 )
-                // Title bar (reads right-to-left).
+                // Top: back (and on phones, fill / picture-in-picture). The title lives at the bottom.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 20.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = if (isTv) 48.dp else 28.dp, vertical = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Focusable(a::back, shape = CircleShape, lift = 1.08f, ring = false) { f ->
-                        Box(Modifier.size(40.dp).background(if (f) C.Paper else Color.Transparent), contentAlignment = Alignment.Center) {
-                            com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Back, 22.dp, if (f) C.Ink950 else C.Paper)
+                    if (!isTv) {
+                        Focusable(a::back, shape = CircleShape, lift = 1.08f, ring = false) { f ->
+                            Box(Modifier.size(42.dp).background(if (f) C.Paper else Color(0x99282830), CircleShape), contentAlignment = Alignment.Center) {
+                                com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Back, 22.dp, if (f) C.Ink950 else C.Paper)
+                            }
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ui.badges?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
-                    }
-                    if (!isTv) {
+                    Spacer(Modifier.weight(1f))
+                    if (isTv) {
+                        Text(clockNow(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
+                    } else {
                         TopIcon(com.fivebroz.android.ui.Icons.Expand, ui.fill) { a.setFill(!ui.fill) }
                         if (a.canPip) {
                             Spacer(Modifier.width(6.dp))
@@ -256,41 +261,63 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                     }
                 }
 
-                // Transport — always left-to-right, like the timeline it controls.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    val playFr = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { if (isTv) runCatching { playFr.requestFocus() } }
-                    Row(
-                        Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(if (isTv) 48.dp else 56.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RoundButton(com.fivebroz.android.ui.Icons.Rewind, "10", 56.dp) { a.seekBy(-10) }
-                        if (ui.buffering) {
-                            Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(52.dp), color = C.Paper, strokeWidth = 2.dp)
+                    val scrubFr = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { if (isTv) runCatching { scrubFr.requestFocus() } }
+                    // Touch screens keep big centre buttons; on TV the remote's OK and arrows do it.
+                    if (!isTv) {
+                        Row(
+                            Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RoundButton(com.fivebroz.android.ui.Icons.Rewind, "10", 56.dp) { a.seekBy(-10) }
+                            if (ui.buffering) {
+                                Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(52.dp), color = C.Paper, strokeWidth = 2.dp)
+                                }
+                            } else {
+                                RoundButton(if (ui.playing) com.fivebroz.android.ui.Icons.Pause else com.fivebroz.android.ui.Icons.Play, null, 76.dp, big = true) { a.togglePlay() }
                             }
-                        } else {
-                            RoundButton(if (ui.playing) com.fivebroz.android.ui.Icons.Pause else com.fivebroz.android.ui.Icons.Play, null, 78.dp, big = true, fr = playFr) { a.togglePlay() }
+                            RoundButton(com.fivebroz.android.ui.Icons.Forward, "10", 56.dp) { a.seekBy(10) }
                         }
-                        RoundButton(com.fivebroz.android.ui.Icons.Forward, "10", 56.dp) { a.seekBy(10) }
+                    } else if (ui.buffering) {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(52.dp), color = C.Paper, strokeWidth = 2.dp)
                     }
 
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp)) {
-                        Scrubber(ui, a)
-                        VSpace(14.dp)
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (isTv) 48.dp else 28.dp, vertical = if (isTv) 30.dp else 16.dp)) {
+                        // The title's wordmark and the time in plain words (Apple TV: title above the timeline).
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Column(Modifier.fillMaxWidth()) {
+                                com.fivebroz.android.ui.TitleArt(title, ui.logo, if (isTv) 70.dp else 40.dp, if (isTv) 320.dp else 190.dp, MaterialTheme.typography.titleLarge)
+                                VSpace(if (isTv) 10.dp else 6.dp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(leftInWords(ui.duration - ui.position), color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelLarge)
+                                    endsAt(ui.duration - ui.position)?.let { Text(it, color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.labelLarge) }
+                                    ui.badges?.let { Text(it, color = Color.White.copy(alpha = 0.4f), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+                                }
+                            }
+                        }
+                        VSpace(if (isTv) 12.dp else 8.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Subtitles and audio: two quiet circles at the end of the timeline.
+                            CircleIcon(com.fivebroz.android.ui.Icons.Subtitles, "الترجمة") { ui.subsOpen = true }
+                            Spacer(Modifier.width(10.dp))
+                            CircleIcon(com.fivebroz.android.ui.Icons.Audio, "الصوت") { ui.audioOpen = true }
+                            Spacer(Modifier.width(16.dp))
+                            Box(Modifier.weight(1f)) { Scrubber(ui, a, scrubFr) }
+                        }
+                        VSpace(if (isTv) 12.dp else 8.dp)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val I = com.fivebroz.android.ui.Icons
-                                Pill("الترجمة والصوت", I.Subtitles) { ui.subsOpen = true }
-                                if (!a.inParty) Pill(if (ui.speed == 1f) "السرعة" else speedLabel(ui.speed), I.Speed) { ui.speedOpen = true }
-                                if (a.episodes.isNotEmpty() && !a.inParty) Pill("الحلقات", I.Episodes) { ui.episodesOpen = true }
-                                if (a.hasNextEpisode && (!a.inParty || a.partyIsHost)) Pill("الحلقة التالية", I.Next) { a.nextEpisode() }
-                                Pill("المزيد", I.More) { ui.moreOpen = true }
+                                if (a.episodes.isNotEmpty() && !a.inParty) Pill("الحلقات") { ui.episodesOpen = true }
+                                if (a.hasNextEpisode && (!a.inParty || a.partyIsHost)) Pill("الحلقة التالية") { a.nextEpisode() }
+                                if (!a.inParty) Pill(if (ui.speed == 1f) "السرعة" else speedLabel(ui.speed)) { ui.speedOpen = true }
+                                Pill("المزيد") { ui.moreOpen = true }
                             }
                         }
                     }
@@ -555,19 +582,56 @@ private fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
     Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
         val fg = if (f) C.Ink950 else C.Paper
         Row(
-            Modifier.background(if (f) C.Paper else Color.White.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 7.dp),
+            Modifier.background(if (f) C.Paper else Color.Transparent).padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             if (icon != null) com.fivebroz.android.ui.Ic(icon, 17.dp, fg)
-            Text(label, color = fg, style = MaterialTheme.typography.labelLarge)
+            Text(label, color = if (f) fg else fg.copy(alpha = 0.62f), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
+@Composable
+private fun CircleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Focusable(onClick, shape = CircleShape, lift = 1.1f, ring = false) { f ->
+        Box(
+            Modifier.size(44.dp).background(if (f) C.Paper else Color(0x9E28282C), CircleShape)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) { com.fivebroz.android.ui.Ic(icon, 21.dp, if (f) C.Ink950 else C.Paper) }
+    }
+}
+
+private fun clockNow(): String {
+    val t = java.time.LocalTime.now()
+    val h = (t.hour % 12).let { if (it == 0) 12 else it }
+    return "%d:%02d %s".format(java.util.Locale.US, h, t.minute, if (t.hour < 12) "ص" else "م")
+}
+
+/** "باقي ساعة و٥٨ دقيقة" */
+private fun leftInWords(ms: Long): String {
+    val m = (ms.coerceAtLeast(0) / 60_000).toInt()
+    val h = m / 60
+    val mm = m % 60
+    return when {
+        m < 1 -> "أقل من دقيقة"
+        h == 0 -> "باقي $mm دقيقة"
+        mm == 0 -> "باقي ${if (h == 1) "ساعة" else "$h ساعات"}"
+        else -> "باقي ${if (h == 1) "ساعة" else "$h ساعات"} و$mm دقيقة"
+    }
+}
+
+private fun endsAt(leftMs: Long): String? {
+    if (leftMs <= 0) return null
+    val t = java.time.LocalTime.now().plusSeconds(leftMs / 1000)
+    val h = (t.hour % 12).let { if (it == 0) 12 else it }
+    return "يخلص %d:%02d %s".format(java.util.Locale.US, h, t.minute, if (t.hour < 12) "ص" else "م")
+}
+
 /** Gold timeline. Drag/tap on touch; on TV focus it and use ◀ ▶. */
 @Composable
-private fun Scrubber(ui: PlayerUi, a: PlayerActions) {
+private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null) {
     var focused by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     var widthPx by remember { mutableFloatStateOf(1f) }
@@ -581,12 +645,14 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions) {
             Modifier
                 .weight(1f)
                 .height(28.dp)
+                .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
                 .onFocusChanged { focused = it.isFocused }
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { a.seekBy(-10); true }
                         Key.DirectionRight -> { a.seekBy(10); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { a.togglePlay(); a.poke(); true }
                         else -> false
                     }
                 }
@@ -612,10 +678,10 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions) {
             ui.marks.forEach { (s, e) ->
                 Box(Modifier.offset(x = maxWidth * s).width(maxWidth * (e - s).coerceAtLeast(0.004f)).height(h).background(C.Paper.copy(alpha = 0.55f)))
             }
-            Box(Modifier.fillMaxWidth(frac).height(h).background(C.Gold, RoundedCornerShape(50)))
-            val thumb = if (focused || dragFrac != null) 18.dp else 13.dp
+            Box(Modifier.fillMaxWidth(frac).height(h).background(Color.White, RoundedCornerShape(50)))
+            val thumb = if (focused || dragFrac != null) 18.dp else 12.dp
             Box(
-                Modifier.offset(x = maxWidth * frac - thumb / 2).size(thumb).background(if (focused) C.Paper else C.Gold, CircleShape),
+                Modifier.offset(x = maxWidth * frac - thumb / 2).size(thumb).background(Color.White, CircleShape),
             )
         }
         Text(

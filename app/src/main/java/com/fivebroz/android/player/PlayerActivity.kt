@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -1106,6 +1108,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val d = runCatching { Api.detail(args.type, args.metaId) }.getOrNull() ?: return@launch
             backdrop = d.base.background
             logo = d.base.logo
+            ui.logo = d.base.logo
             pageDetail = d
             val eps = d.episodes.filter { it.season > 0 }
             allEpisodes = eps
@@ -1754,18 +1757,47 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                             }
                         }
                         is Overlay.Next -> {
+                            // The next episode takes the screen: its still, name and a play button
+                            // that counts down on its own (the credits keep playing behind).
                             val fr = remember { FocusRequester() }
                             LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
-                            Column(
-                                Modifier.align(Alignment.BottomEnd).padding(36.dp)
-                                    .background(C.Ink900.copy(alpha = 0.92f), RoundedCornerShape(18.dp)).padding(22.dp),
-                            ) {
-                                Text("التالي", color = C.Gold, style = MaterialTheme.typography.labelLarge)
-                                Text(o.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                VSpace(14.dp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    GoldButton("شغّل الآن", { autoStreak = 0; playNext() }, focusRequester = fr)
-                                    GoldButton("إنهاء", { finish() }, filled = false)
+                            val nextEp = remember(args.queueIds) { allEpisodes.firstOrNull { it.id == args.queueIds.firstOrNull() } }
+                            val ring = remember { androidx.compose.animation.core.Animatable(0f) }
+                            LaunchedEffect(Unit) { ring.animateTo(1f, androidx.compose.animation.core.tween(10_000, easing = androidx.compose.animation.core.LinearEasing)) }
+                            Box(Modifier.fillMaxSize()) {
+                                nextEp?.thumbnail?.let { th ->
+                                    com.fivebroz.android.ui.Img(th.replace("/w300/", "/w1280/"), Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f })
+                                }
+                                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.35f), 1f to Color.Black.copy(alpha = 0.88f))))
+                                Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, end = 56.dp, bottom = 56.dp).widthIn(max = 560.dp)) {
+                                    Text("الحلقة الجاية", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelLarge)
+                                    VSpace(6.dp)
+                                    com.fivebroz.android.ui.TitleArt(title, logo, 64.dp, 300.dp, MaterialTheme.typography.headlineMedium)
+                                    VSpace(8.dp)
+                                    Text(nextEp?.let { "الموسم ${it.season}، الحلقة ${it.episode}" + (it.title.takeIf { t -> t.isNotBlank() }?.let { t -> " — $t" } ?: "") } ?: o.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    nextEp?.overview?.takeIf { it.isNotBlank() }?.let {
+                                        VSpace(6.dp)
+                                        Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    VSpace(18.dp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        com.fivebroz.android.ui.Focusable({ autoStreak = 0; playNext() }, shape = RoundedCornerShape(14.dp), lift = 1.05f, focusRequester = fr) { f ->
+                                            Row(
+                                                Modifier.background(Color.White, RoundedCornerShape(14.dp)).padding(horizontal = 24.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Box(
+                                                    Modifier.size(22.dp).drawBehind {
+                                                        drawCircle(Color.Black.copy(alpha = 0.15f), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                                                        drawArc(Color.Black, -90f, 360f * ring.value, false, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                                                    },
+                                                )
+                                                Text("شغّلها", color = Color.Black, style = MaterialTheme.typography.titleSmall)
+                                            }
+                                        }
+                                        GoldButton("كمّل التتر", { nextJob?.cancel(); overlay = Overlay.None }, filled = false)
+                                    }
                                 }
                             }
                         }
