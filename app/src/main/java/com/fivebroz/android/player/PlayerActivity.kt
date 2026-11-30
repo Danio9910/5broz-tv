@@ -350,6 +350,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val p = player ?: return
         p.seekTo(ms.coerceIn(0, (p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)))
         ui.position = p.currentPosition
+        ui.sceneCast = null // another moment
         poke()
         beatNow()
     }

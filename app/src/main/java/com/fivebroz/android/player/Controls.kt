@@ -1218,8 +1218,8 @@ private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
         ) {
             // where we are in the film
             val dur = ui.duration.coerceAtLeast(1L)
-            Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))) {
                     Box(Modifier.fillMaxWidth((ui.position.toFloat() / dur).coerceIn(0f, 1f)).height(4.dp).background(Color.White, RoundedCornerShape(50)))
                 }
             }
@@ -1255,7 +1255,7 @@ private fun ScenesStrip(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val step = remember(dur) { a.sceneStep(dur) }
     val now = remember { ui.position }
     // the scenes every few minutes, with "now" in its place among them
-    val times = remember(dur, now) { ((0L until dur step step).toList() + now).sorted().distinct() }
+    val times = remember(dur, now) { ((step until dur step step).toList() + now).sorted().distinct() }
     val nowIdx = times.indexOf(now)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (nowIdx - 2).coerceAtLeast(0))
     val nowFr = remember { FocusRequester() }
