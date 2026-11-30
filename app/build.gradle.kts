@@ -16,8 +16,8 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "4.29"
+        versionCode = 60
+        versionName = "4.30"
     }
 
     // The keystore is committed; its password lives only in the CI secret
