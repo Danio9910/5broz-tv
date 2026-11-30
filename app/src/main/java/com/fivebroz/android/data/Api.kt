@@ -1,5 +1,7 @@
 package com.fivebroz.android.data
 
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
@@ -468,7 +470,7 @@ object Api {
         null
     }
 
-    data class Health(val ok: Boolean, val catalog: Boolean, val torrents: Boolean, val debridActive: Boolean, val daysLeft: Int?, val translate: Boolean = false, val house: Boolean = false)
+    data class Health(val ok: Boolean, val catalog: Boolean, val torrents: Boolean, val debridActive: Boolean, val daysLeft: Int?, val translate: Boolean = false, val house: Boolean = false, val transcribe: Boolean = false)
 
     suspend fun health(): Health? = try {
         val o = Net.getObj("$B/api/health")
@@ -481,9 +483,34 @@ object Api {
             daysLeft = d?.let { if (it.isNull("daysLeft")) null else it.optInt("daysLeft") },
             translate = o.optBoolean("translate", false),
             house = o.optBoolean("house", false),
+            transcribe = o.optBoolean("transcribe", false),
         )
     } catch (_: Exception) {
         null
+    }
+
+    /** One minute of a film's sound (16 kHz mono WAV, starting at [atSec]) written down and put into Arabic. */
+    class Heard(val lang: String, val cues: List<Triple<Long, Long, String>>, val retryAfterSec: Int = 0)
+
+    suspend fun hear(wav: ByteArray, atSec: Double, lang: String?): Heard? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val url = "$B/api/sub?hear=1&at=${"%.3f".format(java.util.Locale.US, atSec)}" + (lang?.let { "&lang=$it" } ?: "")
+            val req = okhttp3.Request.Builder().url(url)
+                .header("x-house", Prefs.houseToken)
+                .post(wav.toRequestBody("application/octet-stream".toMediaTypeOrNull()))
+                .build()
+            Net.client.newBuilder().readTimeout(70, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                val body = r.body?.string() ?: ""
+                if (r.code == 429) return@runCatching Heard("", emptyList(), org.json.JSONObject(body).optInt("retry", 20))
+                if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code} $body")
+                val o = org.json.JSONObject(body)
+                val a = o.optJSONArray("cues") ?: org.json.JSONArray()
+                Heard(o.optString("lang"), (0 until a.length()).map { i ->
+                    val c = a.getJSONObject(i)
+                    Triple((c.getDouble("s") * 1000).toLong(), (c.getDouble("e") * 1000).toLong(), c.getString("t"))
+                })
+            }
+        }.onFailure { android.util.Log.w("5broz", "hear failed: ${it.message}") }.getOrNull()
     }
 
     data class AppVersion(val code: Int, val name: String, val url: String, val notes: String?)

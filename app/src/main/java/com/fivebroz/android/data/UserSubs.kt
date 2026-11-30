@@ -38,13 +38,14 @@ object UserSubs {
     }.getOrNull()
 
     /** Saves a converted subtitle; returns its id. [videoId] may be "pending" when sent to a TV. */
-    suspend fun add(videoId: String, label: String, vtt: String): String? = runCatching {
+    suspend fun add(videoId: String, label: String, vtt: String, shared: Boolean = false): String? = runCatching {
         val row = JSONObject()
             .put("video_id", videoId)
             .put("profile_id", me)
             .put("by_name", Prefs.profileName.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
             .put("label", label)
             .put("vtt", vtt)
+            .put("shared", shared)
         val r = Net.send("POST", "$URL/user_subs", JSONArray().put(row).toString(), Db.headers + mapOf("Prefer" to "return=representation"))
         JSONArray(r).getJSONObject(0).getString("id")
     }.getOrNull()
@@ -53,6 +54,17 @@ object UserSubs {
         Net.send("PATCH", "$URL/user_subs?id=eq.${q(id)}", body.toString(), Db.headers + mapOf("Prefer" to "return=minimal"))
         true
     }.getOrDefault(false)
+
+    suspend fun setText(id: String, vtt: String) = patch(id, JSONObject().put("vtt", vtt))
+
+    /** Timed lines of a WebVTT/SRT text (ms). */
+    fun cues(text: String): List<Triple<Long, Long, String>> = srt(text.replace("\r\n", "\n"))
+
+    /** WebVTT from timed lines (ms). */
+    fun vtt(lines: List<Triple<Long, Long, String>>): String = buildString {
+        append("WEBVTT\n\n")
+        for ((a, b, t) in lines) append(ts(a)).append(" --> ").append(ts(b)).append('\n').append(t).append("\n\n")
+    }
 
     suspend fun setShared(id: String, shared: Boolean) = patch(id, JSONObject().put("shared", shared))
 

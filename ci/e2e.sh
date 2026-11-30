@@ -282,6 +282,13 @@ adb shell am force-stop $PKG; adb logcat -c
 adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=add&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Fref.mkv&add=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Far1256.srt' $PKG"
 sleep 75
 { echo "=== added file (expected Arabic text, then about -2.5 s)"; adb logcat -d -s 5broz:V | grep -iE "usersub|autosync|subclock|player error"; } >> $OUT/autosync.txt
+# Subtitles by ear: an English talk with no subtitle at all, AC3 sound.
+adb push $A/talk.mkv /data/local/tmp/ > /dev/null; adb shell chmod 644 /data/local/tmp/talk.mkv
+adb shell am force-stop $PKG; adb logcat -c
+adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=talk&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Ftalk.mkv&hear=1' $PKG"
+sleep 25; shot 16-hearing-25s
+sleep 50; shot 16-hearing-75s
+{ echo "=== by ear (English speech every few seconds from 3 s)"; adb logcat -d -s 5broz:V | grep -iE "hear|subclock|player error"; } >> $OUT/autosync.txt
 echo "--- app log ---" > $OUT/logcat.txt
 adb logcat -d -s 5broz:V ExoPlayerImpl:V AndroidRuntime:E >> $OUT/logcat.txt
 grep -q "PLAYER READY" $OUT/logcat.txt && echo "E2E: PLAYER READY" || echo "E2E: player never became ready"

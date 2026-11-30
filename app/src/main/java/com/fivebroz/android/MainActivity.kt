@@ -75,7 +75,8 @@ class MainActivity : ComponentActivity() {
                     .putExtra("type", "movie").putExtra("metaId", "test").putExtra("name", "Test")
                     .putExtra("videoId", "test-" + (d.getQueryParameter("id") ?: "1")).putExtra("label", "")
                     .putExtra("testUrl", d.getQueryParameter("url")).putExtra("testSub", d.getQueryParameter("sub"))
-                    .putExtra("testAddSub", d.getQueryParameter("add")),
+                    .putExtra("testAddSub", d.getQueryParameter("add"))
+                    .putExtra("testHear", d.getQueryParameter("hear") != null),
             )
             intent = intent.setData(null)
         }

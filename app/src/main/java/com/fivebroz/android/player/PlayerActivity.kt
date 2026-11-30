@@ -120,6 +120,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     companion object {
         /** A subtitle a phone sent while this TV wasn't playing anything: used by the next film. */
         @Volatile var pendingSub: String? = null
+        const val HEAR_LABEL = "ترجمة آلية من الصوت"
 
         /** A source chosen by hand in the sources panel (handed over in-process). */
         var pendingPick: Stream? = null
@@ -768,7 +769,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
         }
         // Files people added themselves
-        for (u in userSubs) {
+        for (u in userSubs.filter { !(transcribeOk && it.label == HEAR_LABEL) }) {
             val name = if (u.mine) "ملفي: ${u.label}" else "من ${u.byName ?: "العائلة"}: ${u.label}"
             out += SubOption(name, userSubId == u.id) { useUserSub(u) }
         }
@@ -781,6 +782,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     } else flash("ما انحفظت — تأكد من النت")
                 }
             }
+        }
+        if (transcribeOk) {
+            out += SubOption(if (hearing != null) "$HEAR_LABEL (شغّالة)" else "$HEAR_LABEL…", userSubId == "hear") { startHearing() }
         }
         out += if (isTv) {
             SubOption("ملف ترجمة من جوالك…", false) { flash("من جوالك: الريموت ← «أرسل ملف ترجمة»") }
@@ -865,10 +869,72 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     /** Back to the subtitles the player found (the menu's other choices). */
     private fun leaveUserSub() {
         if (userSubId == null) return
+        if (userSubId == "hear") stopHearing()
         userSubId = null
         subClock.set(null, null)
         player?.let { loadChosenSubtitle(it.currentTracks) }
     }
+
+    // ---------- subtitles by ear (films with none anywhere) ----------
+
+    private var transcribeOk = false
+    private var hearing: Hearing? = null
+    private var heardLines: List<Triple<Long, Long, String>> = emptyList()
+    private var hearSubId: String? = null
+    private var hearSaveJob: Job? = null
+
+    private fun startHearing() {
+        val p = player ?: return
+        val url = currentUrl ?: return
+        if (hearing != null && userSubId == "hear") return
+        val audioLang = p.currentTracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_AUDIO && it.isSelected }?.getTrackFormat(0)?.language?.takeIf { it != "und" }
+        val saved = userSubs.firstOrNull { it.label == HEAR_LABEL }
+        userSubId = "hear"
+        currentSubLabel = HEAR_LABEL
+        autoKind = null
+        firstPick = null
+        sharedBy = null
+        subClock.set("hear:${args.videoId}", UserSubs_vtt(heardLines))
+        subClock.scale = 1.0
+        flash("نسمع الفيلم ونترجم… أول الجمل بعد ثواني")
+        lifecycleScope.launch {
+            if (saved != null && heardLines.isEmpty()) {
+                hearSubId = saved.id
+                com.fivebroz.android.data.UserSubs.text(saved.id)?.let { heardLines = com.fivebroz.android.data.UserSubs.cues(it) }
+                if (userSubId != "hear") return@launch
+                subClock.update(UserSubs_vtt(heardLines))
+                Log.i("5broz", "hearing: ${heardLines.size} lines saved from before")
+            }
+            val h = Hearing(
+                this@PlayerActivity, lifecycleScope, url, dataSources(currentHeaders), audioLang,
+                nowMs = { autoSync.posMs },
+                onLines = { all -> heardLines = all; if (userSubId == "hear") subClock.update(UserSubs_vtt(all)); saveHeard() },
+                onNote = { flash(it) },
+            )
+            h.seed(heardLines)
+            hearing = h
+            h.start(p.currentPosition)
+        }
+    }
+
+    private fun stopHearing() {
+        hearing?.stop()
+        hearing = null
+    }
+
+    /** What was heard is kept for the family, so nobody waits for it again. */
+    private fun saveHeard() {
+        hearSaveJob?.cancel()
+        hearSaveJob = lifecycleScope.launch {
+            delay(1500)
+            val vtt = UserSubs_vtt(heardLines)
+            val id = hearSubId
+            if (id == null) hearSubId = com.fivebroz.android.data.UserSubs.add(args.videoId, HEAR_LABEL, vtt, shared = true)
+            else com.fivebroz.android.data.UserSubs.setText(id, vtt)
+        }
+    }
+
+    private fun UserSubs_vtt(l: List<Triple<Long, Long, String>>) = com.fivebroz.android.data.UserSubs.vtt(l)
 
     /** A phone sent a subtitle file to this TV. */
     fun receiveSub(id: String) {
@@ -1004,7 +1070,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         Log.i("5broz", "autosync file=${autoSync.fileCount} ear=${autoSync.earCount} vote=[${autoSync.lastVote}] fit=${fit?.let { "${it.kind} ${it.offsetSec}s x${"%.4f".format(it.scale)} agree=${"%.2f".format(it.agree)}" }} now=${subOffset}s")
         fit ?: return
         val exact = currentSubLabel?.let { it.contains("مطابقة") || it.contains("✓") } == true
-        if (autoOff || exact || sharedBy != null) return
+        if (autoOff || exact || sharedBy != null || userSubId == "hear") return
         if (autoKind == null && com.fivebroz.android.data.Prefs.subDelay(args.videoId) != 0f) return
         val off = (Math.round(fit.offsetSec * 20) / 20f).coerceIn(-600f, 600f)
         val step = if (fit.kind == "ear") 0.6f else 0.25f
@@ -1266,6 +1332,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     // ---------- playback ----------
 
+    private fun dataSources(headers: Map<String, String>): androidx.media3.datasource.DataSource.Factory =
+        DefaultDataSource.Factory(
+            this,
+            OkHttpDataSource.Factory(Net.client.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build()).setDefaultRequestProperties(headers),
+        )
+
     private fun buildPlayer(headers: Map<String, String> = emptyMap()): ExoPlayer {
         // Torrent pieces can take a while to arrive, so allow long reads.
         val http = OkHttpDataSource.Factory(
@@ -1457,15 +1529,21 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (args.videoId == vid) segments = s
             Log.i("5broz", "introdb $vid intro=${s?.intro} recap=${s?.recap} outro=${s?.outro}")
         }
-        lifecycleScope.launch { translateOk = Api.health()?.translate ?: false }
+        lifecycleScope.launch { Api.health()?.let { translateOk = it.translate; transcribeOk = it.transcribe } }
         userSubId = null
         userSubs = emptyList()
+        stopHearing()
+        heardLines = emptyList()
+        hearSubId = null
         val sent = pendingSub
         pendingSub = null
         if (sent != null) receiveSub(sent) else loadUserSubs()
         // CI: add a subtitle file the way the file picker would
         intent.getStringExtra("testAddSub")?.takeIf { com.fivebroz.android.BuildConfig.DEBUG }?.let { f ->
             lifecycleScope.launch { delay(8000); addFromDevice(Uri.parse(f)) }
+        }
+        if (com.fivebroz.android.BuildConfig.DEBUG && intent.getBooleanExtra("testHear", false)) {
+            lifecycleScope.launch { delay(7000); transcribeOk = true; startHearing() }
         }
         lifecycleScope.launch {
             subsAsync = async { runCatching { Api.subtitles(args.type, args.videoId) }.getOrDefault(emptyList()) }
@@ -1825,6 +1903,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         player = p
         playerView.player = p
         p.setPlaybackSpeed(ui.speed)
+        if (hearing != null) {
+            stopHearing()
+            lifecycleScope.launch { delay(3000); if (userSubId == "hear") { userSubId = null; startHearing() } }
+        }
         // Headset, Bluetooth and remote media keys, and the system media controls, drive this player.
         runCatching {
             val s = session
@@ -2066,6 +2148,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") }, runCatching { Torrents.get(this).raceSummary }.getOrNull())
         torrentJob?.cancel()
         partyJob?.cancel()
+        stopHearing()
         val h = tsHash
         Thread { if (h != null) TorrServer.remove(h); engine.close() }.start()
         saveJob?.cancel()

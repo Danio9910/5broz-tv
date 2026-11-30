@@ -47,6 +47,12 @@ class SubClock(private val view: SubtitleView) {
         view.setCues(emptyList())
     }
 
+    /** New text for the same subtitle (lines added while watching); nothing else resets. */
+    fun update(vtt: String) {
+        lines = parse(vtt)
+        shown = emptyList()
+    }
+
     /** [offsetSec] > 0 shows each line later, < 0 earlier. */
     fun render(positionMs: Long, offsetSec: Float) {
         val t = ((positionMs - offsetSec * 1000) / scale).toLong()
