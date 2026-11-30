@@ -55,7 +55,8 @@ fi
 # Play a film for a minute, leave, then the TV home screen's "Continue watching" should list it.
 adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/movie/tt0111161" $PKG
 sleep 12; shot tv6-deeplink
-key DPAD_CENTER 70; shot tv7-player
+key DPAD_CENTER 3; shot tv6b-waiting
+sleep 67; shot tv7-player
 key BACK 1; key BACK 3
 adb shell content query --uri content://android.media.tv/watch_next_program --projection title:last_playback_position_millis:intent_uri > $OUT/watchnext.txt 2>&1
 echo "--- end ---" >> $OUT/watchnext.txt

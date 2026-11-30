@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.fivebroz.android.data.Prefs
@@ -115,6 +117,8 @@ fun Focusable(
     // Read while drawing (graphicsLayer below), so the lift animation never recomposes the card.
     val s = animateFloatAsState(target, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lift")
     val fr = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
+    // where this card sits on screen, so a player opened from it can grow out of it
+    val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val showRing = focused && ring
     // Apple TV feel: the card that takes focus swings in from the side the remote moved, a band of
     // light passes over it once, and it rises on a soft shadow. All read while drawing.
@@ -129,6 +133,7 @@ fun Focusable(
     }
     Box(
         modifier
+            .onGloballyPositioned { place[0] = it }
             .onPreviewKeyEvent { e ->
                 if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) when (e.nativeKeyEvent.keyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> Dpad.dir = 1f
@@ -182,6 +187,7 @@ fun Focusable(
                     Modifier.clickable(source, indication = null) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (tv) view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                        LaunchFrom.mark(place[0])
                         onClick()
                     }
                 } else {
@@ -204,6 +210,7 @@ fun Focusable(
                             },
                         ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            LaunchFrom.mark(place[0])
                             onClick()
                         }
                 },
@@ -799,4 +806,23 @@ fun endsAtText(runtime: String?, progress: Float = 0f, series: Boolean = false):
     val h = (t.hour % 12).let { if (it == 0) 12 else it }
     val ampm = if (t.hour < 12) "ص" else "م"
     return (if (series) "الحلقة تخلص" else "يخلص") + " الساعة " + "%d:%02d %s".format(java.util.Locale.US, h, t.minute, ampm)
+}
+
+/** The card or button pressed last, on screen: the player grows out of it when it opens. */
+object LaunchFrom {
+    @Volatile private var rect: android.graphics.Rect? = null
+    @Volatile private var at = 0L
+
+    fun mark(c: androidx.compose.ui.layout.LayoutCoordinates?) {
+        val b = runCatching { if (c != null && c.isAttached) c.boundsInWindow() else null }.getOrNull() ?: return
+        rect = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+        at = System.currentTimeMillis()
+    }
+
+    /** The pressed rect if the press was just now (a player opened straight from it), once. */
+    fun take(): android.graphics.Rect? {
+        val r = rect.takeIf { System.currentTimeMillis() - at < 3000 }
+        rect = null
+        return r?.takeIf { it.width() > 0 && it.height() > 0 }
+    }
 }

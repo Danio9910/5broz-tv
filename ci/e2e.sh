@@ -106,7 +106,9 @@ if [ -n "$XY" ]; then adb shell input tap $XY; sleep 8; shot 2d-person; adb shel
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300; sleep 1
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300; sleep 2
 tap_text "تشغيل"
-sleep 30; shot 3-player-30s
+sleep 0.25; shot 2e-grow
+sleep 2.5; shot 2f-waiting
+sleep 27; shot 3-player-30s
 sleep 45; shot 4-player-75s
 sleep 45; shot 5-player-120s
 adb logcat -d -s 5broz:V | grep -E "subclock|autosync" > $OUT/subclock.txt || true

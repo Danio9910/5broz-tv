@@ -82,6 +82,11 @@ object TorrServer {
     fun playUrl(magnet: String, id: Int, name: String) =
         "$BASE/stream/${enc(name.substringAfterLast('/')).replace("+", "%20")}?link=${enc(magnet)}&index=$id&play"
 
+    /** Fill the cache with the start of the file before anyone presses play (blocks until done). */
+    fun preload(magnet: String, id: Int) {
+        http("GET", "/stream/x?link=${enc(magnet)}&index=$id&preload", timeout = 90_000)
+    }
+
     fun isOurs(url: String) = url.startsWith("$BASE/")
 
     /** Drop a torrent and what it cached. */

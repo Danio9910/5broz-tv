@@ -19,6 +19,7 @@ object StreamPrefetch {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class Entry(val key: String, val at: Long, val job: Deferred<List<Stream>>)
     @Volatile private var entry: Entry? = null
+    @Volatile private var preloaded: String? = null
 
     fun warm(ctx: Context, type: String, videoId: String) {
         val key = "$type/$videoId"
@@ -39,7 +40,17 @@ object StreamPrefetch {
                     val magnets = top.map { com.fivebroz.torrent.TorrentEngine.magnet(it.infoHash!!, it.trackers) }
                     if (!com.fivebroz.android.data.Prefs.oldEngine && TorrServer.start(app)) {
                         // TorrServer: asking for the stats adds each torrent and fetches its file list
-                        magnets.forEach { m -> launch { TorrServer.stat(m) } }
+                        val stats = magnets.map { m -> async { TorrServer.stat(m) } }.map { it.await() }
+                        // then the start of the likeliest one is fetched now, so play has it at hand
+                        // (the same on mobile data: the household's plans are unlimited)
+                        if (key != preloaded) {
+                            val best = stats.withIndex().filter { it.value != null && it.value!!.files.isNotEmpty() }
+                                .let { ok -> ok.firstOrNull { it.value!!.peers >= 3 } ?: ok.maxByOrNull { it.value!!.peers } }
+                            if (best != null) {
+                                val f = TorrServer.pick(best.value!!.files, top[best.index].fileIdx)
+                                if (f != null) { preloaded = key; TorrServer.preload(magnets[best.index], f.first) }
+                            }
+                        }
                     } else {
                         Torrents.get(app).prefetch(magnets)
                     }

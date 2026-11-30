@@ -80,6 +80,7 @@ import com.fivebroz.android.ui.kenBurns
 import com.fivebroz.android.ui.FiveBrozTheme
 import com.fivebroz.android.ui.GoldButton
 import com.fivebroz.android.ui.VSpace
+import com.fivebroz.android.ui.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -122,6 +123,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private var current: java.lang.ref.WeakReference<PlayerActivity>? = null
 
         fun start(ctx: Context, a: PlayArgs) {
+            // the player grows out of the card or button that was pressed
+            val from = com.fivebroz.android.ui.LaunchFrom.take()
+            val opts = if (from != null && ctx is android.app.Activity) {
+                android.app.ActivityOptions.makeScaleUpAnimation(ctx.window.decorView, from.left, from.top, from.width(), from.height()).toBundle()
+            } else null
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
                     .putExtra("type", a.type)
@@ -137,6 +143,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     .putExtra("partyHost", a.partyHost)
                     .putExtra("startSec", a.startSec)
                     .addFlags(if (ctx is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK),
+                opts,
             )
         }
     }
@@ -150,7 +157,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var player: ExoPlayer? = null
     private var isTv = false
 
-    private var overlay by mutableStateOf<Overlay>(Overlay.Loading("نجهّز الفيلم… ثواني"))
+    private var overlay by mutableStateOf<Overlay>(Overlay.Loading("لحظات…"))
     private val ui = PlayerUi()
     private var subScale = 1.1f
 
@@ -1045,12 +1052,21 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         }
                     }
 
+                    override fun onRenderedFirstFrame() {
+                        if (overlay is Overlay.Loading) overlay = Overlay.None
+                    }
+
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
                             PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + (traceNote ?: (Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary())) })
                         }
-                        if (state == Player.STATE_READY && overlay is Overlay.Loading) overlay = Overlay.None
+                        // the waiting screen melts into the first frame (onRenderedFirstFrame);
+                        // this is only the fallback if that frame never reports
+                        if (state == Player.STATE_READY && overlay is Overlay.Loading) {
+                            val url = currentUrl
+                            lifecycleScope.launch { delay(900); if (overlay is Overlay.Loading && url == currentUrl && player?.playbackState == Player.STATE_READY) overlay = Overlay.None }
+                        }
                         if (state == Player.STATE_READY && syncedFor != currentUrl) {
                             currentKey?.let { com.fivebroz.android.data.Prefs.setLastSource(args.videoId, it) }
                             scrobble("start")
@@ -1126,7 +1142,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var skipped = false
 
     private fun begin() {
-        overlay = Overlay.Loading("نجهّز الفيلم… ثواني")
+        overlay = Overlay.Loading("لحظات…")
         tried.clear()
         launchedAt = System.currentTimeMillis()
         PlayTiming.begin(args.type)
@@ -1248,6 +1264,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             currentKey = direct
             stopTorrent()
             val hdrs = candidates[group[0]].headers
+            noteQuality(candidates[group[0]])
             torrentJob = lifecycleScope.launch {
                 awaitSubs(1500)
                 playUrl(direct, positionSec, hdrs)
@@ -1266,7 +1283,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             return
         }
         player?.stop()
-        if (overlay !is Overlay.Loading) overlay = Overlay.Loading("نجهّز الفيلم… ثواني")
+        if (overlay !is Overlay.Loading) overlay = Overlay.Loading("لحظات…")
         if (!com.fivebroz.android.data.Prefs.oldEngine && TorrServer.state != false) { tsPlay(group, positionSec); return }
         torrentJob = lifecycleScope.launch {
             // Live progress while peers are found and the first pieces arrive.
@@ -1280,11 +1297,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         // Plain words and an honest sense of time, instead of a spinner.
                         overlay = Overlay.Loading(
                             when {
-                                secs < 6 -> "نجهّز الفيلم… ثواني"
-                                engine.racePeers > 0 && engine.raceRate > 50_000 -> "يتحمّل… ${"%.1f".format(java.util.Locale.US, engine.raceRate / 1_048_576f)} م.ب/ث — قريب"
-                                engine.racePeers > 0 -> "لقينا ${engine.racePeers} مصدر يرفعون… نبدأ أول ما يوصل أول جزء"
-                                secs < 30 -> "ندوّر على مصدر شغّال…"
-                                else -> "المصادر بطيئة الحين — نكمل نجرّب غيرها"
+                                secs < 25 || engine.racePeers > 0 -> "لحظات…"
+                                else -> "المصادر بطيئة الحين، نكمل نجرّب"
                             },
                         )
                     }
@@ -1326,6 +1340,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             tried += group[w]
             currentKey = candidates[group[w]].infoHash
             currentTitle = candidates[group[w]].title.replace("\n", " ")
+            noteQuality(candidates[group[w]])
             PlayTiming.firstPiece(group.size)
             Log.i("5broz", "TIMING first piece in ${System.currentTimeMillis() - t0} ms (race of ${group.size}, winner #${group[w]}) total ${System.currentTimeMillis() - launchedAt} ms file=${engine.fileName}")
             awaitSubs(1200)
@@ -1375,10 +1390,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     val secs = (System.currentTimeMillis() - t0) / 1000
                     if (overlay is Overlay.Loading) overlay = Overlay.Loading(
                         when {
-                            secs < 4 -> "نجهّز الفيلم… ثواني"
-                            best != null && best.peers > 0 -> "لقينا ${best.peers} مصدر يرفعون… لحظات"
-                            secs < 25 -> "ندوّر على مصدر شغّال…"
-                            else -> "المصادر بطيئة الحين — نكمل نجرّب"
+                            secs < 25 || (best != null && best.peers > 0) -> "لحظات…"
+                            else -> "المصادر بطيئة الحين، نكمل نجرّب"
                         },
                     )
                     delay(400)
@@ -1398,6 +1411,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             tried += race[winner]
             currentKey = c.infoHash
             currentTitle = c.title.replace("\n", " ")
+            noteQuality(c)
             tsHash = c.infoHash
             tsName = f.second.substringAfterLast('/')
             tsSize = f.third
@@ -1508,9 +1522,44 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         startSaving()
     }
 
+    /** "4K HDR", "1080p": the version that is about to play, for the waiting screen. */
+    private var loadQuality by mutableStateOf<String?>(null)
+    private fun noteQuality(s: Stream) {
+        val d = runCatching { describe(s, isTv) }.getOrNull() ?: return
+        loadQuality = d.quality.takeIf { it != "SD" }?.let { if (d.hdr) "$it HDR" else it }
+    }
+
+    /** Subtitles from the waiting screen: Arabic, English, none, in turn; applied right away. */
+    private fun cycleSubLang() {
+        val next = when (com.fivebroz.android.data.Prefs.subLang) { "ar" -> "en"; "en" -> "off"; else -> "ar" }
+        com.fivebroz.android.data.Prefs.subLang = next
+        player?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, next == "off")
+                .setPreferredTextLanguage(if (next == "en") "en" else "ar")
+                .clearOverridesOfType(MC.TRACK_TYPE_TEXT)
+                .build()
+        }
+        loadPrefs++
+    }
+
+    /** Audio from the waiting screen: the original, or Arabic when this version has it. */
+    private fun cycleAudio() {
+        val next = if (com.fivebroz.android.data.Prefs.audioLang(args.metaId) == "ar") null else "ar"
+        com.fivebroz.android.data.Prefs.setAudioLang(args.metaId, next)
+        player?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(next)
+                .clearOverridesOfType(MC.TRACK_TYPE_AUDIO)
+                .build()
+        }
+        loadPrefs++
+    }
+    private var loadPrefs by mutableStateOf(0)
+
     private fun tryNext() {
         val pos = (player?.currentPosition ?: 0) / 1000
-        overlay = Overlay.Loading("هذا المصدر بطيء — نجرّب غيره تلقائياً…")
+        overlay = Overlay.Loading("هذا المصدر بطيء، نجرّب غيره…")
         playNextGroup(pos)
     }
 
@@ -1586,7 +1635,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- remote / keys ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
+        if (overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
             if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
                     ui.syncOpen = false
@@ -1706,6 +1755,96 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         return allEpisodes[i - 1].takeIf { !it.overview.isNullOrBlank() && it.overview!!.length > 40 }
     }
 
+    /**
+     * While the film gets ready: the title's own picture (or the frame where you stopped), its
+     * logo and one quiet line. No bar. A few choices you can change meanwhile, already set.
+     * It melts into the film's first frame instead of cutting.
+     */
+    @androidx.compose.runtime.Composable
+    private fun WaitingScreen() {
+        val showing = overlay is Overlay.Loading
+        var text by remember { mutableStateOf("لحظات…") }
+        (overlay as? Overlay.Loading)?.let { text = it.text }
+        androidx.compose.animation.AnimatedVisibility(
+            showing,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(250)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(900)),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                val art = resumeFrame ?: backdrop ?: args.poster
+                if (art != null) {
+                    com.fivebroz.android.ui.Img(if (art.startsWith("file:")) art else art.replace("/w780/", "/w1280/"), Modifier.fillMaxSize().kenBurns())
+                    Box(Modifier.fillMaxSize().background(Brush.radialGradient(0f to Color.Black.copy(alpha = 0.35f), 1f to Color.Black.copy(alpha = 0.8f), radius = 1600f)))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+                }
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    com.fivebroz.android.ui.TitleArt(args.name, logo, if (isTv) 120.dp else 90.dp, if (isTv) 440.dp else 300.dp, MaterialTheme.typography.headlineMedium, center = true)
+                    if (args.label.isNotBlank()) {
+                        VSpace(8.dp)
+                        Text(args.label, color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    previousEpisode()?.let { prev ->
+                        VSpace(22.dp)
+                        Column(Modifier.widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("في الحلقة السابقة", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
+                            VSpace(6.dp)
+                            Text(
+                                prev.overview.orEmpty(),
+                                color = C.Paper.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
+                    VSpace(20.dp)
+                    androidx.compose.animation.Crossfade(text, label = "wait") { t ->
+                        Text(t, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                // the choices come in only if the wait is long enough to be worth them
+                var choices by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(1500); choices = true }
+                androidx.compose.animation.AnimatedVisibility(
+                    choices,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (isTv) 56.dp else 28.dp),
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)),
+                ) {
+                    // re-read when one changes
+                    val sub = remember(loadPrefs) { when (com.fivebroz.android.data.Prefs.subLang) { "en" -> "الإنجليزية"; "off" -> "بدون"; else -> "العربية" } }
+                    val audio = remember(loadPrefs) { if (com.fivebroz.android.data.Prefs.audioLang(args.metaId) == "ar") "العربي" else "الأصلي" }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WaitChoice("الترجمة: $sub") { cycleSubLang() }
+                        WaitChoice("الصوت: $audio") { cycleAudio() }
+                        loadQuality?.let {
+                            Text(it, color = Color.White.copy(alpha = 0.55f), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun WaitChoice(label: String, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(50)
+        com.fivebroz.android.ui.Focusable(onClick, shape = shape, lift = 1.06f) { f ->
+            Box(
+                Modifier
+                    .then(if (f) Modifier.background(Color.White, shape) else Modifier.glass(shape))
+                    .padding(horizontal = if (isTv) 24.dp else 18.dp, vertical = if (isTv) 11.dp else 9.dp),
+            ) {
+                androidx.compose.animation.AnimatedContent(label, label = "choice") { l ->
+                    Text(l, color = if (f) Color.Black else Color.White, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+
     @androidx.compose.runtime.Composable
     private fun PauseScreen() {
         val d = pageDetail
@@ -1779,7 +1918,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
                     ) { PauseScreen() }
                     if (overlay is Overlay.None) PlayerControls(ui, title, isTv, this@PlayerActivity)
-                    if (overlay !is Overlay.None) {
+                    if (overlay !is Overlay.None && overlay !is Overlay.Loading) {
                         Box(
                             Modifier.fillMaxWidth()
                                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)))
@@ -1788,49 +1927,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    WaitingScreen()
                     when (val o = overlay) {
-                        // Cinematic wait: the title's backdrop, its logo and a thin moving line.
-                        is Overlay.Loading -> Box(Modifier.fillMaxSize()) {
-                            // Resuming: the very frame where you stopped, so it feels like it never left.
-                            val art = resumeFrame ?: backdrop ?: args.poster
-                            if (art != null) {
-                                com.fivebroz.android.ui.Img(if (art.startsWith("file:")) art else art.replace("/w780/", "/w1280/"), Modifier.fillMaxSize().kenBurns())
-                                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.5f to Color.Black.copy(alpha = 0.45f), 1f to Color.Black.copy(alpha = 0.9f))))
-                            }
-                            Column(
-                                Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                com.fivebroz.android.ui.TitleArt(args.name, logo, 110.dp, 360.dp, MaterialTheme.typography.headlineMedium, center = true)
-                                if (args.label.isNotBlank()) {
-                                    VSpace(8.dp)
-                                    Text(args.label, color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                previousEpisode()?.let { prev ->
-                                    VSpace(22.dp)
-                                    Column(Modifier.widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("في الحلقة السابقة", color = C.Gold, style = MaterialTheme.typography.labelLarge)
-                                        VSpace(6.dp)
-                                        Text(
-                                            prev.overview.orEmpty(),
-                                            color = C.Paper.copy(alpha = 0.78f),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        )
-                                    }
-                                }
-                                VSpace(26.dp)
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    Modifier.width(220.dp).height(2.dp),
-                                    color = C.Paper,
-                                    trackColor = Color.White.copy(alpha = 0.15f),
-                                )
-                                VSpace(12.dp)
-                                Text(o.text, color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
+                        is Overlay.Loading -> Unit
                         is Overlay.Failed -> {
                             val fr = remember { FocusRequester() }
                             LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
