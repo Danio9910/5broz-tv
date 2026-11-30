@@ -232,8 +232,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         root.addView(subView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         lifecycleScope.launch {
             while (true) {
+                delay(10_000)
+                runCatching { autoTick() }.onFailure { Log.w("5broz", "autosync: ${it.message}") }
+            }
+        }
+        lifecycleScope.launch {
+            while (true) {
                 delay(60)
-                player?.let { subClock.render(it.currentPosition, subOffset) }
+                player?.let { autoSync.posMs = it.currentPosition; subClock.render(it.currentPosition, subOffset) }
                 // While picking a line by ear, the list of lines takes the subtitle's place.
                 // (and under the pause screen and the tabs sheet)
                 val want = if (ui.syncOpen || ui.tabsOpen != null || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
@@ -746,12 +752,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         p.currentTracks.groups.filter { it.type == MC.TRACK_TYPE_TEXT }.forEachIndexed { i, g ->
             val f = g.getTrackFormat(0)
             val label = f.label ?: f.language?.let { if (it.startsWith("ar")) "العربية" else it } ?: "ترجمة ${i + 1}"
-            out += SubOption(label, !off && g.isSelected) {
+            out += SubOption(label, !off && g.isSelected && g.mediaTrackGroup != refGroup) {
                 com.fivebroz.android.data.Prefs.subLang = if (f.language?.startsWith("en") == true) "en" else "ar"
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
-                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0))
-                    .build()
+                if (!chooseText(p, g.mediaTrackGroup)) {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0))
+                        .build()
+                }
             }
         }
         return out
@@ -792,6 +800,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     /** Move the subtitles earlier or later: instant (SubClock draws them), the film keeps playing. */
     override fun shiftSubtitles(deltaSec: Float) {
+        autoOff = true
+        autoKind = null
         subOffset = (Math.round((subOffset + deltaSec) * 10) / 10f).coerceIn(-180f, 180f)
         com.fivebroz.android.data.Prefs.setSubDelay(args.videoId, subOffset)
         player?.let { subClock.render(it.currentPosition, subOffset) }
@@ -800,6 +810,100 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private var currentSubLabel: String? = null
+
+    // ---------- automatic subtitle timing ----------
+
+    private val autoSync = AutoSync()
+    private var refRenderer: androidx.media3.exoplayer.Renderer? = null
+    private var refGroup: androidx.media3.common.TrackGroup? = null
+    private var refPicked = false
+    private var hasReference = false
+    /** The person set the timing by hand on this film: leave it alone. */
+    private var autoOff = false
+    /** "file" or "ear" while the timing on screen is the automatic one. */
+    private var autoKind by mutableStateOf<String?>(null)
+
+    private fun textRenderer(p: ExoPlayer, ours: Boolean): Int? =
+        (0 until p.rendererCount).firstOrNull { p.getRendererType(it) == MC.TRACK_TYPE_TEXT && (p.getRenderer(it) === refRenderer) == ours }
+
+    /** Shows [group] through the main subtitle reader only (the reference reader keeps its own). */
+    private fun chooseText(p: ExoPlayer, group: androidx.media3.common.TrackGroup): Boolean {
+        val sel = p.trackSelector as? DefaultTrackSelector ?: return false
+        val main = textRenderer(p, ours = false) ?: return false
+        val groups = sel.currentMappedTrackInfo?.getTrackGroups(main) ?: return false
+        val gi = groups.indexOf(group)
+        if (gi < 0) return false
+        sel.setParameters(
+            sel.buildUponParameters()
+                .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
+                .clearOverridesOfType(MC.TRACK_TYPE_TEXT)
+                .setSelectionOverride(main, groups, DefaultTrackSelector.SelectionOverride(gi, 0)),
+        )
+        return true
+    }
+
+    /** The film's own subtitle track (English first), read silently as the clock to time ours by. */
+    private fun pickReference(p: ExoPlayer) {
+        if (refPicked) return
+        val sel = p.trackSelector as? DefaultTrackSelector ?: return
+        val info = sel.currentMappedTrackInfo ?: return
+        val idx = textRenderer(p, ours = true) ?: return
+        val groups = info.getTrackGroups(idx)
+        if (groups.length == 0) return
+        refPicked = true
+        var best = -1
+        var bestScore = 0
+        for (g in 0 until groups.length) {
+            val f = groups[g].getFormat(0)
+            if (f.label != null && subUrlByLabel.containsKey(f.label)) continue // one of ours, not the file's
+            if (f.selectionFlags and MC.SELECTION_FLAG_FORCED != 0 || f.label?.contains("forced", true) == true) continue
+            if (info.getTrackSupport(idx, g, 0) != MC.FORMAT_HANDLED) continue
+            val score = when {
+                f.language?.startsWith("en") == true -> 3
+                f.language?.startsWith("ar") == true -> 2
+                else -> 1
+            }
+            if (score > bestScore) { best = g; bestScore = score }
+        }
+        if (best < 0) {
+            Log.i("5broz", "autosync: the file has no subtitle track of its own; listening instead")
+            return
+        }
+        hasReference = true
+        refGroup = groups[best]
+        val f = groups[best].getFormat(0)
+        Log.i("5broz", "autosync: reference = the file's ${f.language} track (${f.sampleMimeType})")
+        sel.setParameters(sel.buildUponParameters().setSelectionOverride(idx, groups, DefaultTrackSelector.SelectionOverride(best, 0)))
+    }
+
+    private fun onReferenceCues(g: androidx.media3.common.text.CueGroup) {
+        if (g.cues.isEmpty()) return
+        val now = player?.currentPosition ?: return
+        val at = (g.presentationTimeUs / 1000).takeIf { g.presentationTimeUs != MC.TIME_UNSET && kotlin.math.abs(it - now) < 3000 } ?: now
+        autoSync.fileCue(at)
+    }
+
+    private fun autoTick() {
+        val p = player ?: return
+        if (!subClock.hasLines) return
+        val fit = autoSync.estimate(subClock.starts(), allowEar = !hasReference)
+        Log.i("5broz", "autosync file=${autoSync.fileCount} ear=${autoSync.earCount} fit=${fit?.let { "${it.kind} ${it.offsetSec}s x${"%.4f".format(it.scale)} agree=${"%.2f".format(it.agree)}" }} now=${subOffset}s")
+        fit ?: return
+        val exact = currentSubLabel?.let { it.contains("مطابقة") || it.contains("✓") } == true
+        if (autoOff || exact || sharedBy != null) return
+        if (autoKind == null && com.fivebroz.android.data.Prefs.subDelay(args.videoId) != 0f) return
+        val off = (Math.round(fit.offsetSec * 20) / 20f).coerceIn(-600f, 600f)
+        val step = if (fit.kind == "ear") 0.6f else 0.25f
+        if (kotlin.math.abs(off - subOffset) < step && kotlin.math.abs(fit.scale - subClock.scale) < 0.001) {
+            if (autoKind == null && kotlin.math.abs(off) < step) autoKind = fit.kind // already right: say so
+            return
+        }
+        subOffset = off
+        subClock.scale = fit.scale
+        autoKind = fit.kind
+        subClock.render(p.currentPosition, subOffset)
+        Log.i("5broz", "AUTOSYNC applied ${fit.kind}: ${off}s x${fit.scale} (${fit.events} moments, ${"%.0f".format(fit.agree * 100)}% agree)")
+    }
     private var sharedBy by mutableStateOf<String?>(null)
     /** First line picked by ear (video ms, subtitle ms): a second pick far away also fixes drift. */
     private var firstPick: Pair<Long, Long>? = null
@@ -810,6 +914,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun pickLine(startMs: Long) {
         val p = player ?: return
+        autoOff = true
+        autoKind = null
         val v = p.currentPosition - 400 // people choose a moment after they hear it
         val fp = firstPick
         if (fp != null && kotlin.math.abs(v - fp.first) > 8 * 60_000 && startMs != fp.second) {
@@ -836,6 +942,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun subtitleStatus(): String? = when {
         currentSubLabel == null -> null
         sharedBy != null && (subOffset != 0f || subClock.scale != 1.0) -> "ضبطها $sharedBy ✓"
+        autoKind == "file" -> "مضبوطة على ترجمة الملف ✓"
+        autoKind == "ear" -> "مضبوطة بالسمع ✓"
         subOffset != 0f || subClock.scale != 1.0 -> "معدّلة ✓"
         currentSubLabel?.contains("مطابقة") == true -> "مطابقة لهالنسخة ✓"
         currentSubLabel?.contains("مضبوطة تلقائياً") == true -> "مضبوطة تلقائياً ✓"
@@ -864,7 +972,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private fun loadChosenSubtitle(tracks: Tracks) {
         val p = player ?: return
         val off = p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)
-        val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.label
+        val label = if (off) null else tracks.groups.firstOrNull { it.type == MC.TRACK_TYPE_TEXT && it.isSelected && it.mediaTrackGroup != refGroup }?.getTrackFormat(0)?.label
         val url = label?.let { subUrlByLabel[it] }
         android.util.Log.i("5broz", "subclock chosen label=$label known=${subUrlByLabel.keys.size}")
         currentSubLabel = label
@@ -875,6 +983,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (player !== p) return@launch
             subClock.set(url, text)
             subClock.scale = 1.0
+            if (autoKind != null) { subOffset = com.fivebroz.android.data.Prefs.subDelay(args.videoId); autoKind = null }
             firstPick = null
             sharedBy = null
             // Someone in the family already fixed this exact subtitle on this exact file: use it.
@@ -1057,7 +1166,33 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         return ExoPlayer.Builder(this)
             .setRenderersFactory(
-                DefaultRenderersFactory(this)
+                object : DefaultRenderersFactory(this) {
+                    // A second, silent subtitle reader: it follows the film's own track so ours can be timed to it.
+                    override fun buildTextRenderers(
+                        context: android.content.Context,
+                        output: androidx.media3.exoplayer.text.TextOutput,
+                        outputLooper: android.os.Looper,
+                        extensionRendererMode: Int,
+                        out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+                    ) {
+                        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+                        val ref = androidx.media3.exoplayer.text.TextRenderer({ g -> onReferenceCues(g) }, outputLooper)
+                        refRenderer = ref
+                        out += ref
+                    }
+
+                    // The sound passes through a listener that notes where speech starts.
+                    override fun buildAudioSink(
+                        context: android.content.Context,
+                        enableFloatOutput: Boolean,
+                        enableAudioTrackPlaybackParams: Boolean,
+                    ): androidx.media3.exoplayer.audio.AudioSink =
+                        androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                            .setEnableFloatOutput(enableFloatOutput)
+                            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                            .setAudioProcessors(arrayOf(autoSync.audioTap()))
+                            .build()
+                }
                     .setEnableDecoderFallback(true)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER),
             )
@@ -1079,6 +1214,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
                     override fun onTracksChanged(tracks: Tracks) {
                         updateBadges(p)
+                        pickReference(p)
                         loadChosenSubtitle(tracks)
                         if (ui.nightMode && dynamics == null) applyNightMode()
                         // A file whose audio this device can't decode plays silently — skip it.
@@ -1542,6 +1678,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         currentFile = if (TorrServer.isOurs(url)) tsName.takeIf { it.isNotBlank() } else if (url.startsWith("http://127.0.0.1")) engine.fileName.takeIf { it.isNotBlank() }
             else candidates.firstOrNull { it.url == url }?.filename ?: Uri.parse(url).lastPathSegment
         player?.release()
+        autoSync.reset()
+        refGroup = null
+        refPicked = false
+        hasReference = false
+        if (autoKind != null) { subOffset = com.fivebroz.android.data.Prefs.subDelay(args.videoId); autoKind = null }
         val p = buildPlayer(headers)
         player = p
         playerView.player = p
@@ -1582,6 +1723,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 .setPreferredTextLanguage(if (next == "en") "en" else "ar")
                 .clearOverridesOfType(MC.TRACK_TYPE_TEXT)
                 .build()
+            (p.trackSelector as? DefaultTrackSelector)?.let { sel -> textRenderer(p, ours = false)?.let { sel.setParameters(sel.buildUponParameters().clearSelectionOverrides(it)) } }
         }
         loadPrefs++
     }

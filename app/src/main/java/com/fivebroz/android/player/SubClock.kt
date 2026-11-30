@@ -33,6 +33,9 @@ class SubClock(private val view: SubtitleView) {
         return lines.subList(from, to + 1).map { Pick(it.text, it.start) } to (i - from)
     }
 
+    /** When each line starts (ms, as written in the file), for automatic timing. */
+    fun starts(): LongArray = LongArray(lines.size) { lines[it].start }
+
     /** The words on screen right now (for "share this scene"). */
     val currentText: String get() = shown.joinToString("\n") { it.text }
 
