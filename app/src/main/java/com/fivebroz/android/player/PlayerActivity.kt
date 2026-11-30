@@ -235,7 +235,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 delay(60)
                 player?.let { subClock.render(it.currentPosition, subOffset) }
                 // While picking a line by ear, the list of lines takes the subtitle's place.
-                val want = if (ui.syncOpen) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                // (and under the pause screen and the tabs sheet)
+                val want = if (ui.syncOpen || ui.tabsOpen != null || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 if (subView.visibility != want) subView.visibility = want
             }
         }
@@ -476,6 +477,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private val thumbs = Thumbs()
+    @Volatile private var pauseShowing = false
     private val faces by lazy { Faces(applicationContext) }
     private var looking = false
 
@@ -1958,7 +1960,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         }
                     }
                     val pauseShown = pausedLong && !ui.visible
-                    LaunchedEffect(pauseShown) { subView.visibility = if (pauseShown) android.view.View.INVISIBLE else android.view.View.VISIBLE }
+                    LaunchedEffect(pauseShown) { pauseShowing = pauseShown }
                     androidx.compose.animation.AnimatedVisibility(
                         pauseShown,
                         enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(700)),
