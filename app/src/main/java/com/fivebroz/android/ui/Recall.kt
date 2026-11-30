@@ -3,6 +3,7 @@ package com.fivebroz.android.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,8 +96,12 @@ fun QuoteCard(q: Api.Quote, g: Dp, onOpen: (com.fivebroz.android.data.Preview) -
             Text("هذي الجملة من", color = C.Muted, style = MaterialTheme.typography.labelMedium)
             Text(q.item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (q.season != null && q.episode != null) Text("الموسم ${q.season}، الحلقة ${q.episode}", color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
-            q.line?.let { Text("“$it”", color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            q.line?.let {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    Text("“$it”", Modifier.fillMaxWidth(), color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
                 GoldButton(if (finding) "ندوّر على اللقطة…" else "شغّل من اللقطة", {
                     if (finding) return@GoldButton
                     finding = true
@@ -107,7 +112,12 @@ fun QuoteCard(q: Api.Quote, g: Dp, onOpen: (com.fivebroz.android.data.Preview) -
                         if (!ok) note = "ما لقينا اللقطة بالضبط، افتح الصفحة وشغّله."
                     }
                 }, icon = Icons.Play)
-                GoldButton("الصفحة", { onOpen(q.item) }, filled = false)
+                Text(
+                    "افتح صفحته",
+                    Modifier.clip(RoundedCornerShape(50)).clickable { onOpen(q.item) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                    color = C.Paper.copy(alpha = 0.65f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
             note?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.labelMedium) }
         }

@@ -306,7 +306,8 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         }
         onOpen(p)
     }
-    val items = if (typing) results else pages.items
+    // a line it's sure about: the card alone, not a grid of guesses under it
+    val items = if (typing) (if (quote?.sure == true) emptyList() else results) else pages.items
 
     PosterGrid(items, open, onNearEnd = if (typing) null else ({ scope.launch { pages.next() } }), header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -331,7 +332,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 typing && understood != null -> "فهمنا: $understood"
                 else -> null
             }
-            if (msg != null && !(quote != null && results.isEmpty())) {
+            if (msg != null && quote == null) {
                 Text(msg, color = C.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
             }
             if (typing) quote?.let { QuoteCard(it, 0.dp, open) }
