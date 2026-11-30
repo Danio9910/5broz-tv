@@ -134,7 +134,7 @@ private fun ClipPage(item: Preview, clip: String, current: Boolean, muted: Boole
                         .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (saved) "✓ في قائمتي" else "قائمتي", style = MaterialTheme.typography.titleSmall)
+                    Text(if (saved) "✓ في قائمتي" else "قائمتي", color = Color.White, style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
