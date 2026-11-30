@@ -1231,6 +1231,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val start = args.startSec.takeIf { it >= 0 }.also { args = args.copy(startSec = -1) }
             val info = if (start == null) resumeAsync.await() else (start to 0L)
             val at = info.first
+            if (start != null) Log.i("5broz", "startSec=$start (asked to start there)")
             // how far into the file playback starts, so the engine fetches those pieces up front
             resumeFraction = if (at > 0 && info.second > 60) (at.toFloat() / info.second) else 0f
             if (at > 0) resumeFrame = Frames.url(this@PlayerActivity, args.metaId)

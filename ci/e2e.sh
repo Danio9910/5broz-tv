@@ -111,6 +111,9 @@ sleep 2; shot 2a-after-tap
 # a remembered line: which film says it
 adb shell input text "Houston%swe%shave%sa%sproblem"; sleep 12
 adb shell input keyevent 111; sleep 1; shot 2q-quote
+tap_text "شغّل من اللقطة"; sleep 30; shot 2r-quote-play
+adb logcat -d -s 5broz:V | grep -E "startSec|resume at|seek" | tail -5 > $OUT/quote.txt || true
+adb shell input keyevent 4; sleep 3
 tap_text "@edit"; sleep 1
 for k in $(seq 1 30); do adb shell input keyevent 67; done
 adb shell input text "Shawshank"
