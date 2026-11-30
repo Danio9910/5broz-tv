@@ -132,7 +132,8 @@ tap_text "🔥"; tap_text "❤️"; sleep 0.8; shot 6b1-reactions
 adb shell input keyevent 4; sleep 2
 tap_text "الترجمة"
 sleep 2; shot 6c-subtitles
-adb shell input swipe $((H*9/10)) $((W*3/4)) $((H*9/10)) $((W/4)) 400; sleep 1; shot 6c2-subtitles-more
+tap_text "التوقيت"
+sleep 2; shot 6c2-sync-by-ear
 adb shell input keyevent 4; sleep 1
 # Picture-in-picture: resume, then go home — the film should shrink into a floating window.
 adb shell input keyevent 126; sleep 3
