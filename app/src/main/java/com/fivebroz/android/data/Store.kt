@@ -378,6 +378,44 @@ object Db {
         }
     }
 
+    /** Something watched on this day a year ago (or else a month ago): "في مثل هذا اليوم". */
+    data class OnThisDay(val item: Preview, val when_: String, val episode: String?)
+
+    suspend fun onThisDay(): OnThisDay? {
+        if (com.fivebroz.android.BuildConfig.DEBUG && java.io.File("/data/local/tmp/5broz-fake-resume").exists()) {
+            return OnThisDay(Preview("tt0903747", "series", "بريكنج باد"), "قبل سنة بالضبط", "الموسم 2، الحلقة 9")
+        }
+        val p = pid ?: return null
+        fun day(c: java.util.Calendar): Pair<String, String> {
+            val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            val a = f.format(c.time)
+            c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+            return a to f.format(c.time)
+        }
+        val ago = listOf(
+            "قبل سنة بالضبط" to java.util.Calendar.getInstance().apply { add(java.util.Calendar.YEAR, -1) },
+            "قبل شهر بالضبط" to java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, -1) },
+        )
+        for ((label, c) in ago) {
+            val (from, to) = day(c)
+            val r = runCatching {
+                select(
+                    "watch_progress?select=meta_id,type,name,poster,season,episode,position_sec" +
+                        "&profile_id=eq.${q(p)}&updated_at=gte.$from&updated_at=lt.$to&position_sec=gte.300" +
+                        "&order=position_sec.desc&limit=1",
+                ).optJSONObject(0)
+            }.getOrNull() ?: continue
+            val metaId = r.str("meta_id") ?: continue
+            val ep = r.optInt("season", 0).takeIf { it > 0 }?.let { s -> "الموسم $s، الحلقة ${r.optInt("episode", 0)}" }
+            return OnThisDay(
+                Preview(metaId, if (r.str("type") == "series") "series" else "movie", r.str("name") ?: "", r.str("poster")),
+                label,
+                ep,
+            )
+        }
+        return null
+    }
+
     /** Whether this title is in the profile's continue-watching row. */
     suspend fun hasResume(metaId: String): Boolean {
         val p = pid ?: return false

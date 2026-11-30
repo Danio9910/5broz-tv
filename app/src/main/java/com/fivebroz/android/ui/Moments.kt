@@ -330,3 +330,32 @@ fun WhatToWatch(home: com.fivebroz.android.data.Home, resume: List<com.fivebroz.
 }
 
 private fun Modifier.navigationBarsPaddingCompat() = this.then(Modifier.navigationBarsPadding())
+
+/**
+ * "في مثل هذا اليوم": a quiet card, only on the days there is something — what this profile
+ * watched a year ago today (or a month ago), with its picture and one tap back into it.
+ */
+@Composable
+fun OnThisDayCard(g: Dp, onOpen: (Preview) -> Unit) {
+    var m by remember { mutableStateOf<Db.OnThisDay?>(null) }
+    LaunchedEffect(Unit) { m = Db.onThisDay() }
+    val x = m ?: return
+    var d by remember(x.item.id) { mutableStateOf(com.fivebroz.android.data.Api.detailNow(x.item.type, x.item.id)) }
+    LaunchedEffect(x.item.id) { if (d == null) d = runCatching { com.fivebroz.android.data.Api.detail(x.item.type, x.item.id) }.getOrNull() }
+    val art = d?.base?.background ?: x.item.poster
+    val tv = LocalIsTv.current
+    Box(Modifier.padding(horizontal = g, vertical = 8.dp)) {
+        Focusable({ onOpen(d?.base ?: x.item) }, Modifier.fillMaxWidth(if (tv) 0.5f else 1f), RoundedCornerShape(16.dp), lift = 1.02f) { f ->
+            Box(Modifier.fillMaxWidth().height(if (tv) 150.dp else 120.dp)) {
+                Img(art, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.35f), 1f to Color.Black.copy(alpha = 0.88f))))
+                Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 18.dp)) {
+                    Text("في مثل هذا اليوم", color = C.Paper.copy(alpha = 0.65f), style = MaterialTheme.typography.labelLarge)
+                    Text("${x.when_} كنت تتفرج على", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                    Text(d?.base?.name ?: x.item.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    x.episode?.let { Text(it, color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+    }
+}

@@ -236,7 +236,8 @@ object Api {
         )
     }
 
-    private fun kidsParam() = if (Prefs.profileKids) "&kids=1" else ""
+    // kids: kids titles only; family profiles: no titles rated 18 in their own country while browsing
+    private fun kidsParam() = if (Prefs.profileKids) "&kids=1" else if (Prefs.profileFamily) "&safe=1" else ""
 
     suspend fun search(q: String): List<Preview> = searchAsk(q).first
 

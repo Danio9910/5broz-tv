@@ -241,6 +241,7 @@ private fun PhoneHome(
                 if (resumeHero) { if (resume.size > 1) item("resume") { ContinueRow(resume.drop(1), g, title = "وكمّل بعدها") } }
                 else if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }
+                item("onthisday") { OnThisDayCard(g, onOpen) }
                 if (home.top10.isNotEmpty()) item("top10") {
                     PosterRow(top10Title(kids, family), home.top10, onOpen, g, ranked = true)
                 }
@@ -623,6 +624,7 @@ private fun TvHome(
                             }
                         }
                     }
+                    item("onthisday") { OnThisDayCard(g, onOpen) }
                     if (home.top10.isNotEmpty()) {
                         val fr = claim()
                         item("top10") {
