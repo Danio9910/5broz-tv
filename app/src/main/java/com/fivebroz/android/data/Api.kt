@@ -100,6 +100,7 @@ data class Subtitle(
     val hash: Boolean = false, // made for this exact file — perfect timing
     val fps: Double? = null,
     val file: String? = null, // the release it was timed for
+    val source: String? = null, // OpenSubtitles, SubDL…
 ) {
     val isArabic get() = lang.lowercase() in setOf("ara", "ar", "arabic", "العربية")
     val isEnglish get() = lang.lowercase() in setOf("eng", "en", "english")
@@ -406,6 +407,7 @@ object Api {
                 hash = s.optBoolean("hash"),
                 fps = s.optDouble("fps").takeIf { !it.isNaN() },
                 file = s.str("file"),
+                source = s.str("source"),
             )
         }
     } catch (_: Exception) {
@@ -424,6 +426,14 @@ object Api {
         (ref?.let { "&ref=${enc(it)}" } ?: "") +
         (second?.let { "&u2=${enc(it)}" } ?: "") +
         (if (translate) "&tr=ar${houseParam()}" else "")
+
+    /** What has happened so far, from the subtitle lines up to the pause (nothing past it). */
+    suspend fun soFar(lines: List<String>): String? = try {
+        val body = JSONObject().put("lines", org.json.JSONArray(lines.takeLast(1500)))
+        Net.postObj("$B/api/sub?sofar=1${houseParam()}", body).str("text")
+    } catch (_: Exception) {
+        null
+    }
 
     /** The household token for links that cost money to answer (AI translation and the like). */
     private fun houseParam() = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { "&h=${enc(it)}" } ?: ""

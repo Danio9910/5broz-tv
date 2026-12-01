@@ -1,5 +1,6 @@
 package com.fivebroz.android.ui
 
+import androidx.compose.foundation.clickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -676,8 +677,18 @@ private fun LazyListScope.episodeItems(
                     }
                 }
                 if (!e.overview.isNullOrBlank()) {
+                    // an episode not yet watched keeps its blurb to itself until asked (it gives things away)
+                    var open by remember(e.id) { mutableStateOf(e.id in finished) }
                     VSpace(8.dp)
-                    Text(e.overview, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (open) {
+                        Text(e.overview, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Text(
+                            "اعرض الوصف",
+                            Modifier.clip(RoundedCornerShape(50)).clickable { open = true }.background(C.Ink800, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+                            color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
         }
@@ -846,7 +857,9 @@ private fun RatingBadge(r: Double?, modifier: Modifier) {
 @Composable
 private fun TvEpisodeCard(e: Episode, watched: Boolean, current: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(250.dp)) {
-        Focusable(onClick, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(8.dp)) {
+        // not yet watched: the blurb stays hidden; a long press on OK shows it
+        var open by remember(e.id) { mutableStateOf(watched) }
+        Focusable(onClick, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(8.dp), onLongClick = { open = true }) {
             Box(Modifier.fillMaxSize().background(C.Ink800)) {
                 if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && !watched && !current) Modifier.blur(14.dp) else Modifier))
                 RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
@@ -858,7 +871,8 @@ private fun TvEpisodeCard(e: Episode, watched: Boolean, current: Boolean, onClic
         Text("الحلقة ${e.episode}" + if (watched) " — شوهدت" else "", color = C.Muted, style = MaterialTheme.typography.labelMedium)
         Text(e.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!e.overview.isNullOrBlank()) {
-            Text(e.overview, color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (open) Text(e.overview, color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Text("اضغط مطوّلاً لعرض الوصف", color = C.Muted.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }

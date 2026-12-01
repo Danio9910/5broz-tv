@@ -80,6 +80,8 @@ import com.fivebroz.android.ui.VSpace
 
 /** Observable state of the player screen, owned by PlayerActivity. */
 class PlayerUi {
+    /** Steps the subtitle panel back one level; false when it's already at the top. */
+    var subsBack: (() -> Boolean)? = null
     var visible by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(true)
@@ -131,6 +133,19 @@ class PlayerUi {
 
 data class SubOption(val label: String, val selected: Boolean, val select: () -> Unit)
 
+/** One subtitle file to choose: what it is, and the little facts shown beside it. */
+data class SubFile(
+    val key: String,
+    val label: String,
+    val tags: List<String>,
+    val url: String? = null,
+    val userId: String? = null,
+    val translate: Boolean = false,
+)
+
+/** A language and its files, best first. */
+data class SubLang(val code: String, val name: String, val files: List<SubFile>)
+
 interface PlayerActions {
     fun togglePlay()
     fun seekTo(ms: Long)
@@ -138,6 +153,13 @@ interface PlayerActions {
     fun back()
     fun poke()
     fun subtitleOptions(): List<SubOption>
+    fun subtitleCatalog(): List<SubLang> = emptyList()
+    val subChoice: String? get() = null
+    val secondChoice: String? get() = null
+    fun chooseSubtitle(f: SubFile?) {}
+    fun chooseSecond(f: SubFile?) {}
+    fun addSubtitleFile() {}
+    fun allLines(): Pair<List<SubClock.Pick>, Int> = emptyList<SubClock.Pick>() to -1
     fun audioOptions(): List<SubOption>
     fun setSubtitleSize(scale: Float)
     val subtitleOffset: Float
@@ -396,7 +418,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         if (ui.tabsOpen != null) TabsSheet(ui, a, isTv)
-        if (ui.subsOpen) SubtitlePanel(ui, a)
+        if (ui.subsOpen) SubtitlePanel(ui, a, isTv)
         if (ui.syncOpen) SyncByEar(ui, a, isTv)
         if (ui.audioOpen) AudioPanel(ui, a)
         if (ui.speedOpen) SpeedPanel(ui, a)
@@ -806,107 +828,211 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null,
  * timing (opens picking by ear) and one for the look. Nothing else until it's asked for.
  */
 @Composable
-private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions) {
-    val options = remember { a.subtitleOptions() }
-    val first = remember { FocusRequester() }
+private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
+    val langs = remember { a.subtitleCatalog() }
+    // null: the languages; a code: that language's files. second: picking the line shown underneath.
+    var lang by remember { mutableStateOf<String?>(null) }
+    var second by remember { mutableStateOf(false) }
     var lookOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    var chosen by remember { mutableStateOf(a.subChoice) }
+    var chosen2 by remember { mutableStateOf(a.secondChoice) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(lang, second) { runCatching { first.requestFocus() } }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else false }
+        onDispose { ui.subsBack = null }
+    }
+    fun langOf(key: String?) = langs.firstOrNull { l -> l.files.any { it.key == key } }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .pointerInput(Unit) { detectTapGestures { ui.subsOpen = false } },
     ) {
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 84.dp, top = 24.dp).width(320.dp)
-                .heightIn(max = 520.dp)
-                .glass(RoundedCornerShape(22.dp), 1.7f)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .verticalScroll(rememberScrollState()).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            // Timing first: on a phone held sideways the card is short, and it's what people come for.
-            Focusable({ ui.subsOpen = false; ui.syncOpen = true }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
-                Row(
-                    Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("التوقيت", color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Text(a.subtitleStatus() ?: "مو مضبوطة؟", color = (if (f) C.Ink950 else C.Paper).copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
+        val shape = if (isTv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val sheet = if (isTv) {
+                Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(440.dp)
+            } else {
+                Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().heightIn(max = maxHeight * 0.88f)
+            }
+            Column(
+                sheet.glass(shape, 1.9f)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = if (isTv) 28.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!isTv) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).size(40.dp, 4.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50)))
+                val l = langs.firstOrNull { it.code == lang }
+                // ---- heading (and the way back) ----
+                if (l != null || second) {
+                    PanelRow(
+                        "‹  " + (l?.name ?: "الترجمة الثانية"),
+                        sub = if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else null,
+                        fr = null,
+                        dim = true,
+                    ) { if (l != null) lang = null else second = false }
+                } else {
+                    Text("الترجمة", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = C.Paper, style = MaterialTheme.typography.titleLarge)
                 }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-            options.forEachIndexed { i, o ->
-                Focusable(
-                    { o.select(); ui.subsOpen = false },
-                    Modifier.fillMaxWidth(),
-                    RoundedCornerShape(14.dp),
-                    lift = 1.02f,
-                    focusRequester = if (i == 0) first else null,
-                    ring = false,
-                ) { f -> OptionRow(o, f) }
-            }
-            var second by remember { mutableStateOf(a.secondLanguage) }
-            Focusable({ second = !second; a.setSecondLanguage(second) }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
-                OptionRow(SubOption("العربية والإنجليزية مع بعض", second) {}, f)
-            }
-            Focusable({ lookOpen = !lookOpen }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false) { f ->
-                Text(
-                    "الحجم واللون",
-                    Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
-                    color = (if (f) C.Ink950 else C.Paper).copy(alpha = if (f) 1f else 0.7f),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-            if (lookOpen) {
-                var color by remember { mutableStateOf(com.fivebroz.android.data.Prefs.subColor) }
-                var box by remember { mutableStateOf(com.fivebroz.android.data.Prefs.subBox) }
-                var pos by remember { mutableFloatStateOf(com.fivebroz.android.data.Prefs.subPos) }
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("صغير" to 0.85f, "متوسط" to 1.1f, "كبير" to 1.4f).forEach { (l, sz) -> Pill(l) { a.setSubtitleSize(sz) } }
+                Line()
+                if (l == null) {
+                    if (!second) {
+                        PanelRow("التوقيت", sub = a.subtitleStatus() ?: "مو مضبوطة؟ اضبطها على كلام الممثل", fr = null) { ui.subsOpen = false; ui.syncOpen = true }
+                        PanelRow("بدون ترجمة", picked = chosen == null, fr = first) { a.chooseSubtitle(null); chosen = null; ui.subsOpen = false }
+                    } else {
+                        PanelRow("بدون ترجمة ثانية", picked = chosen2 == null, fr = first) { a.chooseSecond(null); chosen2 = null; second = false }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Pill(if (color == "white") "✓ أبيض" else "أبيض") { color = "white"; com.fivebroz.android.data.Prefs.subColor = color; a.applySubStyle() }
-                        Pill(if (color == "yellow") "✓ أصفر" else "أصفر") { color = "yellow"; com.fivebroz.android.data.Prefs.subColor = color; a.applySubStyle() }
-                        Pill(if (box) "✓ خلفية" else "خلفية") { box = !box; com.fivebroz.android.data.Prefs.subBox = box; a.applySubStyle() }
+                    langs.forEach { g ->
+                        val on = langOf(if (second) chosen2 else chosen)?.code == g.code
+                        PanelRow(
+                            g.name,
+                            sub = if (g.files.size == 1) "ملف واحد" else "${g.files.size} ملفات",
+                            picked = on,
+                            fr = null,
+                            more = true,
+                        ) { lang = g.code }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("أسفل" to 0.08f, "أعلى شوي" to 0.18f, "أعلى" to 0.3f).forEach { (l, v) ->
-                            Pill(if (pos == v) "✓ $l" else l) { pos = v; com.fivebroz.android.data.Prefs.subPos = v; a.applySubStyle() }
+                    if (langs.isEmpty()) Text("ما لقينا ترجمات لهذا", Modifier.padding(16.dp), color = C.Muted)
+                    if (!second) {
+                        Line()
+                        val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
+                        PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
+                        PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
+                        PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
+                        if (lookOpen) LookPills(ui, a)
+                    }
+                } else {
+                    l.files.forEachIndexed { i, f ->
+                        val on = (if (second) chosen2 else chosen) == f.key
+                        Focusable(
+                            {
+                                if (second) { a.chooseSecond(f); chosen2 = f.key; second = false; lang = null }
+                                else { a.chooseSubtitle(f); chosen = f.key; ui.subsOpen = false }
+                            },
+                            Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false,
+                            focusRequester = if (i == 0) first else null,
+                        ) { fo ->
+                            Column(Modifier.fillMaxWidth().background(if (fo) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        f.label, Modifier.weight(1f),
+                                        color = if (fo) C.Ink950 else C.Paper,
+                                        style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                    if (on) Text("✓", color = if (fo) C.Ink950 else C.Gold, style = MaterialTheme.typography.titleMedium)
+                                }
+                                if (f.tags.isNotEmpty()) {
+                                    Row(Modifier.padding(top = 5.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        f.tags.forEach { t ->
+                                            val good = t.contains("✓") || t.contains("نسختك")
+                                            Text(
+                                                t,
+                                                Modifier.background(
+                                                    if (good) C.Gold.copy(alpha = if (fo) 0.9f else 0.22f) else (if (fo) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.1f)),
+                                                    RoundedCornerShape(50),
+                                                ).padding(horizontal = 8.dp, vertical = 2.dp),
+                                                color = if (fo) C.Ink950 else if (good) C.Gold else C.Paper.copy(alpha = 0.75f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    Pill(if (ui.nightMode) "✓ الوضع الليلي" else "الوضع الليلي") { a.setNightMode(!ui.nightMode) }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun Line() = Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+
+@Composable
+private fun PanelRow(
+    title: String,
+    sub: String? = null,
+    picked: Boolean = false,
+    fr: FocusRequester?,
+    more: Boolean = false,
+    dim: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Focusable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false, focusRequester = fr) { f ->
+        Row(
+            Modifier.fillMaxWidth().background(if (f) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = (if (f) C.Ink950 else C.Paper).copy(alpha = if (dim && !f) 0.75f else 1f), style = MaterialTheme.typography.titleSmall)
+                if (sub != null) Text(sub, color = (if (f) C.Ink950 else C.Paper).copy(alpha = 0.55f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            if (picked) Text("✓", Modifier.padding(start = 8.dp), color = if (f) C.Ink950 else C.Gold, style = MaterialTheme.typography.titleMedium)
+            if (more) Text("›", Modifier.padding(start = 8.dp), color = (if (f) C.Ink950 else C.Paper).copy(alpha = 0.5f), style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun LookPills(ui: PlayerUi, a: PlayerActions) {
+    var color by remember { mutableStateOf(com.fivebroz.android.data.Prefs.subColor) }
+    var box by remember { mutableStateOf(com.fivebroz.android.data.Prefs.subBox) }
+    var pos by remember { mutableFloatStateOf(com.fivebroz.android.data.Prefs.subPos) }
+    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("صغير" to 0.85f, "متوسط" to 1.1f, "كبير" to 1.4f).forEach { (l, sz) -> Pill(l) { a.setSubtitleSize(sz) } }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Pill(if (color == "white") "✓ أبيض" else "أبيض") { color = "white"; com.fivebroz.android.data.Prefs.subColor = color; a.applySubStyle() }
+            Pill(if (color == "yellow") "✓ أصفر" else "أصفر") { color = "yellow"; com.fivebroz.android.data.Prefs.subColor = color; a.applySubStyle() }
+            Pill(if (box) "✓ خلفية" else "خلفية") { box = !box; com.fivebroz.android.data.Prefs.subBox = box; a.applySubStyle() }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("أسفل" to 0.08f, "أعلى شوي" to 0.18f, "أعلى" to 0.3f).forEach { (l, v) ->
+                Pill(if (pos == v) "✓ $l" else l) { pos = v; com.fivebroz.android.data.Prefs.subPos = v; a.applySubStyle() }
+            }
+        }
+        Pill(if (ui.nightMode) "✓ الوضع الليلي" else "الوضع الليلي") { a.setNightMode(!ui.nightMode) }
+    }
+}
+
 /**
- * Fixing the timing by ear, like synced song lyrics: the subtitle opens into the lines around
- * it; choose the one being said right now and everything lines up. TV: up/down to choose, OK
- * to apply, left/right to nudge by half a second. Phone: tap the line, or drag sideways.
+ * Fixing the timing by ear: the whole subtitle as a list beside the film, the line due now in
+ * the middle. Choose the line being said and everything lines up. TV: up/down, OK to apply,
+ * left/right to nudge half a second. Phone: tap a line, search a word, or drag sideways.
  */
 @Composable
 private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
-    var data by remember { mutableStateOf(a.syncLines()) }
+    var data by remember { mutableStateOf(a.allLines()) }
     var sel by remember { mutableStateOf(data.second.coerceAtLeast(0)) }
-    var heldUntil by remember { mutableStateOf(0L) }
-    var dragSec by remember { mutableFloatStateOf(0f) }
+    var heldUntil by remember { mutableLongStateOf(0L) }
+    var query by remember { mutableStateOf("") }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val fr = remember { FocusRequester() }
+    val (lines, now) = data
+    fun hold() { heldUntil = System.currentTimeMillis() + 8000 }
     LaunchedEffect(Unit) {
         ui.visible = false // only the film and its lines
         runCatching { fr.requestFocus() }
         while (true) {
-            kotlinx.coroutines.delay(300)
-            // the list follows the film, except while someone is choosing
-            if (System.currentTimeMillis() > heldUntil) {
-                data = a.syncLines()
-                sel = data.second.coerceAtLeast(0)
-            }
+            kotlinx.coroutines.delay(400)
+            val d = a.allLines()
+            data = d
+            // the list follows the film, except while someone is choosing or searching
+            if (System.currentTimeMillis() > heldUntil && query.isBlank()) sel = d.second.coerceAtLeast(0)
         }
     }
+    val shown = remember(lines, query) {
+        if (query.isBlank()) lines.indices.toList() else lines.indices.filter { lines[it].text.contains(query.trim(), ignoreCase = true) }
+    }
+    LaunchedEffect(sel, query.isBlank()) {
+        if (query.isNotBlank() || lines.isEmpty()) return@LaunchedEffect
+        val h = list.layoutInfo.viewportSize.height
+        runCatching { list.animateScrollToItem(sel, -(h / 2) + 60) }
+    }
     fun close() { ui.syncOpen = false; a.poke() }
-    val (lines, _) = data
     Box(
         Modifier.fillMaxSize()
             .focusRequester(fr)
@@ -914,70 +1040,68 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val fast = e.nativeKeyEvent.repeatCount > 4
                 when (e.key) {
-                    Key.DirectionUp -> { sel = (sel - 1).coerceAtLeast(0); heldUntil = System.currentTimeMillis() + 6000; true }
-                    Key.DirectionDown -> { sel = (sel + 1).coerceAtMost(lines.lastIndex.coerceAtLeast(0)); heldUntil = System.currentTimeMillis() + 6000; true }
+                    Key.DirectionUp -> { sel = (sel - if (fast) 3 else 1).coerceAtLeast(0); hold(); true }
+                    Key.DirectionDown -> { sel = (sel + if (fast) 3 else 1).coerceAtMost(lines.lastIndex.coerceAtLeast(0)); hold(); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { lines.getOrNull(sel)?.let { a.pickLine(it.startMs) }; close(); true }
                     Key.DirectionLeft -> { a.shiftSubtitles(if (fast) -1f else -0.5f); true }
                     Key.DirectionRight -> { a.shiftSubtitles(if (fast) 1f else 0.5f); true }
+                    Key.MediaRewind -> { a.seekBy(-5); true }
                     Key.Back, Key.Escape -> { close(); true }
                     else -> false
                 }
             }
-            .focusable()
-            .then(
-                if (isTv) Modifier else Modifier.pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragSec = 0f },
-                        onDragEnd = { if (dragSec != 0f) a.shiftSubtitles(dragSec); dragSec = 0f },
-                        onDragCancel = { dragSec = 0f },
-                        onHorizontalDrag = { _, dx -> dragSec = (Math.round((dragSec + dx / 140f) * 10) / 10f).coerceIn(-30f, 30f) },
-                    )
-                },
-            ),
+            .focusable(),
     ) {
-        Text(
-            if (isTv) "وقّف على الجملة اللي تسمعها الحين، واضغط موافق" else "اضغط الجملة اللي تسمعها، أو اسحب يمين ويسار",
-            Modifier.align(Alignment.TopCenter).padding(top = 28.dp).glass(RoundedCornerShape(50), 1.2f).padding(horizontal = 18.dp, vertical = 9.dp),
-            color = C.Paper.copy(alpha = 0.9f),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        if (!isTv) {
-            Focusable({ close() }, Modifier.align(Alignment.TopEnd).padding(20.dp), RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
-                Text("تم", Modifier.background(if (f) C.Paper else Color(0x9E28282C)).padding(horizontal = 18.dp, vertical = 8.dp), color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        if (dragSec != 0f) {
+        Column(
+            Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight()
+                .then(if (isTv) Modifier.width(520.dp) else Modifier.fillMaxWidth(0.5f).widthIn(min = 300.dp))
+                .background(Brush.horizontalGradient(0f to Color.Transparent, 0.12f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.88f)))
+                .padding(start = 28.dp, end = 16.dp, top = 18.dp, bottom = 12.dp),
+        ) {
             Text(
-                (if (dragSec > 0) "+" else "") + "%.1f".format(java.util.Locale.US, dragSec) + " ث",
-                Modifier.align(Alignment.Center).glass(RoundedCornerShape(50), 1.4f).padding(horizontal = 20.dp, vertical = 10.dp),
-                color = C.Paper, style = MaterialTheme.typography.titleLarge,
+                if (isTv) "وقّف على الجملة اللي تسمعها الحين واضغط موافق · يمين ويسار نص ثانية" else "اضغط الجملة اللي تسمعها الحين",
+                color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge,
             )
-        }
-        if (lines.isEmpty()) {
-            Text("ما فيه ترجمة شغّالة الحين", Modifier.align(Alignment.Center), color = C.Paper)
-        } else {
-            Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (isTv) 56.dp else 28.dp, start = 24.dp, end = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 6.dp),
-            ) {
-                lines.forEachIndexed { i, l ->
+            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("عيد آخر ٥ ثواني") { a.seekBy(-5) }
+                Pill("−½ ث") { a.shiftSubtitles(-0.5f) }
+                Pill("+½ ث") { a.shiftSubtitles(0.5f) }
+                if (!isTv) Pill("تم") { close() }
+            }
+            Text(a.subtitleStatus() ?: "", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+            if (!isTv) {
+                com.fivebroz.android.ui.Field(query, { query = it.take(60) }, "دوّر على كلمة سمعتها…", {}, Modifier.fillMaxWidth().padding(vertical = 6.dp), plainText = true, center = false)
+            }
+            if (lines.isEmpty()) {
+                Text("ما فيه ترجمة شغّالة الحين", Modifier.padding(top = 24.dp), color = C.Paper)
+            } else if (shown.isEmpty()) {
+                Text("ما لقينا «${query.trim()}»", Modifier.padding(top = 24.dp), color = C.Muted)
+            }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
+                items(shown.size, key = { shown[it] }) { k ->
+                    val i = shown[k]
+                    val l = lines[i]
                     val on = i == sel
-                    val far = kotlin.math.abs(i - sel)
-                    Text(
-                        l.text.replace("\n", " "),
-                        Modifier
-                            .then(if (on) Modifier.background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp)) else Modifier)
+                    val playing = i == now
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(12.dp))
                             .pointerInput(l.startMs) { detectTapGestures { a.pickLine(l.startMs); close() } }
-                            .padding(horizontal = 18.dp, vertical = if (on) 6.dp else 0.dp),
-                        color = Color.White.copy(alpha = if (on) 1f else if (far == 1) 0.55f else 0.3f),
-                        style = (if (on) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium).copy(
-                            fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
-                            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.85f), blurRadius = 10f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        ),
-                        maxLines = 2,
-                    )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            fmt(l.startMs), Modifier.width(56.dp).padding(top = 2.dp),
+                            color = if (playing) C.Gold else C.Muted, style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(
+                            l.text.replace("\n", " "), Modifier.weight(1f),
+                            color = Color.White.copy(alpha = if (on || playing) 1f else 0.62f),
+                            style = (if (on) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(
+                                fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                            ),
+                        )
+                    }
                 }
             }
         }

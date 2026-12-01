@@ -176,8 +176,15 @@ tap_text "🔥"; tap_text "❤️"; sleep 0.8; shot 6b1-reactions
 adb shell input keyevent 4; sleep 2
 tap_text "الترجمة"
 sleep 2; shot 6c-subtitles
+tap_text "العربية"; sleep 2; shot 6c1-sub-files
+adb shell input keyevent 4; sleep 1.5; shot 6c1a-back-to-languages
+tap_text "ترجمة ثانية تحتها"; sleep 1.5; shot 6c1b-second-languages
+tap_text "English"; sleep 1.5; shot 6c1c-second-files
+tap_text "OpenSubtitles"; sleep 6; shot 6c1d-second-chosen
 tap_text "التوقيت"
-sleep 2; shot 6c2-sync-by-ear
+sleep 3; shot 6c2-sync-by-ear
+adb shell input swipe $((W/2)) $((H/3)) $((W/2)) $((H*4/5)) 300; sleep 1.5; shot 6c2a-sync-scrolled
+adb logcat -d -s 5broz:V | grep -iE "subtitle chosen|subclock" | tail -5 >> $OUT/subclock.txt || true
 adb shell input keyevent 4; sleep 1
 # The tabs: scenes, who is in this frame, about.
 tap_text "المشاهد" || { adb shell input tap $CX $CY; sleep 1.2; tap_text "المشاهد"; }

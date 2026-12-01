@@ -799,6 +799,131 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         return out
     }
 
+    // ---------- the subtitle panel: languages, then their files; a second one under the first ----------
+
+    private var choiceKey: String? = null
+    private var secondFile: SubFile? = null
+    private var primaryFile: SubFile? = null
+
+    private fun langName(code: String): String = when (code.lowercase()) {
+        "ara", "ar" -> "العربية"
+        "eng", "en" -> "English"
+        "pob" -> "البرتغالية (البرازيل)"
+        else -> runCatching { java.util.Locale(code).getDisplayLanguage(java.util.Locale("ar")) }.getOrNull()?.takeIf { it.isNotBlank() && it != code } ?: code
+    }
+
+    private fun cleanName(f: String?): String =
+        (f ?: "").substringBeforeLast('.').replace(Regex("[._]+"), " ").replace(Regex("\\s+"), " ").trim().take(46).ifBlank { "ترجمة" }
+
+    override fun subtitleCatalog(): List<SubLang> {
+        val file = currentFile?.lowercase()?.substringBeforeLast('.')
+        fun fileOf(s: Subtitle) = SubFile(
+            key = "u:" + s.url,
+            label = cleanName(s.file),
+            tags = listOfNotNull(
+                if (s.hash) "مطابقة لنسختك ✓" else if (file != null && s.file?.lowercase()?.substringBeforeLast('.') == file) "نفس نسختك" else null,
+                s.source,
+                s.fps?.let { "%.3g fps".format(java.util.Locale.US, it) },
+            ),
+            url = s.url,
+        )
+        val groups = subs.groupBy { s -> s.lang.lowercase().let { if (it == "ar" || it == "arabic") "ara" else if (it == "en" || it == "english") "eng" else it } }
+        val out = ArrayList<SubLang>()
+        // Arabic: the files, then the family's, then the machine ones
+        val ar = ArrayList<SubFile>()
+        groups["ara"]?.sortedByDescending { it.hash }?.forEach { ar += fileOf(it) }
+        userSubs.forEach { u ->
+            ar += SubFile("user:" + u.id, u.label, listOf(if (u.mine) "ملفي" else "من ${u.byName ?: "العائلة"}"), userId = u.id)
+        }
+        val english = groups["eng"]?.firstOrNull { it.hash } ?: groups["eng"]?.firstOrNull()
+        if (translateOk && english != null) ar += SubFile("tr:" + english.url, "ترجمة آلية من الإنجليزية", listOf("آلية"), url = english.url, translate = true)
+        if (transcribeOk) ar += SubFile("hear", HEAR_LABEL, listOf(if (hearing != null) "شغّالة" else "من صوت الفيلم"))
+        if (ar.isNotEmpty()) out += SubLang("ara", "العربية", ar)
+        groups["eng"]?.let { l -> out += SubLang("eng", "English", l.sortedByDescending { it.hash }.map(::fileOf)) }
+        groups.filterKeys { it != "ara" && it != "eng" }.entries.sortedByDescending { it.value.size }.forEach { (code, l) ->
+            out += SubLang(code, langName(code), l.sortedByDescending { it.hash }.map(::fileOf))
+        }
+        return out
+    }
+
+    override val subChoice: String?
+        get() = when {
+            player?.trackSelectionParameters?.disabledTrackTypes?.contains(MC.TRACK_TYPE_TEXT) == true && userSubId == null -> null
+            choiceKey != null -> choiceKey
+            userSubId == "hear" -> "hear"
+            userSubId != null -> "user:$userSubId"
+            else -> subClock.url?.let { u -> runCatching { Uri.parse(u).getQueryParameter("u") }.getOrNull() }?.let { "u:$it" } ?: "auto"
+        }
+
+    override val secondChoice: String? get() = secondFile?.key
+
+    override fun chooseSubtitle(f: SubFile?) {
+        val p = player ?: return
+        if (f != null && p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)) {
+            com.fivebroz.android.data.Prefs.subLang = "ar"
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false).build()
+        }
+        if (f == null) {
+            leaveUserSub()
+            choiceKey = null
+            primaryFile = null
+            com.fivebroz.android.data.Prefs.subLang = "off"
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, true).build()
+            subClock.set(null, null)
+            return
+        }
+        when {
+            f.key == "hear" -> { choiceKey = "hear"; primaryFile = null; startHearing() }
+            f.userId != null -> {
+                choiceKey = f.key
+                primaryFile = null
+                userSubs.firstOrNull { it.id == f.userId }?.let { useUserSub(it) }
+            }
+            f.url != null -> {
+                if (userSubId == "hear") stopHearing()
+                choiceKey = f.key
+                primaryFile = f
+                loadChoice()
+            }
+        }
+    }
+
+    override fun chooseSecond(f: SubFile?) {
+        secondFile = f?.takeIf { it.url != null }
+        // the second line rides on the first: the server lays it under, timed to it
+        if (primaryFile == null) {
+            // the first one is the one the player picked: take it over as a choice
+            val src = subClock.url?.let { u -> runCatching { Uri.parse(u).getQueryParameter("u") }.getOrNull() }
+            val tr = subClock.url?.let { u -> runCatching { Uri.parse(u).getQueryParameter("tr") }.getOrNull() } == "ar"
+            if (src == null) { flash("اختر الترجمة الأولى أول"); return }
+            primaryFile = SubFile((if (tr) "tr:" else "u:") + src, currentSubLabel ?: "الترجمة", emptyList(), url = src, translate = tr)
+            choiceKey = primaryFile!!.key
+        }
+        loadChoice()
+    }
+
+    /** Fetch the chosen file (with the second under it, if any) and draw it ourselves. */
+    private fun loadChoice() {
+        val f = primaryFile ?: return
+        val url = f.url ?: return
+        val hash = subs.firstOrNull { it.url == url }?.hash == true
+        val proxied = Api.subtitleProxy(url, 0f, subRef.takeIf { !hash && !f.translate }, secondFile?.url, translate = f.translate)
+        userSubId = "ext"
+        lifecycleScope.launch {
+            val text = runCatching { Net.get(proxied) }.getOrNull()
+            if (text == null || !text.contains("-->")) { flash("ما قدرنا نجيب هالملف، جرّب غيره"); return@launch }
+            if (choiceKey != f.key) return@launch
+            showSub(proxied, f.label + (secondFile?.let { " + ثانية" } ?: ""), text)
+        }
+    }
+
+    override fun allLines(): Pair<List<SubClock.Pick>, Int> =
+        player?.let { subClock.all(it.currentPosition, subOffset) } ?: (emptyList<SubClock.Pick>() to -1)
+
+    override fun addSubtitleFile() {
+        if (isTv) flash("من جوالك: الريموت ← «أرسل ملف ترجمة»") else runCatching { pickSub.launch(arrayOf("*/*")) }
+    }
+
     // ---------- subtitle files people add ----------
 
     private var userSubs by mutableStateOf<List<com.fivebroz.android.data.UserSubs.Item>>(emptyList())
@@ -852,18 +977,26 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     private fun showUserSub(id: String, label: String, vtt: String) {
         userSubId = id
-        subClock.set("user:$id", vtt)
+        choiceKey = "user:$id"
+        showSub("user:$id", label, vtt)
+    }
+
+    /** Draw [vtt] as the subtitle (a file chosen by hand: the player's own picking stays out of it). */
+    private fun showSub(urlKey: String, label: String, vtt: String) {
+        if (userSubId == null) userSubId = "ext"
+        subClock.set(urlKey, vtt)
         subClock.scale = 1.0
         currentSubLabel = label
         firstPick = null
         sharedBy = null
         autoKind = null
-        Log.i("5broz", "usersub showing $id lines=${subClock.starts().size}")
+        Log.i("5broz", "subtitle chosen: ${label.take(40)} lines=${subClock.starts().size}")
+        val id = urlKey
         // Someone already fixed this file's timing on this copy of the film: use it.
         lifecycleScope.launch {
             val key = syncKey() ?: return@launch
             val shared = withContext(Dispatchers.IO) { com.fivebroz.android.data.Db.sharedSync(key) } ?: return@launch
-            if (userSubId == id && (shared.offset != 0f || shared.scale != 1.0)) {
+            if (subClock.url == id && (shared.offset != 0f || shared.scale != 1.0)) {
                 subOffset = shared.offset
                 subClock.scale = shared.scale
                 sharedBy = shared.by
@@ -1537,6 +1670,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         lifecycleScope.launch { Api.health()?.let { translateOk = it.translate; transcribeOk = it.transcribe } }
         userSubId = null
+        choiceKey = null
+        primaryFile = null
+        secondFile = null
         userSubs = emptyList()
         stopHearing()
         heardLines = emptyList()
@@ -2061,6 +2197,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (ui.tabsOpen != null || overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
             if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
+                    if (ui.subsOpen && ui.subsBack?.invoke() == true) return true
                     ui.syncOpen = false
                     ui.subsOpen = false
                     ui.chatOpen = false
@@ -2269,6 +2406,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
     }
 
+    /** The last "so far" summary, for this episode and this half-minute (pausing again here reuses it). */
+    private var soFarCache: Pair<String, String>? = null
+    private fun soFarKey(): String? = player?.let { "${args.videoId}@${it.currentPosition / 30_000}" }
+
     @androidx.compose.runtime.Composable
     private fun PauseScreen() {
         val d = pageDetail
@@ -2295,10 +2436,34 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     VSpace(10.dp)
                     Text(args.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                val about = ep?.overview?.takeIf { it.isNotBlank() } ?: d?.base?.description
-                about?.let {
-                    VSpace(12.dp)
-                    Text(it, color = C.Paper.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                // Not the episode's blurb (it gives away what's coming): what happened up to here,
+                // written from the lines already said.
+                var soFar by remember { mutableStateOf(soFarCache?.takeIf { it.first == soFarKey() }?.second) }
+                var asking by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    val key = soFarKey()
+                    if (soFar != null || key == null) return@LaunchedEffect
+                    val said = player?.let { subClock.until(it.currentPosition, subOffset) }.orEmpty()
+                    if (said.size < 8) return@LaunchedEffect
+                    asking = true
+                    val t = Api.soFar(said)
+                    asking = false
+                    if (t != null) { soFarCache = key to t; soFar = t }
+                }
+                if (soFar != null || asking) {
+                    VSpace(14.dp)
+                    Text("وش صار لين الحين", color = C.Gold, style = MaterialTheme.typography.labelLarge)
+                    VSpace(4.dp)
+                    Text(
+                        soFar ?: "…",
+                        color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (ep == null) {
+                    // a film's own summary is about its start, not its end
+                    d?.base?.description?.takeIf { it.isNotBlank() }?.let {
+                        VSpace(12.dp)
+                        Text(it, color = C.Paper.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 val cast = d?.people?.take(4)?.map { it.name }?.ifEmpty { null } ?: d?.cast?.take(4)
                 if (!cast.isNullOrEmpty()) {
@@ -2385,10 +2550,6 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                                     com.fivebroz.android.ui.TitleArt(title, logo, 64.dp, 300.dp, MaterialTheme.typography.headlineMedium)
                                     VSpace(8.dp)
                                     Text(nextEp?.let { "الموسم ${it.season}، الحلقة ${it.episode}" + (it.title.takeIf { t -> t.isNotBlank() }?.let { t -> " — $t" } ?: "") } ?: o.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    nextEp?.overview?.takeIf { it.isNotBlank() }?.let {
-                                        VSpace(6.dp)
-                                        Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
                                     VSpace(18.dp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         com.fivebroz.android.ui.Focusable({ autoStreak = 0; playNext() }, shape = RoundedCornerShape(14.dp), lift = 1.05f, focusRequester = fr) { f ->

@@ -8,6 +8,7 @@ import androidx.media3.ui.SubtitleView
  * moving them earlier or later is instant: nothing reloads, the picture never stops.
  */
 class SubClock(private val view: SubtitleView) {
+    private companion object { const val SECOND = '\u0001' }
     private class Line(val start: Long, val end: Long, val text: String)
 
     private var lines: List<Line> = emptyList()
@@ -30,14 +31,27 @@ class SubClock(private val view: SubtitleView) {
         val i = lines.indexOfLast { it.start <= t }.coerceAtLeast(0)
         val from = (i - before).coerceAtLeast(0)
         val to = (i + after).coerceAtMost(lines.lastIndex)
-        return lines.subList(from, to + 1).map { Pick(it.text, it.start) } to (i - from)
+        return lines.subList(from, to + 1).map { Pick(it.text.replace(SECOND, '\n'), it.start) } to (i - from)
     }
 
     /** When each line starts (ms, as written in the file), for automatic timing. */
     fun starts(): LongArray = LongArray(lines.size) { lines[it].start }
 
+    /** Every line, and which one is current, for picking by ear from the whole subtitle. */
+    fun all(positionMs: Long, offsetSec: Float): Pair<List<Pick>, Int> {
+        if (lines.isEmpty()) return emptyList<Pick>() to -1
+        val t = ((positionMs - offsetSec * 1000) / scale).toLong()
+        return lines.map { Pick(it.text.replace(SECOND, '\n'), it.start) } to lines.indexOfLast { it.start <= t }.coerceAtLeast(0)
+    }
+
+    /** Every line already said by [positionMs] (for "what happened so far"). */
+    fun until(positionMs: Long, offsetSec: Float): List<String> {
+        val t = ((positionMs - offsetSec * 1000) / scale).toLong()
+        return lines.filter { it.end <= t }.map { it.text.substringBefore(SECOND) }
+    }
+
     /** The words on screen right now (for "share this scene"). */
-    val currentText: String get() = shown.joinToString("\n") { it.text }
+    val currentText: String get() = shown.joinToString("\n") { it.text.replace(SECOND, '\n') }
 
     fun set(url: String?, vtt: String?) {
         this.url = url
@@ -60,7 +74,18 @@ class SubClock(private val view: SubtitleView) {
         if (now == shown) return
         shown = now
         if (now.isNotEmpty() && !said) { said = true; android.util.Log.i("5broz", "subclock showing at ${positionMs}ms: ${now.first().text.take(60)}") }
-        view.setCues(now.map { Cue.Builder().setText(it.text).build() })
+        view.setCues(now.map { Cue.Builder().setText(styled(it.text)).build() })
+    }
+
+    /** The second language a little smaller under the first. */
+    private fun styled(t: String): CharSequence {
+        val k = t.indexOf(SECOND)
+        if (k < 0) return t
+        val b = android.text.SpannableStringBuilder(t.substring(0, k)).append('\n')
+        val from = b.length
+        b.append(t.substring(k + 1))
+        b.setSpan(android.text.style.RelativeSizeSpan(0.72f), from, b.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
     }
 
     private fun parse(vtt: String): List<Line> {
@@ -76,6 +101,8 @@ class SubClock(private val view: SubtitleView) {
             fun ms(h: String, mi: String, s: String, f: String) =
                 ((h.toLongOrNull() ?: 0) * 3600 + mi.toLong() * 60 + s.toLong()) * 1000 + f.padEnd(3, '0').take(3).toLong()
             val text = rows.drop(i + 1).joinToString("\n")
+                // the second language (laid under the first by the server, in <i>) stays marked
+                .replace(Regex("\n<i>(?=[^\n]*</i>\\s*$)"), SECOND.toString())
                 .replace(Regex("<[^>]+>"), "")
                 .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
                 .trim()
