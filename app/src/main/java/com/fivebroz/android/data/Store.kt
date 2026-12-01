@@ -105,6 +105,14 @@ object Prefs {
     fun setSubDelay(videoId: String, v: Float) = sp.edit().putFloat(k("delay.$videoId"), v).apply()
 
     /** Subtitle look: text colour, a dark box behind it, height above the bottom (0–0.35). */
+    /** The subtitle typeface (see SubFonts). */
+    var subFont: String
+        get() = sp.getString(k("subFont"), "plex") ?: "plex"
+        set(v) = sp.edit().putString(k("subFont"), v).apply()
+    /** Stop the film while the subtitle panel is open. */
+    var subPausePicking: Boolean
+        get() = sp.getBoolean(k("subPausePicking"), false)
+        set(v) = sp.edit().putBoolean(k("subPausePicking"), v).apply()
     var subColor: String
         get() = sp.getString(k("subColor"), "white") ?: "white"
         set(v) = sp.edit().putString(k("subColor"), v).apply()

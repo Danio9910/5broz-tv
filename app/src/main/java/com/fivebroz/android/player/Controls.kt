@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -82,6 +83,8 @@ import com.fivebroz.android.ui.VSpace
 class PlayerUi {
     /** Steps the subtitle panel back one level; false when it's already at the top. */
     var subsBack: (() -> Boolean)? = null
+    /** How much of the screen's right side the subtitle panel takes (0 when it's along the bottom). */
+    var subsPanelPx = 0
     var visible by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(true)
@@ -154,6 +157,11 @@ interface PlayerActions {
     fun poke()
     fun subtitleOptions(): List<SubOption>
     fun subtitleCatalog(): List<SubLang> = emptyList()
+    val subFont: String get() = "plex"
+    fun setSubFont(slug: String) {}
+    val pauseWhilePicking: Boolean get() = false
+    fun setPauseWhilePicking(on: Boolean) {}
+    fun panelOpened(open: Boolean) {}
     val subChoice: String? get() = null
     val secondChoice: String? get() = null
     fun chooseSubtitle(f: SubFile?) {}
@@ -834,51 +842,71 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     var lang by remember { mutableStateOf<String?>(null) }
     var second by remember { mutableStateOf(false) }
     var lookOpen by remember { mutableStateOf(false) }
+    var fonts by remember { mutableStateOf(false) }
+    var font by remember { mutableStateOf(a.subFont) }
+    var pausePick by remember { mutableStateOf(a.pauseWhilePicking) }
     var chosen by remember { mutableStateOf(a.subChoice) }
     var chosen2 by remember { mutableStateOf(a.secondChoice) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(lang, second) { runCatching { first.requestFocus() } }
+    LaunchedEffect(lang, second, fonts) { runCatching { first.requestFocus() } }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else false }
-        onDispose { ui.subsBack = null }
+        ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else if (fonts) { fonts = false; true } else false }
+        a.panelOpened(true)
+        onDispose { ui.subsBack = null; ui.subsPanelPx = 0; a.panelOpened(false) }
     }
     fun langOf(key: String?) = langs.firstOrNull { l -> l.files.any { it.key == key } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
-            .pointerInput(Unit) { detectTapGestures { ui.subsOpen = false } },
+        // light, so the film and its lines stay in view; it stays open until closed on purpose
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f))
+            .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        val shape = if (isTv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val sheet = if (isTv) {
-                Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(440.dp)
+            // a side panel on the TV and on a phone held sideways (the lines move left of it)
+            val side = isTv || maxWidth > maxHeight
+            val shape = if (side) RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp) else RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            val sheet = if (side) {
+                Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(if (isTv) 440.dp else minOf(400.dp, maxWidth * 0.5f))
             } else {
-                Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().heightIn(max = maxHeight * 0.88f)
+                Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().heightIn(max = maxHeight * 0.6f)
             }
             Column(
                 sheet.glass(shape, 1.9f)
+                    .onGloballyPositioned { ui.subsPanelPx = if (side) it.size.width else 0 }
                     .pointerInput(Unit) { detectTapGestures { } }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = if (isTv) 28.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (!isTv) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).size(40.dp, 4.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50)))
                 val l = langs.firstOrNull { it.code == lang }
-                // ---- heading (and the way back) ----
-                if (l != null || second) {
-                    PanelRow(
-                        "‹  " + (l?.name ?: "الترجمة الثانية"),
-                        sub = if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else "رجوع للغات",
-                        fr = null,
-                        dim = true,
-                    ) { if (l != null) lang = null else second = false }
-                } else {
-                    Text("الترجمة", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = C.Paper, style = MaterialTheme.typography.titleLarge)
+                // ---- heading (the way back) and the one way out ----
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if (l != null || second || fonts) {
+                            PanelRow(
+                                "‹  " + (l?.name ?: if (fonts) "الخط" else "الترجمة الثانية"),
+                                sub = if (fonts) "يتغير شكل الترجمة على طول" else if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else "رجوع للغات",
+                                fr = null,
+                                dim = true,
+                            ) { if (l != null) lang = null else if (fonts) fonts = false else second = false }
+                        } else {
+                            Text("الترجمة", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = C.Paper, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    Focusable({ ui.subsOpen = false }, Modifier.size(44.dp), RoundedCornerShape(50), lift = 1.05f, ring = false) { fo ->
+                        Box(Modifier.fillMaxSize().background(if (fo) C.Paper else Color.White.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                            Text("✕", color = if (fo) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
                 }
                 Line()
-                if (l == null) {
+                if (fonts) {
+                    SubFonts.all.forEachIndexed { i, f ->
+                        FontRow(f, picked = font == f.slug, fr = if (i == 0) first else null) { a.setSubFont(f.slug); font = f.slug }
+                    }
+                } else if (l == null) {
                     if (!second) {
                         PanelRow("التوقيت", sub = a.subtitleStatus() ?: "مو مضبوطة؟ اضبطها على كلام الممثل", fr = null) { ui.subsOpen = false; ui.syncOpen = true }
-                        PanelRow("بدون ترجمة", picked = chosen == null, fr = first) { a.chooseSubtitle(null); chosen = null; ui.subsOpen = false }
+                        PanelRow("بدون ترجمة", picked = chosen == null, fr = first) { a.chooseSubtitle(null); chosen = null }
                         val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
                         PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
                         PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
@@ -899,8 +927,15 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                     if (langs.isEmpty()) Text("ما لقينا ترجمات لهذا", Modifier.padding(16.dp), color = C.Muted)
                     if (!second) {
                         Line()
+                        PanelRow("الخط", sub = SubFonts.all.firstOrNull { it.slug == font }?.name, fr = null, more = true) { fonts = true }
                         PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
                         if (lookOpen) LookPills(ui, a)
+                        PanelRow(
+                            "وقّف الفيلم وأنا أختار",
+                            sub = if (pausePick) "الفيلم يوقف لين تقفل الشاشة" else "الفيلم يكمل وأنت تختار",
+                            picked = pausePick,
+                            fr = null,
+                        ) { pausePick = !pausePick; a.setPauseWhilePicking(pausePick) }
                     }
                 } else {
                     l.files.forEachIndexed { i, f ->
@@ -908,7 +943,7 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                         Focusable(
                             {
                                 if (second) { a.chooseSecond(f); chosen2 = f.key; second = false; lang = null }
-                                else { a.chooseSubtitle(f); chosen = f.key; ui.subsOpen = false }
+                                else { a.chooseSubtitle(f); chosen = f.key }
                             },
                             Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false,
                             focusRequester = if (i == 0) first else null,
@@ -944,6 +979,34 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** A typeface, its name written in its own letters once it's on the device. */
+@Composable
+private fun FontRow(f: SubFonts.Face, picked: Boolean, fr: FocusRequester?, onClick: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var family by remember(f.slug) { mutableStateOf<androidx.compose.ui.text.font.FontFamily?>(null) }
+    LaunchedEffect(f.slug) {
+        if (f.slug == "plex") return@LaunchedEffect
+        SubFonts.get(ctx, f.slug)
+        SubFonts.fileIfHere(ctx, f.slug)?.let { family = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(it)) }
+    }
+    Focusable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f, ring = false, focusRequester = fr) { fo ->
+        Row(
+            Modifier.fillMaxWidth().background(if (fo) C.Paper else Color.Transparent).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(f.name, color = if (fo) C.Ink950 else C.Paper, style = MaterialTheme.typography.titleMedium.let { st -> family?.let { st.copy(fontFamily = it) } ?: st })
+                Text(
+                    if (family == null && f.slug != "plex") "يتحمّل…" else "وش صار يا رفيق؟",
+                    color = (if (fo) C.Ink950 else C.Paper).copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodyMedium.let { st -> family?.let { st.copy(fontFamily = it) } ?: st },
+                )
+            }
+            if (picked) Text("✓", Modifier.padding(start = 8.dp), color = if (fo) C.Ink950 else C.Gold, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

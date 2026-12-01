@@ -181,6 +181,9 @@ adb shell input keyevent 4; sleep 1.5; shot 6c1a-back-to-languages
 tap_text "ترجمة ثانية تحتها"; sleep 1.5; shot 6c1b-second-languages
 tap_text "English"; sleep 1.5; shot 6c1c-second-files
 tap_text "OpenSubtitles"; sleep 6; shot 6c1d-second-chosen
+tap_text "الخط"; sleep 10; shot 6c1e-fonts
+tap_text "أميري"; sleep 4; shot 6c1f-font-amiri
+adb shell input keyevent 4; sleep 1.5
 tap_text "التوقيت"
 sleep 3; shot 6c2-sync-by-ear
 adb shell input swipe $((W/2)) $((H/3)) $((W/2)) $((H*4/5)) 300; sleep 1.5; shot 6c2a-sync-scrolled

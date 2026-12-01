@@ -248,6 +248,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // (and under the pause screen and the tabs sheet)
                 val want = if (ui.syncOpen || ui.tabsOpen != null || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 if (subView.visibility != want) subView.visibility = want
+                // with the subtitle panel open: the lines move to the part of the screen it leaves
+                // free, and a sample line stands in while nobody speaks, so a change shows at once
+                val side = if (ui.subsOpen) ui.subsPanelPx else 0
+                if (subView.paddingRight != side) subView.setPadding(0, 0, side, 0)
+                val sampleOn = ui.subsOpen && !ui.syncOpen
+                if ((subClock.sample != null) != sampleOn) subClock.sample = if (sampleOn) "هذا شكل الترجمة\u0001This is how the subtitles look" else null
                 // with the controls showing, the lines rise above them instead of sitting on the bar
                 val lift = if (ui.visible && overlay is Overlay.None) maxOf(com.fivebroz.android.data.Prefs.subPos, if (isTv) 0.36f else 0.42f) else com.fivebroz.android.data.Prefs.subPos
                 if (lift != subLift) { subLift = lift; subView.setBottomPaddingFraction(lift) }
@@ -1102,13 +1108,42 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 CaptionStyleCompat(
                     color, if (box) AColor.argb(170, 0, 0, 0) else AColor.TRANSPARENT, AColor.TRANSPARENT,
                     if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE, AColor.BLACK,
-                    ResourcesCompat.getFont(this@PlayerActivity, R.font.plex_medium),
+                    SubFonts.now(this@PlayerActivity, com.fivebroz.android.data.Prefs.subFont) ?: ResourcesCompat.getFont(this@PlayerActivity, R.font.plex_medium),
                 ),
             )
             setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * com.fivebroz.android.data.Prefs.subScale)
             setBottomPaddingFraction(com.fivebroz.android.data.Prefs.subPos)
         }
         subLift = -1f // the render loop re-applies the right height
+        // a typeface not on the device yet: fetch it, then dress the lines again
+        val slug = com.fivebroz.android.data.Prefs.subFont
+        if (SubFonts.now(this, slug) == null) lifecycleScope.launch {
+            if (SubFonts.get(this@PlayerActivity, slug) != null && com.fivebroz.android.data.Prefs.subFont == slug) applySubStyle()
+            else if (com.fivebroz.android.data.Prefs.subFont == slug) flash("ما قدرنا نجيب الخط، تأكد من النت")
+        }
+    }
+
+    override val subFont: String get() = com.fivebroz.android.data.Prefs.subFont
+
+    override fun setSubFont(slug: String) {
+        com.fivebroz.android.data.Prefs.subFont = slug
+        applySubStyle()
+    }
+
+    override val pauseWhilePicking: Boolean get() = com.fivebroz.android.data.Prefs.subPausePicking
+
+    private var pausedForPanel = false
+
+    override fun setPauseWhilePicking(on: Boolean) {
+        com.fivebroz.android.data.Prefs.subPausePicking = on
+        panelOpened(ui.subsOpen)
+    }
+
+    /** With "stop while I choose" on, the film waits while the panel is open. */
+    override fun panelOpened(open: Boolean) {
+        val p = player ?: return
+        if (open && com.fivebroz.android.data.Prefs.subPausePicking && p.isPlaying) { p.pause(); pausedForPanel = true }
+        if ((!open || !com.fivebroz.android.data.Prefs.subPausePicking) && pausedForPanel) { pausedForPanel = false; p.play() }
     }
 
     override val secondLanguage: Boolean get() = com.fivebroz.android.data.Prefs.subSecond

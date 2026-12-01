@@ -68,11 +68,20 @@ class SubClock(private val view: SubtitleView) {
     }
 
     /** [offsetSec] > 0 shows each line later, < 0 earlier. */
+    /** A line to show while nothing is said (so a change of look can be seen at once). */
+    var sample: String? = null
+        set(v) { field = v; shown = listOf(Line(-1, -1, "")) } // draw again
+
+    /** Draw again with the same lines (after a change of look). */
+    fun redraw() { shown = listOf(Line(-1, -1, "")) }
+
     fun render(positionMs: Long, offsetSec: Float) {
         val t = ((positionMs - offsetSec * 1000) / scale).toLong()
         val now = if (lines.isEmpty()) emptyList() else lines.filter { t >= it.start && t < it.end }
         if (now == shown) return
         shown = now
+        val s = sample
+        if (now.isEmpty() && s != null) { view.setCues(listOf(Cue.Builder().setText(styled(s)).build())); return }
         if (now.isNotEmpty() && !said) { said = true; android.util.Log.i("5broz", "subclock showing at ${positionMs}ms: ${now.first().text.take(60)}") }
         view.setCues(now.map { Cue.Builder().setText(styled(it.text)).build() })
     }
