@@ -6,10 +6,14 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - name: Does the access code get a household token?
+      - name: Ask the gate
         env:
           ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
         run: |
-          [ -n "$ACCESS_CODE" ] || { echo "no ACCESS_CODE secret"; exit 0; }
-          R=$(curl -s -X POST https://www.5broz.com/api/gate -H 'content-type: application/json' --data-binary "{\"code\":\"$ACCESS_CODE\"}")
-          echo "$R" | python3 -c "import sys,json; j=json.load(sys.stdin); print('code accepted:', j.get('ok'), '| token issued:', bool(j.get('house')))"
+          curl -s -X POST https://www.5broz.com/api/gate -H 'content-type: application/json' --data-binary "{\"code\":\"$ACCESS_CODE\"}" > /tmp/g.json
+          python3 -c "import json; j=json.load(open('/tmp/g.json')); open('/tmp/ok','w').write(str(bool(j.get('ok')))); open('/tmp/house','w').write(str(bool(j.get('house'))))"
+      - name: Code accepted
+        run: grep -q True /tmp/ok
+      - name: Token issued
+        if: always()
+        run: grep -q True /tmp/house
