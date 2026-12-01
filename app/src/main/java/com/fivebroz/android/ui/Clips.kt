@@ -56,7 +56,7 @@ object LocalClips {
  */
 @Composable
 fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
-    val clips = remember { androidx.compose.runtime.mutableStateListOf<Pair<Preview, String>>() }
+    val clips = remember { androidx.compose.runtime.mutableStateListOf<Api.Clip>() }
     val seen = remember { HashSet<String>() }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -67,7 +67,7 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
         scope.launch {
             // a few tries, in case a handful comes back empty
             repeat(3) {
-                val got = Api.clips().filter { seen.add(it.first.id) }
+                val got = Api.clips().filter { seen.add(it.item.id) }
                 if (got.isNotEmpty()) { clips.addAll(got); loading = false; return@launch }
             }
             if (clips.isEmpty()) failed = true
@@ -88,8 +88,8 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
                     if (page >= clips.size) {
                         Centered("…")
                     } else {
-                        val (item, clip) = clips[page]
-                        ClipPage(item, clip, page == pager.currentPage, muted, inTab, onOpen)
+                        val c = clips[page]
+                        ClipPage(c.item, c.key, c.tall, page == pager.currentPage, muted, inTab, onOpen)
                     }
                 }
                 // sound: the one control the clip has
@@ -114,7 +114,7 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
 }
 
 @Composable
-private fun ClipPage(item: Preview, clip: String, current: Boolean, muted: Boolean, inTab: Boolean, onOpen: (Preview) -> Unit) {
+private fun ClipPage(item: Preview, clip: String, tallClip: Boolean, current: Boolean, muted: Boolean, inTab: Boolean, onOpen: (Preview) -> Unit) {
     val scope = rememberCoroutineScope()
     var saved by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(item.id) { saved = Db.inLibrary(item.id) }
@@ -130,7 +130,7 @@ private fun ClipPage(item: Preview, clip: String, current: Boolean, muted: Boole
             // the scene fills the height; its sides are cut, like a phone video
             Img(item.background ?: item.poster, Modifier.fillMaxSize())
             if (current) key(clip) {
-                TrailerBackground(clip, Modifier.fillMaxSize(), muted = muted, enabled = true, wait = 150, fit = false)
+                TrailerBackground(clip, Modifier.fillMaxSize(), muted = muted, enabled = true, wait = 150, fit = false, whole = tallClip)
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.92f))))
             Column(

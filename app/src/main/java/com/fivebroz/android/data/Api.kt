@@ -279,13 +279,16 @@ object Api {
     }
 
     /** Today's short clips: titles with a YouTube clip or trailer each. */
-    suspend fun clips(): List<Pair<Preview, String>> = try {
+    /** A short scene: the title, its YouTube key, and whether it's already tall (a Short). */
+    data class Clip(val item: Preview, val key: String, val tall: Boolean)
+
+    suspend fun clips(): List<Clip> = try {
         // a new seed each time: a new handful from somewhere else in the library
         val a = Net.getObj("$B/api/home?clips=1&seed=${(0..999_999_999).random()}${kidsParam()}").optJSONArray("results")
         (0 until (a?.length() ?: 0)).mapNotNull { i ->
             val o = a!!.optJSONObject(i) ?: return@mapNotNull null
             val key = o.optString("clip").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            parsePreview(o)?.let { it to key }
+            parsePreview(o)?.let { Clip(it, key, o.optBoolean("clipVertical")) }
         }
     } catch (_: Exception) {
         emptyList()
