@@ -817,11 +817,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun subtitleCatalog(): List<SubLang> {
         val file = currentFile?.lowercase()?.substringBeforeLast('.')
+        // "made for your copy" is believable for a file or two, not for a whole list
+        val trusted = subs.groupBy { it.lang.lowercase() }.filterValues { l -> l.count { it.hash } in 1..2 }.keys
         fun fileOf(s: Subtitle) = SubFile(
             key = "u:" + s.url,
             label = cleanName(s.file),
             tags = listOfNotNull(
-                if (s.hash) "مطابقة لنسختك ✓" else if (file != null && s.file?.lowercase()?.substringBeforeLast('.') == file) "نفس نسختك" else null,
+                if (s.hash && s.lang.lowercase() in trusted) "مطابقة لنسختك ✓" else if (file != null && s.file?.lowercase()?.substringBeforeLast('.') == file) "نفس نسختك" else null,
                 s.source,
                 s.fps?.let { "%.3g fps".format(java.util.Locale.US, it) },
             ),
@@ -2190,6 +2192,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- remote / keys ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // the remote's subtitles (CC) button opens the subtitle panel
+        if (event.keyCode == KeyEvent.KEYCODE_CAPTIONS) {
+            if (event.action == KeyEvent.ACTION_UP) { ui.syncOpen = false; ui.subsOpen = !ui.subsOpen; if (!ui.subsOpen) poke() }
+            return true
+        }
         if (ui.tabsOpen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) ui.tabsOpen = null
             return true

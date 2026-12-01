@@ -867,7 +867,7 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                 if (l != null || second) {
                     PanelRow(
                         "‹  " + (l?.name ?: "الترجمة الثانية"),
-                        sub = if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else null,
+                        sub = if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else "رجوع للغات",
                         fr = null,
                         dim = true,
                     ) { if (l != null) lang = null else second = false }
@@ -879,6 +879,10 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                     if (!second) {
                         PanelRow("التوقيت", sub = a.subtitleStatus() ?: "مو مضبوطة؟ اضبطها على كلام الممثل", fr = null) { ui.subsOpen = false; ui.syncOpen = true }
                         PanelRow("بدون ترجمة", picked = chosen == null, fr = first) { a.chooseSubtitle(null); chosen = null; ui.subsOpen = false }
+                        val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
+                        PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
+                        PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
+                        Line()
                     } else {
                         PanelRow("بدون ترجمة ثانية", picked = chosen2 == null, fr = first) { a.chooseSecond(null); chosen2 = null; second = false }
                     }
@@ -895,9 +899,6 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                     if (langs.isEmpty()) Text("ما لقينا ترجمات لهذا", Modifier.padding(16.dp), color = C.Muted)
                     if (!second) {
                         Line()
-                        val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
-                        PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
-                        PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
                         PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
                         if (lookOpen) LookPills(ui, a)
                     }

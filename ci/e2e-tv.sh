@@ -59,6 +59,11 @@ sleep 12; shot tv6-deeplink
 key DPAD_CENTER 3; shot tv6b-waiting
 sleep 12; shot tv6c-started
 sleep 55; shot tv7-player
+# the subtitle panel: languages, then a language's files, back to the languages
+key CAPTIONS 2; shot tv7a-subtitles
+key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_CENTER 2; shot tv7b-sub-files
+key BACK 1; shot tv7c-sub-back
+key BACK 1
 key BACK 1; key BACK 3
 adb shell content query --uri content://android.media.tv/watch_next_program --projection title:last_playback_position_millis:intent_uri > $OUT/watchnext.txt 2>&1
 echo "--- end ---" >> $OUT/watchnext.txt
