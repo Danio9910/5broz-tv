@@ -910,6 +910,15 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                         val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
                         PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
                         PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
+                        PanelRow("الخط", sub = SubFonts.all.firstOrNull { it.slug == font }?.name, fr = null, more = true) { fonts = true }
+                        PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
+                        if (lookOpen) LookPills(ui, a)
+                        PanelRow(
+                            "وقّف الفيلم وأنا أختار",
+                            sub = if (pausePick) "الفيلم يوقف لين تقفل الشاشة" else "الفيلم يكمل وأنت تختار",
+                            picked = pausePick,
+                            fr = null,
+                        ) { pausePick = !pausePick; a.setPauseWhilePicking(pausePick) }
                         Line()
                     } else {
                         PanelRow("بدون ترجمة ثانية", picked = chosen2 == null, fr = first) { a.chooseSecond(null); chosen2 = null; second = false }
@@ -925,18 +934,6 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                         ) { lang = g.code }
                     }
                     if (langs.isEmpty()) Text("ما لقينا ترجمات لهذا", Modifier.padding(16.dp), color = C.Muted)
-                    if (!second) {
-                        Line()
-                        PanelRow("الخط", sub = SubFonts.all.firstOrNull { it.slug == font }?.name, fr = null, more = true) { fonts = true }
-                        PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
-                        if (lookOpen) LookPills(ui, a)
-                        PanelRow(
-                            "وقّف الفيلم وأنا أختار",
-                            sub = if (pausePick) "الفيلم يوقف لين تقفل الشاشة" else "الفيلم يكمل وأنت تختار",
-                            picked = pausePick,
-                            fr = null,
-                        ) { pausePick = !pausePick; a.setPauseWhilePicking(pausePick) }
-                    }
                 } else {
                     l.files.forEachIndexed { i, f ->
                         val on = (if (second) chosen2 else chosen) == f.key

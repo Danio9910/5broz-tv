@@ -2486,9 +2486,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     val key = soFarKey()
                     if (soFar != null || key == null) return@LaunchedEffect
                     val said = player?.let { subClock.until(it.currentPosition, subOffset) }.orEmpty()
+                    Log.i("5broz", "so far: ${said.size} lines said")
                     if (said.size < 8) return@LaunchedEffect
                     asking = true
                     val t = Api.soFar(said)
+                    Log.i("5broz", "so far: ${if (t == null) "no answer" else "answered ${t.length} chars"}")
                     asking = false
                     if (t != null) { soFarCache = key to t; soFar = t }
                 }

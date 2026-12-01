@@ -181,6 +181,8 @@ adb shell input keyevent 4; sleep 1.5; shot 6c1a-back-to-languages
 tap_text "ترجمة ثانية تحتها"; sleep 1.5; shot 6c1b-second-languages
 tap_text "English"; sleep 1.5; shot 6c1c-second-files
 tap_text "OpenSubtitles"; sleep 6; shot 6c1d-second-chosen
+LW=${PS#*x}; LH=${PS%x*}
+adb shell input swipe $((LW*4/5)) $((LH*4/5)) $((LW*4/5)) $((LH/4)) 400; sleep 1.5
 tap_text "الخط"; sleep 10; shot 6c1e-fonts
 tap_text "أميري"; sleep 4; shot 6c1f-font-amiri
 adb shell input keyevent 4; sleep 1.5
@@ -301,6 +303,9 @@ adb shell am force-stop $PKG; adb logcat -c
 adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=add&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Fref.mkv&add=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Far1256.srt' $PKG"
 sleep 75
 { echo "=== added file (expected Arabic text, then about -2.5 s)"; adb logcat -d -s 5broz:V | grep -iE "usersub|autosync|subclock|player error"; } >> $OUT/autosync.txt
+# Paused a while: the pause screen says what happened so far (from the lines already said).
+adb shell input keyevent 127; sleep 22; shot 15b-so-far
+{ echo "=== so far"; adb logcat -d -s 5broz:V | grep -iE "so far"; } >> $OUT/autosync.txt
 # Subtitles by ear: an English talk with no subtitle at all, AC3 sound.
 adb push $A/talk.mkv /data/local/tmp/ > /dev/null; adb shell chmod 644 /data/local/tmp/talk.mkv
 adb shell am force-stop $PKG; adb logcat -c

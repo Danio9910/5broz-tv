@@ -61,9 +61,26 @@ sleep 12; shot tv6c-started
 sleep 55; shot tv7-player
 # the subtitle panel: languages, then a language's files, back to the languages
 key CAPTIONS 2; shot tv7a-subtitles
-key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_DOWN 1; key DPAD_CENTER 2; shot tv7b-sub-files
+for n in 1 2 3 4 5 6; do key DPAD_DOWN 1; done; key DPAD_CENTER 2; shot tv7b-sub-files
 key BACK 1; shot tv7c-sub-back
 key BACK 1
+# A subtitle file sent from a phone: a file goes into the family's list, the phone signals the TV,
+# and the TV takes it up and shows it (the log says so; no list on screen, it holds family files).
+if [ -n "$DEV" ]; then
+  { set +x; } 2>/dev/null
+  BODY=$(python3 -c "import json,sys; print(json.dumps([{'video_id':'from-phone','profile_id':'ci-test','label':'ملف تجربة من الجوال','vtt':open('ci/assets/ar.vtt').read(),'shared':True}]))")
+  SID=$(curl -s -X POST "$SUPA/user_subs" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "x-house: $HOUSE" -H "Content-Type: application/json" -H "Prefer: return=representation" -d "$BODY" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['id'] if isinstance(d,list) and d else '')" 2>/dev/null)
+  echo "test file id: ${SID:-none}" >> $OUT/remote.txt
+  set -x
+  adb logcat -c
+  if [ -n "$SID" ]; then
+    sig sub "{\"id\":\"$SID\"}"; sleep 8; shot tv7d-sub-from-phone
+    adb logcat -d -s 5broz:V | grep -iE "usersub|subtitle chosen|subclock" | tail -6 >> $OUT/remote.txt
+    { set +x; } 2>/dev/null
+    curl -s -X DELETE "$SUPA/user_subs?id=eq.$SID" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "x-house: $HOUSE" >> $OUT/remote.txt
+    set -x
+  fi
+fi
 key BACK 1; key BACK 3
 adb shell content query --uri content://android.media.tv/watch_next_program --projection title:last_playback_position_millis:intent_uri > $OUT/watchnext.txt 2>&1
 echo "--- end ---" >> $OUT/watchnext.txt
