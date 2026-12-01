@@ -255,7 +255,7 @@ object Api {
 
     /** "وش صار قبل؟": a short reminder of the episodes before season [s] episode [e]. */
     suspend fun recap(type: String, id: String, s: Int, e: Int): String? = try {
-        Net.getObj("$B/api/detail?recap=1&type=$type&id=${enc(id)}&s=$s&e=$e").optString("text").takeIf { it.isNotBlank() && it != "null" }
+        Net.getObj("$B/api/detail?recap=1&type=$type&id=${enc(id)}&s=$s&e=$e${houseParam()}").optString("text").takeIf { it.isNotBlank() && it != "null" }
     } catch (_: Exception) {
         null
     }
@@ -264,7 +264,7 @@ object Api {
     data class Quote(val item: Preview, val season: Int?, val episode: Int?, val line: String?, val sure: Boolean)
 
     suspend fun quote(q: String): Quote? = try {
-        val o = Net.getObj("$B/api/search?quote=1&q=${enc(q)}${kidsParam()}").optJSONObject("quote")
+        val o = Net.getObj("$B/api/search?quote=1&q=${enc(q)}${kidsParam()}${houseParam()}").optJSONObject("quote")
         o?.optJSONObject("item")?.let(::parsePreview)?.let { item ->
             Quote(
                 item,
@@ -419,7 +419,10 @@ object Api {
         (if (offsetSec != 0f) "&o=$offsetSec" else "") +
         (ref?.let { "&ref=${enc(it)}" } ?: "") +
         (second?.let { "&u2=${enc(it)}" } ?: "") +
-        (if (translate) "&tr=ar" else "")
+        (if (translate) "&tr=ar${houseParam()}" else "")
+
+    /** The household token for links that cost money to answer (AI translation and the like). */
+    private fun houseParam() = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { "&h=${enc(it)}" } ?: ""
 
     /** Home rows from the household's addons' own catalogs (like Stremio / Nuvio). */
     suspend fun addonRows(): List<Row> = try {
