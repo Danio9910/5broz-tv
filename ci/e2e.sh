@@ -176,16 +176,17 @@ tap_text "🔥"; tap_text "❤️"; sleep 0.8; shot 6b1-reactions
 adb shell input keyevent 4; sleep 2
 tap_text "الترجمة"
 sleep 2; shot 6c-subtitles
-tap_text "العربية"; sleep 2; shot 6c1-sub-files
-adb shell input keyevent 4; sleep 1.5; shot 6c1a-back-to-languages
-tap_text "ترجمة ثانية تحتها"; sleep 1.5; shot 6c1b-second-languages
-tap_text "English"; sleep 1.5; shot 6c1c-second-files
-tap_text "OpenSubtitles"; sleep 6; shot 6c1d-second-chosen
 LW=${PS#*x}; LH=${PS%x*}
-adb shell input swipe $((LW*4/5)) $((LH*4/5)) $((LW*4/5)) $((LH/4)) 400; sleep 1.5
-tap_text "الخط"; sleep 10; shot 6c1e-fonts
-tap_text "أميري"; sleep 4; shot 6c1f-font-amiri
-adb shell input keyevent 4; sleep 1.5
+pdown() { adb shell input swipe $((LW*4/5)) $((LH*4/5)) $((LW*4/5)) $((LH/4)) 400; sleep 1.2; }
+ptop() { adb shell input swipe $((LW*4/5)) $((LH/4)) $((LW*4/5)) $((LH*9/10)) 300; sleep 0.6; adb shell input swipe $((LW*4/5)) $((LH/4)) $((LW*4/5)) $((LH*9/10)) 300; sleep 1.2; }
+pdown; tap_text "العربية"; sleep 2; shot 6c1-sub-files
+adb shell input keyevent 4; sleep 1.5; ptop; shot 6c1a-back-to-languages
+tap_text "ترجمة ثانية تحتها"; sleep 1.5; shot 6c1b-second-languages
+pdown; tap_text "English"; sleep 1.5; shot 6c1c-second-files
+tap_text "OpenSubtitles"; sleep 6; ptop; shot 6c1d-second-chosen
+tap_text "الشكل"; sleep 8; shot 6c1e-look
+pdown; pdown; tap_text "أميري"; sleep 4; shot 6c1f-font-amiri
+ptop; tap_text "الترجمات"; sleep 1.5
 tap_text "التوقيت"
 sleep 3; shot 6c2-sync-by-ear
 adb shell input swipe $((W/2)) $((H/3)) $((W/2)) $((H*4/5)) 300; sleep 1.5; shot 6c2a-sync-scrolled

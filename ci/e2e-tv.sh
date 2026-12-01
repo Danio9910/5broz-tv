@@ -66,7 +66,7 @@ sleep 12; shot tv6c-started
 sleep 55; shot tv7-player
 # the subtitle panel: languages, then a language's files, back to the languages
 key CAPTIONS 2; shot tv7a-subtitles
-for n in 1 2 3 4 5 6; do key DPAD_DOWN 1; done; key DPAD_CENTER 2; shot tv7b-sub-files
+for n in 1 2 3; do key DPAD_DOWN 1; done; key DPAD_CENTER 2; shot tv7b-sub-files
 key BACK 1; shot tv7c-sub-back
 key BACK 1
 # A subtitle file sent from a phone: a file goes into the family's list, the phone signals the TV,

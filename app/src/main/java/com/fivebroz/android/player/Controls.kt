@@ -848,9 +848,9 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     var chosen by remember { mutableStateOf(a.subChoice) }
     var chosen2 by remember { mutableStateOf(a.secondChoice) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(lang, second, fonts) { runCatching { first.requestFocus() } }
+    LaunchedEffect(lang, second) { runCatching { first.requestFocus() } }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else if (fonts) { fonts = false; true } else false }
+        ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else false }
         a.panelOpened(true)
         onDispose { ui.subsBack = null; ui.subsPanelPx = 0; a.panelOpened(false) }
     }
@@ -881,13 +881,13 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                 // ---- heading (the way back) and the one way out ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if (l != null || second || fonts) {
+                        if (l != null || second) {
                             PanelRow(
-                                "‹  " + (l?.name ?: if (fonts) "الخط" else "الترجمة الثانية"),
-                                sub = if (fonts) "يتغير شكل الترجمة على طول" else if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else "رجوع للغات",
+                                "‹  " + (l?.name ?: "الترجمة الثانية"),
+                                sub = if (l == null) "تطلع أصغر تحت الأولى — لمن يتعلم لغة" else if (second) "الترجمة الثانية" else "رجوع للغات",
                                 fr = null,
                                 dim = true,
-                            ) { if (l != null) lang = null else if (fonts) fonts = false else second = false }
+                            ) { if (l != null) lang = null else second = false }
                         } else {
                             Text("الترجمة", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = C.Paper, style = MaterialTheme.typography.titleLarge)
                         }
@@ -898,10 +898,35 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                         }
                     }
                 }
+                // two tabs: which subtitle, and how it looks
+                if (l == null && !second) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(false to "الترجمات", true to "الشكل").forEach { (look, label) ->
+                            Focusable({ fonts = look }, Modifier, RoundedCornerShape(50), lift = 1.04f, ring = false) { fo ->
+                                Text(
+                                    label,
+                                    Modifier.background(if (fo) C.Paper else if (fonts == look) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(50))
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    color = if (fo) C.Ink950 else if (fonts == look) C.Paper else C.Paper.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                        }
+                    }
+                }
                 Line()
-                if (fonts) {
-                    SubFonts.all.forEachIndexed { i, f ->
-                        FontRow(f, picked = font == f.slug, fr = if (i == 0) first else null) { a.setSubFont(f.slug); font = f.slug }
+                if (fonts && l == null && !second) {
+                    PanelRow(
+                        "وقّف الفيلم وأنا أختار",
+                        sub = if (pausePick) "الفيلم يوقف لين تقفل الشاشة" else "الفيلم يكمل وأنت تختار",
+                        picked = pausePick,
+                        fr = first,
+                    ) { pausePick = !pausePick; a.setPauseWhilePicking(pausePick) }
+                    Text("الحجم واللون", Modifier.padding(start = 16.dp, top = 8.dp), color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
+                    LookPills(ui, a)
+                    Text("الخط", Modifier.padding(start = 16.dp, top = 8.dp), color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
+                    SubFonts.all.forEach { f ->
+                        FontRow(f, picked = font == f.slug, fr = null) { a.setSubFont(f.slug); font = f.slug }
                     }
                 } else if (l == null) {
                     if (!second) {
@@ -910,15 +935,6 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                         val s2 = langOf(chosen2)?.files?.firstOrNull { it.key == chosen2 }
                         PanelRow("ترجمة ثانية تحتها", sub = s2?.let { langOf(chosen2)!!.name } ?: "لغتين مع بعض", picked = s2 != null, fr = null, more = true) { second = true }
                         PanelRow("أضف ملف ترجمة", sub = if (isTv) "من جوالك عبر الريموت" else "SRT أو VTT أو ASS من جهازك", fr = null) { a.addSubtitleFile(); ui.subsOpen = false }
-                        PanelRow("الخط", sub = SubFonts.all.firstOrNull { it.slug == font }?.name, fr = null, more = true) { fonts = true }
-                        PanelRow("الحجم واللون", fr = null, more = !lookOpen) { lookOpen = !lookOpen }
-                        if (lookOpen) LookPills(ui, a)
-                        PanelRow(
-                            "وقّف الفيلم وأنا أختار",
-                            sub = if (pausePick) "الفيلم يوقف لين تقفل الشاشة" else "الفيلم يكمل وأنت تختار",
-                            picked = pausePick,
-                            fr = null,
-                        ) { pausePick = !pausePick; a.setPauseWhilePicking(pausePick) }
                         Line()
                     } else {
                         PanelRow("بدون ترجمة ثانية", picked = chosen2 == null, fr = first) { a.chooseSecond(null); chosen2 = null; second = false }
