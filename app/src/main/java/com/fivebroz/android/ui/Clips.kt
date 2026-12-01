@@ -50,28 +50,46 @@ object LocalClips {
 }
 
 /**
- * Today's clips: one title per screen, its clip or trailer playing with sound; swipe up for the
- * next. "شوفه" opens the title, "قائمتي" keeps it for later. It ends after ~15, on purpose:
- * a way to find tonight's film, not a feed to get lost in.
+ * Clips: official scenes from random corners of the library, one per screen, tall like a phone
+ * (the scene fills the height, its sides cut); swipe up for the next, and it never runs out.
+ * "شوفه" opens the title, "قائمتي" keeps it for later. A tab of its own ([onBack] null) or a page.
  */
 @Composable
-fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: () -> Unit) {
-    var clips by remember { mutableStateOf<List<Pair<Preview, String>>?>(null) }
-    LaunchedEffect(Unit) { clips = Api.clips() }
+fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
+    val clips = remember { androidx.compose.runtime.mutableStateListOf<Pair<Preview, String>>() }
+    val seen = remember { HashSet<String>() }
+    var loading by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun more() {
+        if (loading) return
+        loading = true
+        scope.launch {
+            // a few tries, in case a handful comes back empty
+            repeat(3) {
+                val got = Api.clips().filter { seen.add(it.first.id) }
+                if (got.isNotEmpty()) { clips.addAll(got); loading = false; return@launch }
+            }
+            if (clips.isEmpty()) failed = true
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { more() }
     var muted by remember { mutableStateOf(false) }
-    val list = clips
+    val inTab = onBack == null
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
-            list == null -> Centered("…")
-            list.isEmpty() -> Centered("ما قدرنا نجيب مقاطع اليوم. جرّب بعد شوي.")
+            clips.isEmpty() && failed -> Centered("ما قدرنا نجيب مقاطع. جرّب بعد شوي.")
+            clips.isEmpty() -> Centered("…")
             else -> {
-                val pager = rememberPagerState { list.size + 1 }
+                val pager = rememberPagerState { clips.size + 1 }
+                LaunchedEffect(pager.currentPage, clips.size) { if (pager.currentPage >= clips.size - 3) more() }
                 VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-                    if (page == list.size) {
-                        ClipsEnd(onBack)
+                    if (page >= clips.size) {
+                        Centered("…")
                     } else {
-                        val (item, clip) = list[page]
-                        ClipPage(item, clip, page == pager.currentPage, muted, page + 1, list.size, onOpen)
+                        val (item, clip) = clips[page]
+                        ClipPage(item, clip, page == pager.currentPage, muted, inTab, onOpen)
                     }
                 }
                 // sound: the one control the clip has
@@ -85,56 +103,56 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: () -> Unit) {
                 }
             }
         }
-        Box(
-            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.4f)).clickable { onBack() },
-            contentAlignment = Alignment.Center,
-        ) { Ic(Icons.Back, 20.dp) }
+        onBack?.let { back ->
+            Box(
+                Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f)).clickable { back() },
+                contentAlignment = Alignment.Center,
+            ) { Ic(Icons.Back, 20.dp) }
+        }
     }
 }
 
 @Composable
-private fun ClipPage(item: Preview, clip: String, current: Boolean, muted: Boolean, n: Int, of: Int, onOpen: (Preview) -> Unit) {
+private fun ClipPage(item: Preview, clip: String, current: Boolean, muted: Boolean, inTab: Boolean, onOpen: (Preview) -> Unit) {
     val scope = rememberCoroutineScope()
     var saved by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(item.id) { saved = Db.inLibrary(item.id) }
-    var playing by remember(item.id) { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-        // the title's picture, faint, fills the screen behind the clip
-        Img(item.background ?: item.poster, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.5f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.95f))))
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+    val tall = !LocalIsTablet.current
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // wide screens (tablet): a tall column in the middle, the picture softly around it
+        val colW = if (tall) maxWidth else (maxHeight * 9f / 16f)
+        if (!tall) {
+            Img(item.background ?: item.poster, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)))
+        }
+        Box(Modifier.align(Alignment.Center).then(if (tall) Modifier.fillMaxSize() else Modifier.size(colW, maxHeight)).clip(RoundedCornerShape(if (tall) 0.dp else 18.dp))) {
+            // the scene fills the height; its sides are cut, like a phone video
             Img(item.background ?: item.poster, Modifier.fillMaxSize())
             if (current) key(clip) {
-                TrailerBackground(clip, Modifier.fillMaxSize(), muted = muted, enabled = true, wait = 250, fit = true) { playing = it }
+                TrailerBackground(clip, Modifier.fillMaxSize(), muted = muted, enabled = true, wait = 150, fit = false)
             }
-        }
-        Text(
-            "$n من $of",
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 22.dp),
-            color = Color.White.copy(alpha = 0.6f),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TitleArt(item.name, item.logo, 72.dp, 250.dp, MaterialTheme.typography.headlineSmall, original = item.original)
-            listOfNotNull(item.year, if (item.type == "series") "مسلسل" else "فيلم").joinToString("   ").let {
-                Text(it, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
-            }
-            item.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                GoldButton("شوفه", { onOpen(item) }, Modifier.weight(1f), fill = true, icon = Icons.Play)
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.14f))
-                        .clickable { val now = !saved; saved = now; scope.launch { runCatching { Db.setInLibrary(item, now) } } }
-                        .padding(vertical = 13.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(if (saved) "✓ في قائمتي" else "قائمتي", color = Color.White, style = MaterialTheme.typography.titleSmall)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.92f))))
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .let { if (inTab && tall) it.padding(bottom = BottomBarSpace) else it.navigationBarsPadding() }
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TitleArt(item.name, item.logo, 64.dp, 230.dp, MaterialTheme.typography.headlineSmall, original = item.original)
+                item.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    GoldButton("شوفه", { onOpen(item) }, Modifier.weight(1f), fill = true, icon = Icons.Play)
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f))
+                            .clickable { val now = !saved; saved = now; scope.launch { runCatching { Db.setInLibrary(item, now) } } }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(if (saved) "✓ في قائمتي" else "قائمتي", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
         }

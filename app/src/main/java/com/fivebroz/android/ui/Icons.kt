@@ -41,6 +41,7 @@ object Icons {
     val Home = line("home", "M3 10.8 12 3l9 7.8M5.5 9.5V21h4.2v-6h4.6v6h4.2V9.5")
     val Search = line("search", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4")
     val Library = line("library", "M6 3h12v18l-6-4-6 4z")
+    val Clips = line("clips", "M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M10.3 9v6l4.7-3z")
     val Tonight = line("tonight", "M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z")
     val Back = line("back", "M5 12h14", "M13 6l6 6-6 6") // RTL: back points right
     val Close = line("close", "M6 6l12 12", "M18 6 6 18")

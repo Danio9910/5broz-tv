@@ -166,6 +166,7 @@ fun AppNav() {
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("الرئيسية", Icons.Home),
     Search("بحث", Icons.Search),
+    Clips("مقاطع", Icons.Clips),
     Library("قائمتي", Icons.Library),
     Tonight("الليلة", Icons.Tonight),
 }
@@ -253,6 +254,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
         when (t) {
             Tab.Home -> HomeScreen(onOpen) { menu = true }
             Tab.Search -> SearchScreen(onOpen)
+            Tab.Clips -> ClipsScreen(onOpen, onBack = null)
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
         }
@@ -417,7 +419,7 @@ private fun TvRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
             if (open) Wordmark(26) else Text("5", fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, color = C.Gold)
         }
         Spacer(Modifier.height(18.dp))
-        Tab.entries.forEach { t ->
+        Tab.entries.filter { it != Tab.Clips }.forEach { t ->
             RailItem(t.label, t == tab, open, { onTab(t) }) {
                 Icon(t.icon, null, Modifier.size(22.dp), tint = it)
             }
@@ -470,7 +472,7 @@ fun PhoneHeader(solid: () -> Float, onProfile: () -> Unit, onPick: (() -> Unit)?
         Wordmark(26)
         Spacer(Modifier.weight(1f))
         // today's clips: a quick way to find something
-        if (onPick != null && LocalClips.value != null) {
+        if (false && onPick != null && LocalClips.value != null) {
             Focusable({ LocalClips.value?.invoke() }, Modifier.padding(end = 8.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
                 Text(
                     "مقاطع",

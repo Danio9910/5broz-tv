@@ -94,6 +94,9 @@ adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 1
 tap_text "مقاطع"; sleep 14; shot 1g-clips
 adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 300; sleep 10; shot 1h-clip-2
+# past the first handful: more keep coming
+for k in $(seq 1 13); do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 2; done
+sleep 6; shot 1h3-clip-15
 adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300
 sleep 1
