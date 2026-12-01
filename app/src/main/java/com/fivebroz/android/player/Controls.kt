@@ -1057,21 +1057,21 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
             Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight()
                 .then(if (isTv) Modifier.width(520.dp) else Modifier.fillMaxWidth(0.5f).widthIn(min = 300.dp))
                 .background(Brush.horizontalGradient(0f to Color.Transparent, 0.12f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.88f)))
-                .padding(start = 28.dp, end = 16.dp, top = 18.dp, bottom = 12.dp),
+                .padding(start = 28.dp, end = 16.dp, top = if (isTv) 18.dp else 10.dp, bottom = 8.dp),
         ) {
             Text(
                 if (isTv) "وقّف على الجملة اللي تسمعها الحين واضغط موافق · يمين ويسار نص ثانية" else "اضغط الجملة اللي تسمعها الحين",
                 color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge,
             )
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(vertical = if (isTv) 8.dp else 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill("عيد آخر ٥ ثواني") { a.seekBy(-5) }
                 Pill("−½ ث") { a.shiftSubtitles(-0.5f) }
                 Pill("+½ ث") { a.shiftSubtitles(0.5f) }
                 if (!isTv) Pill("تم") { close() }
+                Text(a.subtitleStatus() ?: "", color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
-            Text(a.subtitleStatus() ?: "", color = C.Muted, style = MaterialTheme.typography.labelMedium)
             if (!isTv) {
-                com.fivebroz.android.ui.Field(query, { query = it.take(60) }, "دوّر على كلمة سمعتها…", {}, Modifier.fillMaxWidth().padding(vertical = 6.dp), plainText = true, center = false)
+                com.fivebroz.android.ui.Field(query, { query = it.take(60) }, "دوّر على كلمة سمعتها…", {}, Modifier.fillMaxWidth().padding(vertical = 2.dp), plainText = true, center = false)
             }
             if (lines.isEmpty()) {
                 Text("ما فيه ترجمة شغّالة الحين", Modifier.padding(top = 24.dp), color = C.Paper)
@@ -1096,7 +1096,7 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                             color = if (playing) C.Gold else C.Muted, style = MaterialTheme.typography.labelSmall,
                         )
                         Text(
-                            l.text.replace("\n", " "), Modifier.weight(1f),
+                            l.text, Modifier.weight(1f),
                             color = Color.White.copy(alpha = if (on || playing) 1f else 0.62f),
                             style = (if (on) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(
                                 fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
