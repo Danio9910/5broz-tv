@@ -40,7 +40,7 @@ key DPAD_DOWN; key DPAD_DOWN; key DPAD_DOWN 2; shot tv4b-detail-lower
 key BACK 3
 key DPAD_RIGHT; key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv5-rail
 # Clips on the TV: from the rail, down to «مقاطع»; down again moves to the next clip
-key DPAD_DOWN; key DPAD_DOWN 1; key DPAD_CENTER 15; shot tv5e-clips
+for n in 1 2 3 4 5 6 7; do key DPAD_UP; done; key DPAD_DOWN; key DPAD_DOWN 1; shot tv5d2-rail-on-clips; key DPAD_CENTER 15; shot tv5e-clips
 key DPAD_DOWN 10; shot tv5f-clip-2
 key DPAD_UP 6; shot tv5g-clip-back
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 20
