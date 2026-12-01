@@ -312,6 +312,7 @@ adb shell am force-stop $PKG; adb logcat -c
 adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=talk&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Ftalk.mkv&hear=1' $PKG"
 sleep 25; shot 16-hearing-25s
 sleep 50; shot 16-hearing-75s
+sleep 70; shot 16-hearing-end   # the whole file (2 min 16 s): it keeps up to the last word
 { echo "=== by ear (English speech every few seconds from 3 s)"; adb logcat -d -s 5broz:V | grep -iE "hear|subclock|player error"; } >> $OUT/autosync.txt
 # Someone installing it for the first time: nothing remembered, the door asks for the code.
 adb shell am force-stop $PKG; adb shell pm clear $PKG > /dev/null
