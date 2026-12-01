@@ -205,11 +205,14 @@ tap_text "وش أشوف"; sleep 3; shot 6l-what-to-watch
 adb shell input keyevent 4; sleep 2
 tap_avatar; sleep 3
 tap_text "تبديل الملف" || true
-sleep 8; shot 7-profiles
+# These screens list the family's real profiles once the run has the household token, and the
+# screenshots are public: take them only without the token.
+privshot() { [ -z "$HOUSE" ] && shot "$1"; true; }
+sleep 8; privshot 7-profiles
 tap_text "إدارة الملفات"
-sleep 2; shot 8-manage
+sleep 2; privshot 8-manage
 tap_text "+"
-sleep 3; shot 9-new-profile
+sleep 3; privshot 9-new-profile
 adb shell input keyevent 4; sleep 2
 # Tonight tab (re-seed the test profile first — switching profiles cleared it)
 adb shell am force-stop $PKG; sleep 1
