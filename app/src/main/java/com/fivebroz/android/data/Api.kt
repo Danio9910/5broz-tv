@@ -343,6 +343,19 @@ object Api {
         null
     }
 
+    private val prepared = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Ask Real-Debrid to get a title ready before it's needed (once per title while the app is open). */
+    suspend fun prepare(type: String, videoId: String) {
+        if (!videoId.startsWith("tt") || !prepared.add(videoId)) return
+        val house = Prefs.houseToken.takeIf { it.isNotBlank() } ?: return
+        runCatching {
+            val body = JSONObject().put("type", if (type == "series") "series" else "movie").put("id", videoId)
+            val r = Net.send("POST", "$B/api/streams?prepare=1", body.toString(), mapOf("x-house" to house))
+            android.util.Log.i("5broz", "prepare $videoId: ${r.take(80)}")
+        }
+    }
+
     suspend fun streams(type: String, videoId: String): List<Stream> {
         val body = JSONObject().put("type", type).put("id", videoId)
             .put("addons", org.json.JSONArray(Db.addonUrls())).put("p2p", true)

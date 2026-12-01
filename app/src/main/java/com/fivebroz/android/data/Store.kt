@@ -758,6 +758,7 @@ object Db {
 
     suspend fun setInLibrary(item: Preview, saved: Boolean) {
         val p = pid ?: return
+        if (saved && item.type == "movie") Api.prepare("movie", item.id)
         try {
             if (saved) {
                 upsert(

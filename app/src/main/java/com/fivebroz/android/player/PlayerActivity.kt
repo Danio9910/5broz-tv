@@ -328,6 +328,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         nextPrefetched = true
                         StreamPrefetch.warm(this@PlayerActivity, args.type, args.queueIds[0])
                     }
+                    // a minute into an episode, the next one gets ready at Real-Debrid
+                    if (!nextPrepared && args.queueIds.isNotEmpty() && ui.position > 60_000) {
+                        nextPrepared = true
+                        lifecycleScope.launch { Api.prepare(args.type, args.queueIds[0]) }
+                    }
                     if (autoPipFor != ui.playing) {
                         autoPipFor = ui.playing
                         updatePipParams()
@@ -990,6 +995,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private var currentSubLabel: String? = null
+    private var nextPrepared = false
 
     // ---------- automatic subtitle timing ----------
 

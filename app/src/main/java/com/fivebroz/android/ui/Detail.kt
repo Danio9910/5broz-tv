@@ -233,6 +233,14 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
         }
     }
 
+    // Staying on a title for a while: get what you'd play ready at Real-Debrid.
+    LaunchedEffect(mainVideo) {
+        if (mainVideo != null && canPlay) {
+            kotlinx.coroutines.delay(12_000)
+            Api.prepare(d.base.type, mainVideo)
+        }
+    }
+
     fun play(videoId: String, label: String, pick: Stream? = null) {
         // "Always let me choose" (Settings): show the sources instead of starting the fastest.
         if (pick == null && com.fivebroz.android.data.Prefs.streamMode == "manual") {
