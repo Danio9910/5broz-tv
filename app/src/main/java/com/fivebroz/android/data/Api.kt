@@ -346,7 +346,9 @@ object Api {
     suspend fun streams(type: String, videoId: String): List<Stream> {
         val body = JSONObject().put("type", type).put("id", videoId)
             .put("addons", org.json.JSONArray(Db.addonUrls())).put("p2p", true)
-        return Net.postObj("$B/api/streams", body).optJSONArray("streams").mapObjects { s ->
+        // the household token: only the house gets the shared Real-Debrid links
+        val house = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { mapOf("x-house" to it) } ?: emptyMap()
+        return JSONObject(Net.send("POST", "$B/api/streams", body.toString(), house)).optJSONArray("streams").mapObjects { s ->
             val url = s.str("url")
             val hash = s.str("infoHash")
             if (url == null && hash == null) return@mapObjects null
