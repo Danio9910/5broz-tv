@@ -313,6 +313,10 @@ adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=ta
 sleep 25; shot 16-hearing-25s
 sleep 50; shot 16-hearing-75s
 { echo "=== by ear (English speech every few seconds from 3 s)"; adb logcat -d -s 5broz:V | grep -iE "hear|subclock|player error"; } >> $OUT/autosync.txt
+# Someone installing it for the first time: nothing remembered, the door asks for the code.
+adb shell am force-stop $PKG; adb shell pm clear $PKG > /dev/null
+adb shell am start -n $PKG/.MainActivity; sleep 12; shot 17-first-run
+adb shell input text "0000"; adb shell input keyevent 66; sleep 5; shot 17b-first-run-wrong-code
 echo "--- app log ---" > $OUT/logcat.txt
 adb logcat -d -s 5broz:V ExoPlayerImpl:V AndroidRuntime:E >> $OUT/logcat.txt
 grep -q "PLAYER READY" $OUT/logcat.txt && echo "E2E: PLAYER READY" || echo "E2E: player never became ready"

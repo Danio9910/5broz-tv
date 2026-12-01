@@ -34,6 +34,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,19 +82,33 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
     LaunchedEffect(Unit) { more() }
     var muted by remember { mutableStateOf(false) }
     val inTab = onBack == null
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val isTv = LocalIsTv.current
+    // TV: up and down go from clip to clip; OK on "شوفه" opens it, right/left reach "قائمتي"
+    var pagerRef by remember { mutableStateOf<androidx.compose.foundation.pager.PagerState?>(null) }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+            val pg = pagerRef
+            if (!isTv || pg == null || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key) {
+                Key.DirectionDown -> { scope.launch { pg.animateScrollToPage((pg.currentPage + 1).coerceAtMost(pg.pageCount - 1)) }; true }
+                Key.DirectionUp -> if (pg.currentPage > 0) { scope.launch { pg.animateScrollToPage(pg.currentPage - 1) }; true } else false
+                else -> false
+            }
+        },
+    ) {
         when {
             clips.isEmpty() && failed -> Centered("ما قدرنا نجيب مقاطع. جرّب بعد شوي.")
             clips.isEmpty() -> Centered("…")
             else -> {
                 val pager = rememberPagerState { clips.size + 1 }
+                pagerRef = pager
                 LaunchedEffect(pager.currentPage, clips.size) { if (pager.currentPage >= clips.size - 3) more() }
                 VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                     if (page >= clips.size) {
                         Centered("…")
                     } else {
                         val c = clips[page]
-                        ClipPage(c.item, c.key, c.tall, page == pager.currentPage, muted, inTab, onOpen)
+                        ClipPage(c.item, c.key, c.tall, page == pager.currentPage, muted, inTab, onOpen, isTv)
                     }
                 }
                 // sound: the one control the clip has
@@ -114,11 +133,13 @@ fun ClipsScreen(onOpen: (Preview) -> Unit, onBack: (() -> Unit)?) {
 }
 
 @Composable
-private fun ClipPage(item: Preview, clip: String, tallClip: Boolean, current: Boolean, muted: Boolean, inTab: Boolean, onOpen: (Preview) -> Unit) {
+private fun ClipPage(item: Preview, clip: String, tallClip: Boolean, current: Boolean, muted: Boolean, inTab: Boolean, onOpen: (Preview) -> Unit, isTv: Boolean) {
     val scope = rememberCoroutineScope()
     var saved by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(item.id) { saved = Db.inLibrary(item.id) }
-    val tall = !LocalIsTablet.current
+    val tall = !LocalIsTablet.current && !isTv
+    val watch = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(current) { if (isTv && current) { kotlinx.coroutines.delay(250); runCatching { watch.requestFocus() } } }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // wide screens (tablet): a tall column in the middle, the picture softly around it
         val colW = if (tall) maxWidth else (maxHeight * 9f / 16f)
@@ -144,15 +165,14 @@ private fun ClipPage(item: Preview, clip: String, tallClip: Boolean, current: Bo
                     Text(it, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    GoldButton("شوفه", { onOpen(item) }, Modifier.weight(1f), fill = true, icon = Icons.Play)
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f))
-                            .clickable { val now = !saved; saved = now; scope.launch { runCatching { Db.setInLibrary(item, now) } } }
-                            .padding(vertical = 13.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(if (saved) "✓ في قائمتي" else "قائمتي", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    }
+                    GoldButton("شوفه", { onOpen(item) }, Modifier.weight(1f), focusRequester = if (current) watch else null, fill = true, icon = Icons.Play)
+                    GoldButton(
+                        if (saved) "✓ في قائمتي" else "قائمتي",
+                        { val now = !saved; saved = now; scope.launch { runCatching { Db.setInLibrary(item, now) } } },
+                        Modifier.weight(1f),
+                        filled = false,
+                        fill = true,
+                    )
                 }
             }
         }

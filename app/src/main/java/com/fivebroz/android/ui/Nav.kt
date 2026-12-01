@@ -419,7 +419,7 @@ private fun TvRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
             if (open) Wordmark(26) else Text("5", fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, color = C.Gold)
         }
         Spacer(Modifier.height(18.dp))
-        Tab.entries.filter { it != Tab.Clips }.forEach { t ->
+        Tab.entries.forEach { t ->
             RailItem(t.label, t == tab, open, { onTab(t) }) {
                 Icon(t.icon, null, Modifier.size(22.dp), tint = it)
             }
