@@ -508,7 +508,7 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi, wide: Boo
         val w = if (wide) {
             if (isTv) 270.dp else (cfg.screenWidthDp * 0.24f).dp.coerceIn(220.dp, 280.dp)
         } else {
-            if (isTv) 210.dp else (cfg.screenWidthDp * 0.19f).dp.coerceIn(175.dp, 220.dp)
+            if (isTv) 225.dp else (cfg.screenWidthDp * 0.20f).dp.coerceIn(185.dp, 230.dp)
         }
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
             .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
@@ -952,13 +952,13 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                 }
                 // two tabs: which subtitle, and how it looks
                 if (l == null && !second) {
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(false to "الترجمات", true to "الشكل").forEach { (look, label) ->
                             Focusable({ fonts = look }, Modifier, RoundedCornerShape(50), lift = 1.04f, ring = false) { fo ->
                                 Text(
                                     label,
                                     Modifier.background(if (fo) C.Paper else if (fonts == look) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(50))
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     color = if (fo) C.Ink950 else if (fonts == look) C.Paper else C.Paper.copy(alpha = 0.6f),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
