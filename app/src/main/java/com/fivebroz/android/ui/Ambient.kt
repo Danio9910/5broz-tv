@@ -113,8 +113,20 @@ fun TrailerBackground(
                 }, "Bridge")
                 val html = """
                     <html><body style="margin:0;background:transparent;overflow:hidden;height:100vh">
-                    <!-- cover the box whatever its shape (a tall phone hero crops the sides) -->
-                    <div style="position:absolute;left:50%;top:50%;${if (whole) "width:100vw;height:100vh" else if (fit) "width:min(100vw,177.78vh);height:min(100vh,56.25vw)" else "width:max(100vw,177.78vh);height:max(100vh,56.25vw)"};transform:translate(-50%,-50%)"><div id="p" style="width:100%;height:100%"></div></div>
+                    <!-- cover the box whatever its shape (a tall phone hero crops the sides). Sized in script:
+                         older TV WebViews don't know CSS min()/max(), and then the video only covered part of the screen. -->
+                    <div id="box" style="position:absolute;left:0;top:0;width:100%;height:100%"><div id="p" style="width:100%;height:100%"></div></div>
+                    <script>
+                      function size(){
+                        var W=window.innerWidth||document.documentElement.clientWidth, H=window.innerHeight||document.documentElement.clientHeight;
+                        if(!W||!H) return;
+                        var mode='${if (whole) "whole" else if (fit) "fit" else "cover"}', w=W, h=H;
+                        if(mode!=='whole'){ var wide=W/H>16/9; if((mode==='cover')===wide){ w=W; h=W*9/16; } else { h=H; w=H*16/9; } }
+                        var b=document.getElementById('box').style;
+                        b.width=Math.ceil(w)+'px'; b.height=Math.ceil(h)+'px'; b.left=Math.floor((W-w)/2)+'px'; b.top=Math.floor((H-h)/2)+'px';
+                      }
+                      size(); window.addEventListener('resize', size); setTimeout(size, 300); setTimeout(size, 1500);
+                    </script>
                     <script src="https://www.youtube.com/iframe_api"></script>
                     <script>
                       var player;

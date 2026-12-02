@@ -370,17 +370,20 @@ object Db {
                 val pos = r.optInt("position_sec", 0)
                 val dur = r.optInt("duration_sec", 0)
                 if (pos < 30) return@mapObjects null // skip accidental opens
+                val ep = Regex(":(\\d+):(\\d+)$").find(r.str("video_id") ?: "")
                 ResumeItem(
                     item = Preview(
                         id = metaId,
                         type = if (r.str("type") == "series") "series" else "movie",
                         name = r.str("name") ?: "",
                         poster = r.str("poster"),
+                        // where the series was left: "م٥ ح٢٣"
+                        badge = ep?.let { "م${it.groupValues[1]} ح${it.groupValues[2]}" },
                     ),
                     videoId = r.str("video_id") ?: metaId,
                     progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
                 )
-            }
+            }.distinctBy { it.item.id } // one card per title: its newest episode (rows come newest first)
         } catch (_: Exception) {
             emptyList()
         }
