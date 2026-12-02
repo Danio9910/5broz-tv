@@ -815,6 +815,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- the subtitle panel: languages, then their files; a second one under the first ----------
 
     private var choiceKey: String? = null
+    private var lastPlayError: String? = null
     private var secondFile: SubFile? = null
     private var primaryFile: SubFile? = null
 
@@ -926,7 +927,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         userSubId = "ext"
         lifecycleScope.launch {
             val text = runCatching { Net.get(proxied) }.getOrNull()
-            if (text == null || !text.contains("-->")) { flash("ما قدرنا نجيب هالملف، جرّب غيره"); return@launch }
+            if (text == null || !text.contains("-->")) {
+                com.fivebroz.android.Problems.report("subtitle", args.videoId, args.name, "${f.label.take(80)} — ${runCatching { Uri.parse(url).host }.getOrNull()}")
+                flash("ما قدرنا نجيب هالملف، جرّب غيره"); return@launch
+            }
             if (choiceKey != f.key) return@launch
             showSub(proxied, f.label + (secondFile?.let { " + ثانية" } ?: ""), text)
         }
@@ -1533,7 +1537,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 buildUponParameters()
                     .setPreferredTextLanguage(if (lang == "en") "en" else "ar")
                     .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, lang == "off")
-                    .apply { com.fivebroz.android.data.Prefs.audioLang(args.metaId)?.let { setPreferredAudioLanguage(it) } },
+                    .apply {
+                        // kids hear Arabic when the file has it (dubbed cartoons), unless a choice was made
+                        (com.fivebroz.android.data.Prefs.audioLang(args.metaId) ?: if (com.fivebroz.android.data.Prefs.profileKids) "ar" else null)?.let { setPreferredAudioLanguage(it) }
+                    },
             )
         }
         return ExoPlayer.Builder(this)
@@ -1586,6 +1593,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         Log.w("5broz", "player error: ${error.errorCodeName} ${error.message}")
+                        lastPlayError = error.errorCodeName
                         tryNext()
                     }
 
@@ -1765,6 +1773,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             PlayTiming.sources(candidates.size, candidates.count { it.url == null }, offline != null)
             Log.i("5broz", "TIMING sources in ${System.currentTimeMillis() - launchedAt} ms; candidates=${candidates.size} torrents=${candidates.count { it.url == null }}")
             if (candidates.isEmpty()) {
+                com.fivebroz.android.Problems.report("no_sources", args.videoId, args.name, "sources=${ranked.size}")
                 overlay = Overlay.Failed("لم نجد مصدراً جاهزاً لهذا العنوان الآن.")
                 return@launch
             }
@@ -1830,6 +1839,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         torrentJob?.cancel()
         val group = nextGroup()
         if (group.isEmpty()) {
+            com.fivebroz.android.Problems.report("playback", args.videoId, args.name, "tried=${candidates.size} last=${lastPlayError ?: "-"}")
             overlay = Overlay.Failed("تعذّر تشغيل المصادر المتاحة على هذا الجهاز.")
             player?.stop()
             return
@@ -1855,6 +1865,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         if (!torrentSupported) {
             // A processor the torrent engine wasn't built for: say so instead of crashing.
+            com.fivebroz.android.Problems.report("device", args.videoId, args.name, "torrent engine not built for ${android.os.Build.SUPPORTED_ABIS.joinToString()}")
             overlay = Overlay.Failed("هذا الجهاز لا يدعم التشغيل عبر التورنت.")
             return
         }

@@ -94,7 +94,11 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     if (dv) score -= 30 // Dolby Vision shows wrong colours on many devices
     // Dubbed releases (Italian, French, Hindi…) — the family wants the original or English audio.
     val flags = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}").findAll(text).map { it.value }.toSet()
-    val foreignFlag = flags.isNotEmpty() && flags.none { it == "🇬🇧" || it == "🇺🇸" || it == "🇸🇦" }
+    val arabicFlags = setOf("🇸🇦", "🇪🇬", "🇦🇪", "🇰🇼", "🇯🇴", "🇱🇧", "🇸🇾", "🇲🇦", "🇩🇿", "🇹🇳", "🇶🇦", "🇧🇭", "🇴🇲", "🇮🇶")
+    val foreignFlag = flags.isNotEmpty() && flags.none { it == "🇬🇧" || it == "🇺🇸" || it in arabicFlags }
+    // Arabic sound (dubbed cartoons): the first choice on a kids profile
+    val arabicAudio = flags.any { it in arabicFlags } || Regex("""\b(arabic|arab|ara)\b|عربي|مدبلج""").containsMatchIn(low)
+    if (arabicAudio && com.fivebroz.android.data.Prefs.profileKids) score += 140
     val foreignTag = Regex("""\b(ita|italian|french|vff|vf|truefrench|german|ger|spanish|esp|castellano|latino|rus|russian|hindi|tamil|telugu|turkish|tur|pol|polish)\b""").containsMatchIn(low)
     if (foreignFlag) score -= 90
     if (foreignTag) score -= 60
