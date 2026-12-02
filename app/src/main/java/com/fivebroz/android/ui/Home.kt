@@ -561,6 +561,7 @@ private fun TvHome(
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val rowKeys = remember { ArrayList<String>() } // the list's item keys, in order
     val pinTop = remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
@@ -578,8 +579,9 @@ private fun TvHome(
                 if (back != null) { if (back != 0) listState.animateScrollBy(back.toFloat(), ease) } else listState.animateScrollToItem(0)
                 return@launch
             }
-            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@launch
-            if (info.offset != 0) listState.animateScrollBy(info.offset.toFloat(), ease)
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+            if (info != null) { if (info.offset != 0) listState.animateScrollBy(info.offset.toFloat(), ease) }
+            else rowKeys.indexOf(key).takeIf { it >= 0 }?.let { listState.animateScrollToItem(it) } // not on screen yet
         }
     }
 
@@ -645,6 +647,11 @@ private fun TvHome(
                     state = listState,
                     contentPadding = PaddingValues(bottom = 400.dp),
                 ) {
+                    rowKeys.clear()
+                    fun item(key: String, contentType: Any? = null, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) {
+                        rowKeys += key
+                        this.item(key, contentType, content)
+                    }
                     item("health") { HealthNotice(g) }
                     var firstDone = false
                     fun claim(): FocusRequester? = if (!firstDone) { firstDone = true; first } else null
