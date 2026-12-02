@@ -315,6 +315,15 @@ sleep 25; shot 16-hearing-25s
 sleep 50; shot 16-hearing-75s
 sleep 70; shot 16-hearing-end   # the whole file (2 min 16 s): it keeps up to the last word
 { echo "=== by ear (English speech every few seconds from 3 s)"; adb logcat -d -s 5broz:V | grep -iE "hear|subclock|player error"; } >> $OUT/autosync.txt
+# A series: the episodes window and the chat window, beside the film (F1/F2 open them in test builds).
+adb shell am force-stop $PKG; sleep 1
+adb shell "cat /data/local/tmp/5broz.xml | run-as $PKG sh -c 'cat > shared_prefs/5broz.xml'"
+adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 15; shot 18-series-detail
+tap_text "تشغيل"; sleep 70; shot 18a-series-playing
+adb shell input keyevent 131; sleep 4; shot 18b-episodes
+adb shell input keyevent 131; sleep 1; adb shell input keyevent 132; sleep 3; shot 18c-chat
+adb shell input keyevent 132; sleep 1; adb shell input keyevent 133; sleep 3; shot 18d-more
+adb shell input keyevent 133; sleep 1
 # Someone installing it for the first time: nothing remembered, the door asks for the code.
 adb shell am force-stop $PKG; adb shell pm clear $PKG > /dev/null
 adb shell am start -n $PKG/.MainActivity; sleep 12; shot 17-first-run

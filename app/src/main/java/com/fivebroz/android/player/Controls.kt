@@ -85,6 +85,8 @@ class PlayerUi {
     var subsBack: (() -> Boolean)? = null
     /** How much of the screen's right side the subtitle panel takes (0 when it's along the bottom). */
     var subsPanelPx = 0
+    /** How much of the bottom a window takes on a phone held upright (the film moves up above it). */
+    var bottomPanelPx = 0
     var visible by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var buffering by mutableStateOf(true)
@@ -493,16 +495,18 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ui.subsPanelPx = 0 } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0 } }
     return if (wide) {
-        val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.36f).dp.coerceIn(280.dp, 380.dp)
+        val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.30f).dp.coerceIn(250.dp, 340.dp)
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
             .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
             .pane()
             .pointerInput(Unit) { detectTapGestures { } }
     } else {
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.42f).padding(8.dp)
-            .onGloballyPositioned { ui.subsPanelPx = 0 }
+        // upright: the film goes to the top and the window takes the room under it, covering none of it
+        val under = (cfg.screenHeightDp - cfg.screenWidthDp * 9f / 16f - 24f).coerceAtLeast(cfg.screenHeightDp * 0.3f).dp
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(under).padding(8.dp)
+            .onGloballyPositioned { ui.subsPanelPx = 0; ui.bottomPanelPx = it.size.height + gap }
             .pane()
             .pointerInput(Unit) { detectTapGestures { } }
     }
@@ -1447,10 +1451,10 @@ private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
             .pointerInput(Unit) { detectTapGestures { ui.tabsOpen = null } },
     ) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (isTv) 24.dp else 8.dp).pane()
-                .padding(horizontal = if (isTv) 28.dp else 14.dp, vertical = if (isTv) 22.dp else 12.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (isTv) 20.dp else 8.dp).pane()
+                .padding(horizontal = if (isTv) 24.dp else 14.dp, vertical = if (isTv) 14.dp else 10.dp)
                 .pointerInput(Unit) { detectTapGestures { } },
-            verticalArrangement = Arrangement.spacedBy(if (isTv) 22.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
         ) {
             // where we are in the film
             val dur = ui.duration.coerceAtLeast(1L)

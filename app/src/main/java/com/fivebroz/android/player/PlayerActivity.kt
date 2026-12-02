@@ -255,9 +255,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // any window on the right: the lines move into the free part; on the TV the film
                 // itself steps aside (there's room to spare), on a phone it keeps its size
                 val side = ui.subsPanelPx
-                if (subView.paddingRight != side) subView.setPadding(0, 0, side, 0)
+                val under = ui.bottomPanelPx
+                if (subView.paddingRight != side || subView.paddingBottom != under) subView.setPadding(0, 0, side, under)
                 val squeeze = if (isTv) side else 0
-                if (playerView.paddingRight != squeeze) playerView.setPadding(0, 0, squeeze, 0)
+                if (playerView.paddingRight != squeeze || playerView.paddingBottom != under) playerView.setPadding(0, 0, squeeze, under)
                 val sampleOn = ui.subsOpen && !ui.syncOpen
                 if ((subClock.sample != null) != sampleOn) subClock.sample = if (sampleOn) "هذا شكل الترجمة\u0001This is how the subtitles look" else null
                 // with the controls showing, the lines rise above them instead of sitting on the bar
@@ -2233,6 +2234,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------- remote / keys ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // test builds: F1–F4 open the episodes, chat, more and subtitle windows (for the screenshot runs)
+        if (com.fivebroz.android.BuildConfig.DEBUG && event.keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F4) {
+            if (event.action == KeyEvent.ACTION_UP) when (event.keyCode) {
+                KeyEvent.KEYCODE_F1 -> ui.episodesOpen = !ui.episodesOpen
+                KeyEvent.KEYCODE_F2 -> ui.chatOpen = !ui.chatOpen
+                KeyEvent.KEYCODE_F3 -> ui.moreOpen = !ui.moreOpen
+                else -> ui.subsOpen = !ui.subsOpen
+            }
+            return true
+        }
         // the remote's subtitles (CC) button opens the subtitle panel
         if (event.keyCode == KeyEvent.KEYCODE_CAPTIONS) {
             if (event.action == KeyEvent.ACTION_UP) { ui.syncOpen = false; ui.subsOpen = !ui.subsOpen; if (!ui.subsOpen) poke() }
