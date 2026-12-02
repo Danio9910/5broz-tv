@@ -496,6 +496,8 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
     val wide = isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0 } }
+    // the controls step back while a window is open (their words would show through the glass)
+    LaunchedEffect(Unit) { ui.visible = false }
     return if (wide) {
         val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.30f).dp.coerceIn(250.dp, 340.dp)
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
@@ -1477,7 +1479,7 @@ private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = if (isTv) 190.dp else 130.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = if (isTv) 140.dp else 120.dp)) {
                 when (tab) {
                     0 -> ScenesStrip(ui, a, isTv)
                     1 -> InSceneTab(ui, a, isTv)
@@ -1500,7 +1502,7 @@ private fun ScenesStrip(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (nowIdx - 2).coerceAtLeast(0))
     val nowFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { nowFr.requestFocus() } }
-    val w = if (isTv) 236.dp else 150.dp
+    val w = if (isTv) 184.dp else 150.dp
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 10.dp)) {
             items(times.size) { i ->
