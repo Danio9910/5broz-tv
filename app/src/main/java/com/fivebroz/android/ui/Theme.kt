@@ -89,6 +89,15 @@ fun FiveBrozTheme(content: @Composable () -> Unit) {
             bodyMedium = base.copy(fontSize = 13.sp, lineHeight = 21.sp),
             labelLarge = base.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             labelMedium = base.copy(fontSize = 12.sp),
+            // The rest set too: left to Material's defaults they had no colour, so outside a
+            // Surface they came out black on the dark page (e.g. the import screen's title).
+            displayMedium = base.copy(fontSize = 32.sp, fontWeight = FontWeight.SemiBold, lineHeight = 42.sp),
+            displaySmall = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp),
+            headlineLarge = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp),
+            headlineSmall = base.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp),
+            titleSmall = base.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
+            bodySmall = base.copy(fontSize = 12.sp, lineHeight = 19.sp),
+            labelSmall = base.copy(fontSize = 11.sp),
         ),
         content = content,
     )

@@ -464,6 +464,13 @@ fun PhoneHeader(solid: () -> Float, onProfile: () -> Unit, onPick: (() -> Unit)?
                 val v = solid()
                 // fully opaque once scrolled, so nothing from the banner shows through
                 drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f + 0.8f * v), Color.Black.copy(alpha = v))))
+                // and a soft edge under it: what scrolls beneath fades out instead of being sliced
+                val edge = 22.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = v), Color.Transparent), startY = size.height, endY = size.height + edge),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height),
+                    size = androidx.compose.ui.geometry.Size(size.width, edge),
+                )
             }
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -506,11 +513,13 @@ private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
     val pill = RoundedCornerShape(30.dp)
     Row(
         Modifier
+            // the page fades out before it reaches the bar, so no words show through it
+            .drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to C.Ink950.copy(alpha = 0.78f), 1f to C.Ink950.copy(alpha = 0.96f))) }
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 10.dp)
             .fillMaxWidth()
             .shadow(8.dp, pill, ambientColor = Color.Black, spotColor = Color.Black)
-            .background(C.Ink900.copy(alpha = 0.86f), pill)
+            .background(C.Ink900.copy(alpha = 0.95f), pill)
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f))), pill)
             .height(62.dp),
         horizontalArrangement = Arrangement.SpaceAround,

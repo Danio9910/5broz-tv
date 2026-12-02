@@ -473,10 +473,11 @@ private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview)
         ) {
             itemsIndexed(resume, key = { i, r -> "${r.videoId}#$i" }) { _, r ->
                 WideCard(
-                    r.item, w, { resumePlay(ctx, r) },
+                    r.item.copy(badge = null), w, { resumePlay(ctx, r) }, // the episode is written under it already
                     progress = r.progress,
                     subtitle = episodeTag(r.videoId),
                     onFocus = onFocusItem?.let { f -> { f(r.item) } },
+                    episodeId = r.videoId.takeIf { r.item.type == "series" },
                 )
             }
         }
@@ -661,7 +662,7 @@ private fun TvHome(
                         item("resume") {
                             Box(rowFocus("resume")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                                 WarmResume(resume.firstOrNull())
-                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { p ->
+                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr, episodes = resume.map { r -> r.videoId.takeIf { r.item.type == "series" } }) { p ->
                                     focusedState.value = p
                                     // the card under the remote is the likely next play: get its sources ready
                                     resume.firstOrNull { it.item.id == p.id }?.let { com.fivebroz.android.player.StreamPrefetch.warm(ctx, it.item.type, it.videoId) }
@@ -742,6 +743,7 @@ private fun TvWideRow(
     g: Dp,
     firstFocus: FocusRequester?,
     more: String? = null,
+    episodes: List<String?> = emptyList(),
     onFocusItem: (Preview) -> Unit,
 ) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -756,7 +758,7 @@ private fun TvWideRow(
             itemsIndexed(list, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
-                    WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) })
+                    WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) }, episodeId = episodes.getOrNull(i))
                 }
             }
             if (more != null) item("all") { SeeAllCard(264.dp, true) { LocalSeeAll.value?.invoke(title, more) } }

@@ -174,7 +174,7 @@ fun ImportScreen(onBack: () -> Unit) {
                 Focusable(onBack, shape = CircleShape, lift = 1f, ring = false) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Ic(Icons.Back, 22.dp) }
                 }
-                Text("انقل من ستريميو أو نوفيو", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall)
+                Text("انقل من ستريميو أو نوفيو", Modifier.padding(start = 8.dp), color = C.Paper, style = MaterialTheme.typography.headlineSmall)
             }
             VSpace(6.dp)
             Text(

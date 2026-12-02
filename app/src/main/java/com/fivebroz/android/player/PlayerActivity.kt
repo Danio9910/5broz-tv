@@ -2369,6 +2369,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         session?.release()
         session = null
         runCatching { dynamics?.release() }
+        // A downloaded episode watched to the end makes room: it's removed from the device (movies stay).
+        player?.let { p ->
+            val d = p.duration
+            if (args.type == "series" && d > 0 && p.currentPosition >= d * 0.95 && com.fivebroz.android.data.Offline.fileFor(this, args.videoId) != null) {
+                com.fivebroz.android.data.Offline.remove(applicationContext, args.videoId)
+                android.widget.Toast.makeText(applicationContext, "خلصت الحلقة، فانحذفت من التحميلات عشان المساحة", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         player?.release()
         player = null
         if (fpsSwitched) runCatching { window.attributes = window.attributes.apply { preferredDisplayModeId = 0 } }

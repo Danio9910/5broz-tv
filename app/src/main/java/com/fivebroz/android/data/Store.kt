@@ -364,7 +364,9 @@ object Db {
         return try {
             select(
                 "watch_progress?select=meta_id,video_id,type,name,poster,position_sec,duration_sec" +
-                    "&profile_id=eq.${q(p)}&finished=eq.false&order=updated_at.desc&limit=20",
+                    "&profile_id=eq.${q(p)}&finished=eq.false&order=updated_at.desc&limit=20" +
+                    // left more than half a year ago: no longer «كمّل» (still in the library and history)
+                    "&updated_at=gte.${Instant.now().minusSeconds(183L * 86400)}",
             ).mapObjects { r ->
                 val metaId = r.str("meta_id") ?: return@mapObjects null
                 val pos = r.optInt("position_sec", 0)

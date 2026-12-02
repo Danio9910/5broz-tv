@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -395,6 +396,7 @@ fun WideCard(
     progress: Float? = null,
     subtitle: String? = null,
     onFocus: (() -> Unit)? = null,
+    episodeId: String? = null, // «كمّل»: the episode left half-way, its own picture on the card
 ) {
     val menu = LocalItemMenu.current
     val inst = remember { java.util.UUID.randomUUID().toString() }
@@ -409,7 +411,14 @@ fun WideCard(
                 val ctx = LocalContext.current
                 // where you stopped, if we have the frame
                 val frame = remember(item.id, progress) { if (progress != null) com.fivebroz.android.player.Frames.url(ctx, item.id) else null }
-                Img(frame ?: item.background ?: item.poster, Modifier.fillMaxSize(), item.name)
+                // otherwise the episode's own still (Netflix-like), once the series' page is known
+                var still by remember(episodeId) {
+                    mutableStateOf(episodeId?.let { e -> com.fivebroz.android.data.Api.detailNow(item.type, item.id)?.episodes?.firstOrNull { it.id == e }?.thumbnail })
+                }
+                if (episodeId != null && frame == null && still == null) LaunchedEffect(episodeId) {
+                    still = runCatching { com.fivebroz.android.data.Api.detail(item.type, item.id) }.getOrNull()?.episodes?.firstOrNull { it.id == episodeId }?.thumbnail
+                }
+                Img(frame ?: still ?: item.background ?: item.poster, Modifier.fillMaxSize(), item.name)
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)),
@@ -418,7 +427,7 @@ fun WideCard(
                 // the title's own wordmark when we have it, else its name
                 Box(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = if (progress != null && progress > 0f) 14.dp else 10.dp)) {
                     if (item.logo != null) TitleArt(item.name, item.logo, 30.dp, width * 0.55f, MaterialTheme.typography.labelLarge)
-                    else Text(item.name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Text(item.name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) // two lines: long names read whole
                 }
                 if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 7.dp).clip(RoundedCornerShape(2.dp)))
             }
