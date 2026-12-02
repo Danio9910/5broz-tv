@@ -495,9 +495,13 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0 } }
-    // the controls step back while a window is open (their words would show through the glass)
-    LaunchedEffect(Unit) { ui.visible = false }
+    // the controls step back while a window is open (their words would show through the glass),
+    // and come back as they were when it closes
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val wasShowing = ui.visible
+        ui.visible = false
+        onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0; if (wasShowing) ui.visible = true }
+    }
     return if (wide) {
         val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.30f).dp.coerceIn(250.dp, 340.dp)
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
