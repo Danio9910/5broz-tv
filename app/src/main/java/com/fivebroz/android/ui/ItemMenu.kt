@@ -213,3 +213,57 @@ fun ActionSheet(title: String, items: List<SheetItem>, onDismiss: () -> Unit) {
         ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Ink900) { Box(Modifier.navigationBarsPadding()) { body() } }
     }
 }
+
+/**
+ * One episode's choices (a normal tap on a card): play it, pick its source, download it, mark it
+ * watched. The blurb shows on demand, so an unwatched episode isn't spoiled just by opening this.
+ * A bottom sheet on touch, a centred glass panel on TV — same shape as [ActionSheet].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EpisodeSheet(title: String, overview: String?, watched: Boolean, items: List<SheetItem>, onDismiss: () -> Unit) {
+    var showDesc by remember { mutableStateOf(watched) }
+    val body: @Composable () -> Unit = {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!overview.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                if (showDesc) {
+                    Text(overview, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Focusable({ showDesc = true }, shape = RoundedCornerShape(50), lift = 1f, ring = false) {
+                        Text(
+                            "اعرض الوصف",
+                            Modifier.background(C.Ink800, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            val first = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            items.forEachIndexed { i, it ->
+                Focusable({ onDismiss(); it.action() }, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1f, ring = false, focusRequester = if (i == 0) first else null) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (f) C.Ink700 else androidx.compose.ui.graphics.Color.Transparent).padding(horizontal = 6.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Ic(it.icon, 22.dp, if (it.on) C.Gold else C.Paper)
+                        Text(it.label, style = MaterialTheme.typography.bodyLarge, color = if (it.on) C.Gold else C.Paper)
+                    }
+                }
+            }
+        }
+    }
+    if (LocalIsTv.current) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+            Box(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(18.dp)).glass(RoundedCornerShape(18.dp), 1.7f).padding(top = 20.dp)) { body() }
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Ink900) { Box(Modifier.navigationBarsPadding()) { body() } }
+    }
+}

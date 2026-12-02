@@ -319,6 +319,14 @@ sleep 70; shot 16-hearing-end   # the whole file (2 min 16 s): it keeps up to th
 adb shell am force-stop $PKG; sleep 1
 adb shell "cat /data/local/tmp/5broz.xml | run-as $PKG sh -c 'cat > shared_prefs/5broz.xml'"
 adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 15; shot 18-series-detail
+# A normal tap on an episode opens its choices (play / choose source / download / mark watched).
+for k in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 0.8; done
+sleep 1; shot 18e-episode-list
+adb shell input tap $((W/2)) $((H*45/100)); sleep 2; shot 18f-episode-menu
+tap_text "اختيار المصدر"; sleep 8; shot 18g-episode-sources
+adb shell input keyevent 4; sleep 1
+for k in 1 2 3 4; do adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 350; sleep 0.6; done
+sleep 1
 tap_text "تشغيل"; sleep 70; shot 18a-series-playing
 adb shell input keyevent 131; sleep 4; shot 18b-episodes
 adb shell input keyevent 131; sleep 1; adb shell input keyevent 132; sleep 3; shot 18c-chat

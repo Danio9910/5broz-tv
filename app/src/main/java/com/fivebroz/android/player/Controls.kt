@@ -490,10 +490,10 @@ fun Modifier.pane(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape
  * the TV it steps aside to make room, on a phone the lines move beside the column.
  */
 @Composable
-fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier {
+fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi, wide: Boolean = false): Modifier {
     val isTv = com.fivebroz.android.ui.LocalIsTv.current
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val wide = isTv || cfg.screenWidthDp > cfg.screenHeightDp
+    // (landscape detection is done inline below; [wide] is the caller's panel-kind flag)
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     // the controls step back while a window is open (their words would show through the glass),
     // and come back as they were when it closes
@@ -502,8 +502,14 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
         ui.visible = false
         onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0; if (wasShowing) ui.visible = true }
     }
-    return if (wide) {
-        val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.30f).dp.coerceIn(250.dp, 340.dp)
+    return if (isTv || cfg.screenWidthDp > cfg.screenHeightDp) {
+        // Small windows: the film is the point, so the panel stays out of the way. The episodes
+        // panel ([wide]) needs a touch more room for its thumbnails; the rest are slimmer.
+        val w = if (wide) {
+            if (isTv) 270.dp else (cfg.screenWidthDp * 0.24f).dp.coerceIn(220.dp, 280.dp)
+        } else {
+            if (isTv) 210.dp else (cfg.screenWidthDp * 0.19f).dp.coerceIn(175.dp, 220.dp)
+        }
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
             .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
             .pane()
@@ -520,8 +526,8 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
 
 /** A small floating card by the buttons, for a handful of choices (speed, sound). */
 fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
-    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 380.dp)
-        .heightIn(max = 260.dp).pane().pointerInput(Unit) { detectTapGestures { } }
+    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 300.dp)
+        .heightIn(max = 230.dp).pane().pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
 private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
@@ -1386,7 +1392,7 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.episodesOpen = false } },
     ) {
-        Column(sideSlot(ui).padding(16.dp)) {
+        Column(sideSlot(ui, wide = true).padding(16.dp)) {
             Text("الحلقات", style = MaterialTheme.typography.titleLarge)
             VSpace(8.dp)
             if (seasons.size > 1) {

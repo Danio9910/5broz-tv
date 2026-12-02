@@ -163,6 +163,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     var resumeProgress by remember { mutableStateOf(0f) }
     var season by remember { mutableIntStateOf(1) }
     var sourcesFor by remember { mutableStateOf<Pair<String, String>?>(null) } // videoId to label
+    var episodeMenu by remember { mutableStateOf<Episode?>(null) } // a tapped episode: its choices
     var rating by remember { mutableIntStateOf(0) }
     var suggested by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
@@ -354,6 +355,32 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
             }
         }
     }
+
+    episodeMenu?.let { e ->
+        val watched = e.id in finished
+        val label = "م${e.season} ح${e.episode}" + if (e.title.isNotBlank()) " — ${e.title}" else ""
+        EpisodeSheet(
+            title = label,
+            overview = e.overview,
+            watched = watched,
+            items = buildList {
+                if (canPlay && available != false) {
+                    add(SheetItem(Icons.Play, "تشغيل") { play(e.id, epLabel(e), null) })
+                    add(SheetItem(Icons.Sources, "اختيار المصدر") { sourcesFor = e.id to epLabel(e) })
+                    if (!isTv && !com.fivebroz.android.data.Prefs.profileKids) {
+                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") {
+                            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e))
+                            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
+                        })
+                    }
+                }
+                if (!watched) add(SheetItem(Icons.Check, "علّمها مشاهدة") {
+                    scope.launch { Db.saveProgress(d.base.id, e.id, "series", d.base.name, d.base.poster, 1L, 1L); finished = finished + e.id; ItemEvents.resumeVersion++ }
+                })
+            },
+            onDismiss = { episodeMenu = null },
+        )
+    }
 }
 
 @Composable
@@ -513,7 +540,7 @@ private fun PhoneDetail(
                         }
                     }
                 }
-                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, g) { e -> play(e.id, epLabel(e), null) }
+                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, g) { e -> episodeMenu = e }
             }
             if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") {
                 VSpace(14.dp)
@@ -804,7 +831,7 @@ private fun TvDetail(
                 item("episodes") {
                     LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
-                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo) { play(e.id, epLabel(e), null) }
+                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo) { episodeMenu = e }
                         }
                     }
                 }
