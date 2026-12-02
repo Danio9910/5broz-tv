@@ -2465,7 +2465,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         // a small glass card in the corner; the paused picture stays in view around it
         Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 520.dp else 420.dp)
+                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 520.dp else 360.dp)
                     .pane().padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Text("متوقّف مؤقتاً", color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
@@ -2503,13 +2503,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     VSpace(4.dp)
                     Text(
                         soFar ?: "…",
-                        color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis,
+                        color = C.Paper.copy(alpha = 0.85f), style = if (isTv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, maxLines = if (isTv) 5 else 4, overflow = TextOverflow.Ellipsis,
                     )
                 } else if (ep == null) {
                     // a film's own summary is about its start, not its end
                     d?.base?.description?.takeIf { it.isNotBlank() }?.let {
                         VSpace(12.dp)
-                        Text(it, color = C.Paper.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                        Text(it, color = C.Paper.copy(alpha = 0.82f), style = if (isTv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, maxLines = if (isTv) 4 else 3, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 val cast = d?.people?.take(4)?.map { it.name }?.ifEmpty { null } ?: d?.cast?.take(4)

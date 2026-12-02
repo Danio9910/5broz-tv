@@ -510,8 +510,8 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier
 
 /** A small floating card by the buttons, for a handful of choices (speed, sound). */
 fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
-    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 320.dp)
-        .heightIn(max = 420.dp).pane().pointerInput(Unit) { detectTapGestures { } }
+    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 380.dp)
+        .heightIn(max = 260.dp).pane().pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
 private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
@@ -657,22 +657,28 @@ private fun SpeedPanel(ui: PlayerUi, a: PlayerActions) {
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.speedOpen = false } },
     ) {
-        Column(
-            floatCard().width(260.dp).verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("سرعة التشغيل", style = MaterialTheme.typography.titleLarge)
-            VSpace(6.dp)
-            speeds.forEach { sp ->
-                val o = SubOption(speedLabel(sp), ui.speed == sp) { a.setSpeed(sp) }
-                Focusable(
-                    { o.select(); ui.speedOpen = false },
-                    Modifier.fillMaxWidth(),
-                    RoundedCornerShape(10.dp),
-                    lift = 1.02f,
-                    focusRequester = if (ui.speed == sp) first else null,
-                    ring = false,
-                ) { f -> OptionRow(o, f) }
+        // one short row by the buttons: the film carries on in full around it
+        Column(floatCard().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text("سرعة التشغيل", Modifier.padding(start = 6.dp, bottom = 6.dp), color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                speeds.forEach { sp ->
+                    val on = ui.speed == sp
+                    Focusable(
+                        { a.setSpeed(sp); ui.speedOpen = false },
+                        shape = RoundedCornerShape(50),
+                        lift = 1.06f,
+                        focusRequester = if (on) first else null,
+                        ring = false,
+                    ) { f ->
+                        Text(
+                            speedLabel(sp),
+                            Modifier.background(if (f) C.Paper else if (on) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(50))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = if (f) C.Ink950 else C.Paper,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1343,7 +1349,7 @@ private fun MorePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
             rows.forEachIndexed { i, (icon, label, go) ->
                 Focusable({ ui.moreOpen = false; go() }, Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), lift = 1.02f, focusRequester = if (i == 0) first else null, ring = false) { f ->
                     Row(
-                        Modifier.fillMaxWidth().background(if (f) C.Paper else C.Ink800).padding(horizontal = 14.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().background(if (f) C.Paper else Color.White.copy(alpha = 0.07f)).padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
