@@ -462,7 +462,7 @@ fun posterWidth(): Dp = when {
     LocalIsTv.current -> 128.dp
     LocalIsTablet.current -> 138.dp
     else -> 108.dp
-} * (if (Prefs.profileKids) 1.22f else 1f) // kids get bigger, easier cards
+} * (if (Prefs.profileKids) (if (LocalIsTv.current) 1.08f else 1.22f) else 1f) // kids get bigger, easier cards (on TV a whole row must still fit)
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -511,6 +511,8 @@ fun PosterRow(
         val list = rememberEndless(items, more, rowState)
         LazyRow(
             state = rowState,
+            // a swipe lands on a whole card, like Netflix (no half-cut card at the edge)
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(rowState),
             contentPadding = PaddingValues(horizontal = gutter, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 10.dp),
         ) {

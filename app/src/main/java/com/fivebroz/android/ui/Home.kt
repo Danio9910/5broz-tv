@@ -69,6 +69,10 @@ import com.fivebroz.android.data.Preview
 import com.fivebroz.android.data.ResumeItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import java.util.Calendar
 
 /** Title artwork already looked up this session (null = the title has none). */
@@ -460,7 +464,10 @@ private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview)
     WarmResume(resume.firstOrNull())
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 6.dp))
+        val rowState = rememberLazyListState()
         LazyRow(
+            state = rowState,
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(rowState),
             contentPadding = PaddingValues(horizontal = g, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -534,23 +541,45 @@ private fun TvHome(
     }
 
     // The item under the remote drives the whole backdrop (Apple TV / Google TV feel).
-    var focused by remember { mutableStateOf(home.heroes.firstOrNull() ?: home.top10.firstOrNull()) }
-    var shown by remember { mutableStateOf(focused) }
-    LaunchedEffect(focused) {
-        delay(260) // don't flash every card while the remote is held down
-        shown = focused
-        focused?.let { Api.prefetchDetail(it.type, it.id) }
+    // Written on every card the remote passes, read only here (not in composition): moving
+    // along a row doesn't redraw the whole screen, only the picture once the remote settles.
+    val focusedState = remember { mutableStateOf(home.heroes.firstOrNull() ?: home.top10.firstOrNull()) }
+    var shown by remember { mutableStateOf(focusedState.value) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { focusedState.value }.collectLatest { f ->
+            delay(260) // don't flash every card while the remote is held down
+            shown = f
+            f?.let { Api.prefetchDetail(it.type, it.id) }
+        }
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
     val defaultSpec = LocalBringIntoViewSpec.current
-    // Rows snap so the focused row sits at the same height every time.
-    val titleRoom = with(LocalDensity.current) { 72.dp.toPx() }
-    val pinTop = remember(titleRoom) {
+    // Netflix-style: the list moves a whole row at a time, so the focused row (with its heading)
+    // always sits in the same place and the row above is gone entirely, not left as a cut sliver.
+    val listState = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val pinTop = remember {
         object : BringIntoViewSpec {
-            // Keep the row heading visible above the focused card.
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - titleRoom
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+        }
+    }
+    fun rowFocus(key: String): Modifier = Modifier.padding(top = 8.dp).onFocusChanged { st ->
+        if (!st.hasFocus) return@onFocusChanged
+        scrollJob?.cancel()
+        scrollJob = scope.launch {
+            val ease = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            // the first row: back to the very top (any notice above it shows again)
+            val firstKey = if (resume.isNotEmpty()) "resume" else if (home.top10.isNotEmpty()) "top10" else "row0"
+            if (key == firstKey || (key == "onthisday" && resume.isEmpty())) {
+                val back = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.offset
+                if (back != null) { if (back != 0) listState.animateScrollBy(back.toFloat(), ease) } else listState.animateScrollToItem(0)
+                return@launch
+            }
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@launch
+            if (info.offset != 0) listState.animateScrollBy(info.offset.toFloat(), ease)
         }
     }
 
@@ -578,7 +607,7 @@ private fun TvHome(
             // Info for the focused title.
             if (onTab != null) Box(Modifier.padding(top = 22.dp)) { HomeTabs(tab, onTab, g) }
             Column(
-                Modifier.fillMaxWidth(0.46f).height(if (onTab != null) 238.dp else 268.dp).padding(start = g, top = if (onTab != null) 22.dp else 48.dp),
+                Modifier.fillMaxWidth(0.46f).height(if (onTab != null) 196.dp else 226.dp).padding(start = g, top = if (onTab != null) 16.dp else 40.dp),
             ) {
                 val p = shown
                 if (p != null) {
@@ -590,7 +619,7 @@ private fun TvHome(
                             logo = l
                         }
                     }
-                    TitleArt(p.name, logo, 104.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 40.sp), original = p.original)
+                    TitleArt(p.name, logo, 80.dp, 380.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 40.sp), original = p.original)
                     VSpace(12.dp)
                     Meta(listOf(if (p.type == "series") "مسلسل" else "فيلم", p.year, p.badge))
                     if (!p.description.isNullOrBlank()) {
@@ -606,7 +635,16 @@ private fun TvHome(
                 }
             }
             CompositionLocalProvider(LocalBringIntoViewSpec provides pinTop) {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 200.dp)) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f)
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Brush.verticalGradient(0f to Color.Transparent, (8.dp.toPx() / size.height) to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                        },
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 400.dp),
+                ) {
                     item("health") { HealthNotice(g) }
                     var firstDone = false
                     fun claim(): FocusRequester? = if (!firstDone) { firstDone = true; first } else null
@@ -614,37 +652,37 @@ private fun TvHome(
                     if (resume.isNotEmpty()) {
                         val fr = claim()
                         item("resume") {
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
+                            Box(rowFocus("resume")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                                 WarmResume(resume.firstOrNull())
                                 TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr) { p ->
-                                    focused = p
+                                    focusedState.value = p
                                     // the card under the remote is the likely next play: get its sources ready
                                     resume.firstOrNull { it.item.id == p.id }?.let { com.fivebroz.android.player.StreamPrefetch.warm(ctx, it.item.type, it.videoId) }
                                 }
-                            }
+                            } }
                         }
                     }
-                    item("onthisday") { OnThisDayCard(g, onOpen) }
+                    item("onthisday") { Box(rowFocus("onthisday")) { OnThisDayCard(g, onOpen) } }
                     if (home.top10.isNotEmpty()) {
                         val fr = claim()
                         item("top10") {
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                                TvPosterRow(top10Title(kids, family), home.top10, onOpen, g, fr, ranked = true) { focused = it }
-                            }
+                            Box(rowFocus("top10")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
+                                TvPosterRow(top10Title(kids, family), home.top10, onOpen, g, fr, ranked = true) { focusedState.value = it }
+                            } }
                         }
                     }
                     home.rows.forEachIndexed { i, row ->
                         val fr = claim()
                         item("row$i", contentType = if (row.style == "wide") "wide-row" else "row") {
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                                if (row.style == "wide") TvWideRow(row.title, row.items, emptyList(), onOpen, g, fr, more = row.more) { focused = it }
-                                else TvPosterRow(row.title, row.items, onOpen, g, fr, more = row.more) { focused = it }
-                            }
+                            Box(rowFocus("row$i")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
+                                if (row.style == "wide") TvWideRow(row.title, row.items, emptyList(), onOpen, g, fr, more = row.more) { focusedState.value = it }
+                                else TvPosterRow(row.title, row.items, onOpen, g, fr, more = row.more) { focusedState.value = it }
+                            } }
                         }
                         if (i == 1 && home.genres.isNotEmpty()) item("genres") {
-                            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
+                            Box(rowFocus("genres")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                                 GenreRow(home.genres, g) { LocalGenreNav.value?.invoke(it) }
-                            }
+                            } }
                         }
                     }
                 }
