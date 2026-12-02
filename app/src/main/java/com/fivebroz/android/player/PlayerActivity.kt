@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -250,8 +252,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 if (subView.visibility != want) subView.visibility = want
                 // with the subtitle panel open: the lines move to the part of the screen it leaves
                 // free, and a sample line stands in while nobody speaks, so a change shows at once
-                val side = if (ui.subsOpen) ui.subsPanelPx else 0
+                // any window on the right: the lines move into the free part; on the TV the film
+                // itself steps aside (there's room to spare), on a phone it keeps its size
+                val side = ui.subsPanelPx
                 if (subView.paddingRight != side) subView.setPadding(0, 0, side, 0)
+                val squeeze = if (isTv) side else 0
+                if (playerView.paddingRight != squeeze) playerView.setPadding(0, 0, squeeze, 0)
                 val sampleOn = ui.subsOpen && !ui.syncOpen
                 if ((subClock.sample != null) != sampleOn) subClock.sample = if (sampleOn) "هذا شكل الترجمة\u0001This is how the subtitles look" else null
                 // with the controls showing, the lines rise above them instead of sitting on the bar
@@ -2456,18 +2462,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private fun PauseScreen() {
         val d = pageDetail
         val ep = allEpisodes.firstOrNull { it.id == args.videoId }
-        Box(
-            Modifier.fillMaxSize().background(
-                // dark where the text sits (the right, in Arabic), fading toward the picture
-                Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.9f)),
-            ),
-        ) {
+        // a small glass card in the corner; the paused picture stays in view around it
+        Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.align(Alignment.CenterStart).padding(horizontal = if (isTv) 72.dp else 36.dp).widthIn(max = 560.dp),
+                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 520.dp else 420.dp)
+                    .pane().padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Text("متوقّف مؤقتاً", color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
-                VSpace(12.dp)
-                com.fivebroz.android.ui.TitleArt(args.name, logo, if (isTv) 96.dp else 70.dp, 340.dp, MaterialTheme.typography.headlineMedium)
+                VSpace(8.dp)
+                com.fivebroz.android.ui.TitleArt(args.name, logo, if (isTv) 64.dp else 46.dp, 260.dp, MaterialTheme.typography.titleLarge)
                 if (ep != null) {
                     VSpace(10.dp)
                     Text(
@@ -2583,15 +2586,19 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                             val nextEp = remember(args.queueIds) { allEpisodes.firstOrNull { it.id == args.queueIds.firstOrNull() } }
                             val ring = remember { androidx.compose.animation.core.Animatable(0f) }
                             LaunchedEffect(Unit) { ring.animateTo(1f, androidx.compose.animation.core.tween(10_000, easing = androidx.compose.animation.core.LinearEasing)) }
+                            // a glass card in the corner; the credits keep playing in full around it
                             Box(Modifier.fillMaxSize()) {
-                                nextEp?.thumbnail?.let { th ->
-                                    com.fivebroz.android.ui.Img(th.replace("/w300/", "/w1280/"), Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f })
-                                }
-                                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.35f), 1f to Color.Black.copy(alpha = 0.88f))))
-                                Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, end = 56.dp, bottom = 56.dp).widthIn(max = 560.dp)) {
+                                Column(
+                                    Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 460.dp else 380.dp)
+                                        .pane().padding(16.dp),
+                                ) {
+                                    nextEp?.thumbnail?.let { th ->
+                                        com.fivebroz.android.ui.Img(th, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)))
+                                        VSpace(10.dp)
+                                    }
                                     Text("الحلقة الجاية", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelLarge)
-                                    VSpace(6.dp)
-                                    com.fivebroz.android.ui.TitleArt(title, logo, 64.dp, 300.dp, MaterialTheme.typography.headlineMedium)
+                                    VSpace(4.dp)
+                                    com.fivebroz.android.ui.TitleArt(title, logo, 40.dp, 220.dp, MaterialTheme.typography.titleLarge)
                                     VSpace(8.dp)
                                     Text(nextEp?.let { "الموسم ${it.season}، الحلقة ${it.episode}" + (it.title.takeIf { t -> t.isNotBlank() }?.let { t -> " — $t" } ?: "") } ?: o.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     VSpace(18.dp)
@@ -2620,7 +2627,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                             val fr = remember { FocusRequester() }
                             LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
                             Column(
-                                Modifier.align(Alignment.Center).background(C.Ink900.copy(alpha = 0.94f), RoundedCornerShape(18.dp)).padding(28.dp),
+                                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).pane().padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text("هل ما زلت تشاهد؟", style = MaterialTheme.typography.titleLarge)

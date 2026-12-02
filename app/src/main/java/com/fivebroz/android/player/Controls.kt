@@ -472,14 +472,55 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
     }
 }
 
+/**
+ * The glass every player window is made of: dark enough that its words read over a bright
+ * scene, see-through enough that the film is still there behind it.
+ */
+fun Modifier.pane(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp)): Modifier = this
+    .clip(shape)
+    .background(Color(0xFF141519).copy(alpha = 0.74f), shape)
+    .background(Color.White.copy(alpha = 0.04f), shape)
+    .border(0.6.dp, Color.White.copy(alpha = 0.2f), shape)
+
+/**
+ * Where a window with a list sits: a narrow column on the right (TV, tablet, a phone held
+ * sideways) or the lower part of the screen (a phone held upright). The film stays in view; on
+ * the TV it steps aside to make room, on a phone the lines move beside the column.
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi): Modifier {
+    val isTv = com.fivebroz.android.ui.LocalIsTv.current
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = isTv || cfg.screenWidthDp > cfg.screenHeightDp
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ui.subsPanelPx = 0 } }
+    return if (wide) {
+        val w = if (isTv) 380.dp else (cfg.screenWidthDp * 0.36f).dp.coerceIn(280.dp, 380.dp)
+        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
+            .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
+            .pane()
+            .pointerInput(Unit) { detectTapGestures { } }
+    } else {
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.42f).padding(8.dp)
+            .onGloballyPositioned { ui.subsPanelPx = 0 }
+            .pane()
+            .pointerInput(Unit) { detectTapGestures { } }
+    }
+}
+
+/** A small floating card by the buttons, for a handful of choices (speed, sound). */
+fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
+    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 320.dp)
+        .heightIn(max = 420.dp).pane().pointerInput(Unit) { detectTapGestures { } }
+
 @Composable
 private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.tvChoices = emptyList() } },
     ) {
         Column(
-            Modifier.align(Alignment.Center).width(340.dp).glass(RoundedCornerShape(16.dp), 1.6f).padding(20.dp),
+            Modifier.align(Alignment.Center).width(340.dp).pane().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("أي تلفزيون؟", style = MaterialTheme.typography.titleLarge)
@@ -613,12 +654,11 @@ private fun SpeedPanel(ui: PlayerUi, a: PlayerActions) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.speedOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(300.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
-                .verticalScroll(rememberScrollState()).padding(22.dp),
+            floatCard().width(260.dp).verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("سرعة التشغيل", style = MaterialTheme.typography.titleLarge)
@@ -856,25 +896,15 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     }
     fun langOf(key: String?) = langs.firstOrNull { l -> l.files.any { it.key == key } }
     Box(
-        // light, so the film and its lines stay in view; it stays open until closed on purpose
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f))
-            .pointerInput(Unit) { detectTapGestures { } },
+        // no veil: the film and its lines stay in view (and the controls under it still answer);
+        // it stays open until closed on purpose
+        Modifier.fillMaxSize(),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // a side panel on the TV and on a phone held sideways (the lines move left of it)
-            val side = isTv || maxWidth > maxHeight
-            val shape = if (side) RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp) else RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-            val sheet = if (side) {
-                Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(if (isTv) 440.dp else minOf(400.dp, maxWidth * 0.5f))
-            } else {
-                Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().heightIn(max = maxHeight * 0.6f)
-            }
             Column(
-                sheet.glass(shape, 1.9f)
-                    .onGloballyPositioned { ui.subsPanelPx = if (side) it.size.width else 0 }
-                    .pointerInput(Unit) { detectTapGestures { } }
+                sideSlot(ui)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = if (isTv) 28.dp else 10.dp),
+                    .padding(horizontal = 10.dp, vertical = if (isTv) 18.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val l = langs.firstOrNull { it.code == lang }
@@ -1130,10 +1160,7 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
             .focusable(),
     ) {
         Column(
-            Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight()
-                .then(if (isTv) Modifier.width(520.dp) else Modifier.fillMaxWidth(0.5f).widthIn(min = 300.dp))
-                .background(Brush.horizontalGradient(0f to Color.Transparent, 0.12f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.88f)))
-                .padding(start = 28.dp, end = 16.dp, top = if (isTv) 18.dp else 10.dp, bottom = 8.dp),
+            sideSlot(ui).padding(start = 14.dp, end = 12.dp, top = if (isTv) 16.dp else 10.dp, bottom = 8.dp),
         ) {
             Text(
                 if (isTv) "وقّف على الجملة اللي تسمعها الحين واضغط موافق · يمين ويسار نص ثانية" else "اضغط الجملة اللي تسمعها الحين",
@@ -1189,12 +1216,11 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
 private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
     var text by remember { mutableStateOf("") }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.chatOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
-                .pointerInput(Unit) { detectTapGestures { } }
+            sideSlot(ui)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1262,11 +1288,11 @@ private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.audioOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f)
+            floatCard().width(300.dp)
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1297,11 +1323,11 @@ private fun MorePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.moreOpen = false } },
     ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f).padding(22.dp),
+            sideSlot(ui).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("المزيد", style = MaterialTheme.typography.titleLarge)
@@ -1341,10 +1367,10 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
     val first = remember { FocusRequester() }
     LaunchedEffect(season) { runCatching { first.requestFocus() } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
+        Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.episodesOpen = false } },
     ) {
-        Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp).glass(androidx.compose.ui.graphics.RectangleShape, 1.6f).padding(22.dp)) {
+        Column(sideSlot(ui).padding(16.dp)) {
             Text("الحلقات", style = MaterialTheme.typography.titleLarge)
             VSpace(8.dp)
             if (seasons.size > 1) {
@@ -1412,11 +1438,11 @@ private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     LaunchedEffect(Unit) { ui.visible = false }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.45f to Color.Black.copy(alpha = 0.75f), 1f to Color.Black.copy(alpha = 0.95f)))
             .pointerInput(Unit) { detectTapGestures { ui.tabsOpen = null } },
     ) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (isTv) 52.dp else 20.dp, vertical = if (isTv) 44.dp else 18.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (isTv) 24.dp else 8.dp).pane()
+                .padding(horizontal = if (isTv) 28.dp else 14.dp, vertical = if (isTv) 22.dp else 12.dp)
                 .pointerInput(Unit) { detectTapGestures { } },
             verticalArrangement = Arrangement.spacedBy(if (isTv) 22.dp else 14.dp),
         ) {
