@@ -739,11 +739,15 @@ object Db {
         val p = pid ?: throw IllegalStateException("اختر ملفك أولاً.")
         val now = Instant.now()
         fun objs(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        // the date it carries from where it came (Stremio/Trakt), never one in the future
+        fun at(o: JSONObject, fallback: Instant): String =
+            (o.optString("at").takeIf { it.isNotBlank() && it != "null" }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                ?.takeIf { it.isBefore(now) } ?: fallback).toString()
         upsertMany(
             "library_items", "profile_id,meta_id",
             objs(library).map {
                 JSONObject().put("profile_id", p).put("meta_id", it.getString("id")).put("type", it.optString("type", "movie"))
-                    .put("name", it.optString("name")).put("poster", it.opt("poster") ?: JSONObject.NULL).put("added_at", now.toString())
+                    .put("name", it.optString("name")).put("poster", it.opt("poster") ?: JSONObject.NULL).put("added_at", at(it, now))
             },
         )
         // finished first, then the paused ones on top (an episode can't be both)
@@ -753,7 +757,7 @@ object Db {
                 JSONObject().put("profile_id", p).put("meta_id", it.getString("metaId")).put("video_id", it.getString("videoId"))
                     .put("type", it.optString("type", "movie")).put("name", it.optString("name")).put("poster", it.opt("poster") ?: JSONObject.NULL)
                     .put("position_sec", 1).put("duration_sec", 1).put("finished", true)
-                    .put("updated_at", now.minusSeconds(86400L * 30 + i).toString())
+                    .put("updated_at", at(it, now.minusSeconds(86400L * 30 + i)))
             },
         )
         upsertMany(
@@ -762,7 +766,7 @@ object Db {
                 JSONObject().put("profile_id", p).put("meta_id", it.getString("metaId")).put("video_id", it.getString("videoId"))
                     .put("type", it.optString("type", "movie")).put("name", it.optString("name")).put("poster", it.opt("poster") ?: JSONObject.NULL)
                     .put("position_sec", it.optLong("position")).put("duration_sec", it.optLong("duration")).put("finished", false)
-                    .put("updated_at", now.minusSeconds(i.toLong()).toString())
+                    .put("updated_at", at(it, now.minusSeconds(86400L * 30 + i)))
             },
         )
     }

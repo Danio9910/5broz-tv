@@ -68,8 +68,13 @@ object Importer {
                 val name = it.optString("name")
                 val poster = it.optString("poster").takeIf { p -> p.startsWith("http") }
                 val st = it.optJSONObject("state") ?: JSONObject()
+                // Stremio's own dates, so the order stays what it was there (what you watched last is
+                // first in «كمّل», not whatever its id happens to sort as)
+                fun time(s: String?) = s?.takeIf { it.isNotBlank() && !it.startsWith("1970") }?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                val added = time(it.optString("_ctime")) ?: time(it.optString("_mtime"))
+                val seen = time(st.optString("lastWatched")) ?: time(it.optString("_mtime")) ?: added
                 if (!it.optBoolean("removed") && !it.optBoolean("temp")) {
-                    library.put(JSONObject().put("id", id).put("type", type).put("name", name).put("poster", poster ?: JSONObject.NULL))
+                    library.put(JSONObject().put("id", id).put("type", type).put("name", name).put("poster", poster ?: JSONObject.NULL).put("at", added?.toString() ?: JSONObject.NULL))
                 }
                 val offset = st.optLong("timeOffset") / 1000
                 val duration = st.optLong("duration") / 1000
@@ -77,11 +82,11 @@ object Importer {
                 if (offset > 30 && duration > 0 && offset < duration * 0.92) {
                     progress.put(
                         JSONObject().put("metaId", id).put("videoId", video).put("type", type).put("name", name)
-                            .put("poster", poster ?: JSONObject.NULL).put("position", offset).put("duration", duration),
+                            .put("poster", poster ?: JSONObject.NULL).put("position", offset).put("duration", duration).put("at", seen?.toString() ?: JSONObject.NULL),
                     )
                 }
                 if (type == "movie" && (st.optInt("timesWatched") > 0 || st.optInt("flaggedWatched") == 1)) {
-                    watched.put(JSONObject().put("metaId", id).put("videoId", id).put("type", type).put("name", name).put("poster", poster ?: JSONObject.NULL))
+                    watched.put(JSONObject().put("metaId", id).put("videoId", id).put("type", type).put("name", name).put("poster", poster ?: JSONObject.NULL).put("at", seen?.toString() ?: JSONObject.NULL))
                 }
             }
             // the addons too, like Nuvio does (Stremio's own built-in ones are left out)
