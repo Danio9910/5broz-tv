@@ -336,7 +336,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     }
 
     if (isTv) {
-        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, extras)
+        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it }, extras)
         sourcesFor?.let { (vid, label) ->
             SourcesSidePanel(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
                 sourcesFor = null
@@ -346,7 +346,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     } else {
         PhoneDetail(
             m, saved, finished, resumeVideo, resumeProgress, season, { season = it }, available,
-            ::play, toggleSaved, openSources, onOpen, onBack, extras,
+            ::play, toggleSaved, openSources, onOpen, onBack, { episodeMenu = it }, extras,
         )
         sourcesFor?.let { (vid, label) ->
             SourcesSheet(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
@@ -415,6 +415,7 @@ private fun PhoneDetail(
     openSources: () -> Unit,
     onOpen: (Preview) -> Unit,
     onBack: () -> Unit,
+    onEpisode: (Episode) -> Unit,
     x: Extras,
 ) {
     val d = m.d
@@ -540,7 +541,7 @@ private fun PhoneDetail(
                         }
                     }
                 }
-                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, g) { e -> episodeMenu = e }
+                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, g) { e -> onEpisode(e) }
             }
             if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") {
                 VSpace(14.dp)
@@ -740,6 +741,7 @@ private fun TvDetail(
     toggleSaved: () -> Unit,
     openSources: () -> Unit,
     onOpen: (Preview) -> Unit,
+    onEpisode: (Episode) -> Unit,
     x: Extras,
 ) {
     val d = m.d
@@ -831,7 +833,7 @@ private fun TvDetail(
                 item("episodes") {
                     LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
-                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo) { episodeMenu = e }
+                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo) { onEpisode(e) }
                         }
                     }
                 }
