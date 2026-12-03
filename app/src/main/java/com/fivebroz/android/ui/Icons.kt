@@ -45,6 +45,7 @@ object Icons {
     val Tonight = line("tonight", "M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z")
     val Back = line("back", "M5 12h14", "M13 6l6 6-6 6") // RTL: back points right
     val Close = line("close", "M6 6l12 12", "M18 6 6 18")
+    val Filter = line("filter", "M4 7h9", "M17 7h3", "M4 17h3", "M11 17h9", "M15 5v4", "M9 15v4")
     val ChevronDown = line("chevron", "M6 9l6 6 6-6")
     val Join = line("join", "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "M10 17l5-5-5-5", "M15 12H3")
 

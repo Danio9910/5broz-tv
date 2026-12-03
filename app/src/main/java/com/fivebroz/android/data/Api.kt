@@ -57,7 +57,7 @@ data class CastMember(val id: String, val name: String, val character: String?, 
 
 /** Library filters; null = any. */
 data class Browse(
-    val type: String? = null, // movie | series | anime
+    val type: String? = null, // movie | series | anime | cartoon | doc
     val genre: String? = null, // film genre id ("-": series only)
     val tvgenre: String? = null, // series genre id ("-": films only)
     val from: Int? = null,
@@ -65,7 +65,28 @@ data class Browse(
     val lang: String? = null,
     val country: String? = null, // ISO code, or "gulf"
     val sort: String = "popular", // popular | new | top
-)
+    val rating: Int? = null, // at least (6, 7, 8)
+    val runtime: String? = null, // films: short | mid | long
+    val family: Boolean = false,
+    val dub: Boolean = false, // has a copy with Arabic sound
+    val ready: Boolean = false, // plays at once (already on Real-Debrid)
+) {
+    /** How many things are picked (the sort order doesn't count). */
+    val count: Int
+        get() = listOfNotNull(type, genre ?: tvgenre, from ?: to, lang ?: country, rating, runtime).size +
+            listOf(family, dub, ready).count { it }
+
+    /** As query parameters; [prefix] keeps them apart from a search's own. */
+    fun query(prefix: String = "", withSort: Boolean = true): String = buildString {
+        fun add(k: String, v: Any?) { if (v != null) append("&$prefix$k=${java.net.URLEncoder.encode(v.toString(), "UTF-8")}") }
+        add("type", type); add("genre", genre); add("tvgenre", tvgenre); add("from", from); add("to", to)
+        add("lang", lang); add("country", country); add("rating", rating); add("runtime", runtime)
+        if (family) add("family", 1)
+        if (dub) add("dub", 1)
+        if (ready) add("ready", 1)
+        if (withSort && sort != "popular") add("sort", sort)
+    }
+}
 
 data class Row(val title: String, val items: List<Preview>, val style: String? = null, val more: String? = null)
 
@@ -248,9 +269,10 @@ object Api {
      * A sentence ("فيلم يضحّك قصير للعيال") is understood as a request, not a title.
      * Returns the results and, when it was understood that way, how it was read.
      */
-    suspend fun searchAsk(q: String): Pair<List<Preview>, String?> {
+    suspend fun searchAsk(q: String, f: Browse = Browse()): Pair<List<Preview>, String?> {
         val sentence = q.trim().split(Regex("\\s+")).size >= 3
-        val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (sentence) "&ask=1" else ""}")
+        val filters = f.query(prefix = "x", withSort = false) + (if (f.ready) houseParam() else "")
+        val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (sentence) "&ask=1" else ""}$filters")
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
     }
 
@@ -304,18 +326,7 @@ object Api {
 
     /** One page of the library; every filter optional (see [Browse]). */
     suspend fun browse(f: Browse, page: Int): List<Preview> = try {
-        val q = buildString {
-            append("$B/api/home?browse=1&page=$page")
-            f.type?.let { append("&type=$it") }
-            f.genre?.let { append("&genre=${enc(it)}") }
-            f.tvgenre?.let { append("&tvgenre=${enc(it)}") }
-            f.from?.let { append("&from=$it") }
-            f.to?.let { append("&to=$it") }
-            f.lang?.let { append("&lang=$it") }
-            f.country?.let { append("&country=$it") }
-            if (f.sort != "popular") append("&sort=${f.sort}")
-            append(kidsParam())
-        }
+        val q = "$B/api/home?browse=1&page=$page" + f.query() + kidsParam() + (if (f.ready) houseParam() else "")
         Net.getObj(q).optJSONArray("results").mapObjects(::parsePreview)
     } catch (_: Exception) {
         emptyList()

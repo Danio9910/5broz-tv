@@ -714,6 +714,33 @@ object Db {
         }
     }
 
+    /** Per title: being watched now, seen before, and when last touched (for «قائمتي»'s filters). */
+    data class WatchState(val watching: Boolean, val seen: Boolean, val last: Long)
+
+    suspend fun watchState(): Map<String, WatchState> {
+        val p = pid ?: return emptyMap()
+        return try {
+            val rows = select("watch_progress?select=meta_id,finished,position_sec,updated_at&profile_id=eq.${q(p)}&order=updated_at.desc&limit=5000")
+            val out = HashMap<String, WatchState>()
+            for (i in 0 until rows.length()) {
+                val r = rows.optJSONObject(i) ?: continue
+                val id = r.str("meta_id") ?: continue
+                val fin = r.bool("finished")
+                val mid = !fin && r.optInt("position_sec", 0) >= 30
+                val t = runCatching { Instant.parse(r.optString("updated_at")).toEpochMilli() }.getOrDefault(0L)
+                val o = out[id]
+                out[id] = WatchState(
+                    watching = (o?.watching ?: false) || mid,
+                    seen = (o?.seen ?: false) || fin,
+                    last = maxOf(o?.last ?: 0L, t),
+                )
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     suspend fun inLibrary(metaId: String): Boolean {
         val p = pid ?: return false
         return try {

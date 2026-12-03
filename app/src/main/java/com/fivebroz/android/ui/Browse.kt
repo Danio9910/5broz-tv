@@ -2,6 +2,7 @@ package com.fivebroz.android.ui
 
 import kotlinx.coroutines.launch
 import com.fivebroz.android.data.Prefs
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ private fun PosterGrid(
     onOpen: (Preview) -> Unit,
     header: (@Composable () -> Unit)? = null,
     onNearEnd: (() -> Unit)? = null, // endless: asked for more as the end comes into view
+    progress: ((Preview) -> Float?)? = null,
 ) {
     val w = posterWidth()
     val g = gutter()
@@ -71,7 +73,7 @@ private fun PosterGrid(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(items, key = { it.id }) { Poster(it, w, onClick = { onOpen(it) }) }
+        items(items, key = { it.id }) { Poster(it, w, onClick = { onOpen(it) }, progress = progress?.invoke(it)) }
     }
 }
 
@@ -117,33 +119,39 @@ private fun BackDot(onBack: () -> Unit) {
     }
 }
 
-// ---------------------------------------------------------------- the library's filters
+// ---------------------------------------------------------------- filters (search & browse)
 
 private class Pick(val label: String, val apply: (Browse) -> Browse, val on: (Browse) -> Boolean)
 
 private val THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
-private fun decade(label: String, from: Int, to: Int) = Pick(label, { it.copy(from = from, to = to) }, { it.from == from && it.to == to })
+private fun years(label: String, from: Int?, to: Int?) = Pick(label, { it.copy(from = from, to = to) }, { it.from == from && it.to == to })
 
-private val TYPES = listOf(
-    Pick("أفلام", { it.copy(type = "movie") }, { it.type == "movie" }),
-    Pick("مسلسلات", { it.copy(type = "series") }, { it.type == "series" }),
-    Pick("أنمي", { it.copy(type = "anime") }, { it.type == "anime" }),
-)
+private fun typePicks(kids: Boolean) = buildList {
+    add(Pick("أفلام", { it.copy(type = "movie") }, { it.type == "movie" }))
+    add(Pick("مسلسلات", { it.copy(type = "series") }, { it.type == "series" }))
+    if (!kids) {
+        add(Pick("أنمي", { it.copy(type = "anime") }, { it.type == "anime" }))
+        add(Pick("كرتون", { it.copy(type = "cartoon") }, { it.type == "cartoon" }))
+        add(Pick("وثائقي", { it.copy(type = "doc") }, { it.type == "doc" }))
+    }
+}
 
 private val YEARS = listOf(
-    decade("هالسنة", THIS_YEAR, THIS_YEAR),
-    decade("من 2020", 2020, THIS_YEAR),
-    decade("عقد 2010", 2010, 2019),
-    decade("عقد 2000", 2000, 2009),
-    decade("التسعينات", 1990, 1999),
-    decade("الثمانينات", 1980, 1989),
-    decade("السبعينات", 1970, 1979),
-    decade("الستينات", 1960, 1969),
-    decade("الخمسينات", 1950, 1959),
-    decade("الأربعينات", 1940, 1949),
-    decade("الثلاثينات", 1930, 1939),
-    decade("العشرينات (1920)", 1920, 1929),
+    years("هالسنة", THIS_YEAR, THIS_YEAR),
+    years("من 2020", 2020, THIS_YEAR),
+    years("2010 – 2019", 2010, 2019),
+    years("2000 – 2009", 2000, 2009),
+    years("التسعينات", 1990, 1999),
+    years("قبل 1990", null, 1989),
+)
+
+private val RATINGS = listOf(6, 7, 8).map { r -> Pick("$r وفوق", { it.copy(rating = r) }, { it.rating == r }) }
+
+private val RUNTIMES = listOf(
+    Pick("أقل من ساعة ونص", { it.copy(runtime = "short") }, { it.runtime == "short" }),
+    Pick("ساعة ونص لساعتين", { it.copy(runtime = "mid") }, { it.runtime == "mid" }),
+    Pick("أكثر من ساعتين", { it.copy(runtime = "long") }, { it.runtime == "long" }),
 )
 
 private fun lang(label: String, l: String) = Pick(label, { it.copy(lang = l, country = null) }, { it.lang == l && it.country == null })
@@ -153,9 +161,9 @@ private val PLACES = listOf(
     lang("عربي", "ar"),
     country("خليجي", "gulf"),
     country("مصري", "EG", "ar"),
+    lang("تركي", "tr"),
     lang("كوري", "ko"),
     lang("ياباني", "ja"),
-    lang("تركي", "tr"),
     lang("هندي", "hi"),
     lang("صيني", "zh"),
     lang("إسباني", "es"),
@@ -173,54 +181,59 @@ private fun genrePicks(kids: Boolean) = (if (kids) KIDS_GENRES else GENRES).map 
     Pick(gn.label, { it.copy(genre = gn.movie ?: "-", tvgenre = gn.tv ?: "-") }, { it.genre == (gn.movie ?: "-") && it.tvgenre == (gn.tv ?: "-") })
 }
 
-/** The words for what's picked: "أفلام، كوري، التسعينات". */
-private fun describe(f: Browse, kids: Boolean): String {
-    val parts = listOfNotNull(
-        TYPES.firstOrNull { it.on(f) }?.label,
-        genrePicks(kids).firstOrNull { it.on(f) }?.label,
-        PLACES.firstOrNull { it.on(f) }?.label,
-        YEARS.firstOrNull { it.on(f) }?.label,
-        SORTS.firstOrNull { it.on(f) && f.sort != "popular" }?.label,
-    )
-    return if (parts.isEmpty()) "كل شي، الأشهر أول" else parts.joinToString("، ")
+/** One section: "الكل" first; picking the chosen one again un-picks it. */
+private fun section(title: String, picks: List<Pick>, f: Browse, clear: (Browse) -> Browse, set: (Browse) -> Unit, all: Boolean = true) =
+    FSection(title, buildList {
+        if (all) add(FOpt("الكل", picks.none { it.on(f) }) { set(clear(f)) })
+        picks.forEach { p -> add(FOpt(p.label, p.on(f)) { set(if (p.on(f)) clear(f) else p.apply(f)) }) }
+    })
+
+private val clearType: (Browse) -> Browse = { it.copy(type = null) }
+private val clearGenre: (Browse) -> Browse = { it.copy(genre = null, tvgenre = null) }
+private val clearYears: (Browse) -> Browse = { it.copy(from = null, to = null) }
+private val clearRating: (Browse) -> Browse = { it.copy(rating = null) }
+private val clearPlace: (Browse) -> Browse = { it.copy(lang = null, country = null) }
+private val clearRuntime: (Browse) -> Browse = { it.copy(runtime = null) }
+
+private fun browseSections(f: Browse, kids: Boolean, sorting: Boolean, set: (Browse) -> Unit) = buildList {
+    add(section("النوع", typePicks(kids), f, clearType, set))
+    add(section("التصنيف", genrePicks(kids), f, clearGenre, set))
+    add(section("سنة الإنتاج", YEARS, f, clearYears, set))
+    add(section("التقييم", RATINGS, f, clearRating, set))
+    if (!kids) add(section("البلد واللغة", PLACES, f, clearPlace, set))
+    add(section("مدة الفيلم", RUNTIMES, f, clearRuntime, set))
+    if (sorting) add(section("الترتيب", SORTS, f, { it.copy(sort = "popular") }, set, all = false))
 }
 
-/**
- * Optional filters over the whole library: five quiet buttons; one opens its choices under
- * it. Nothing picked = everything, most popular first.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun Filters(f: Browse, kids: Boolean, onChange: (Browse) -> Unit) {
-    var open by remember { mutableStateOf<String?>(null) }
-    val groups = listOf(
-        Triple("النوع", TYPES, { b: Browse -> b.copy(type = null) }),
-        Triple("التصنيف", genrePicks(kids), { b: Browse -> b.copy(genre = null, tvgenre = null) }),
-        Triple("البلد واللغة", PLACES, { b: Browse -> b.copy(lang = null, country = null) }),
-        Triple("الفترة", YEARS, { b: Browse -> b.copy(from = null, to = null) }),
-        Triple("الترتيب", SORTS, { b: Browse -> b.copy(sort = "popular") }),
-    )
-    androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        groups.forEach { (name, picks, _) ->
-            val chosen = picks.firstOrNull { it.on(f) }?.takeIf { name != "الترتيب" || f.sort != "popular" }
-            Chip(chosen?.label ?: name, chosen != null || open == name) { open = if (open == name) null else name }
-        }
-        if (f != Browse()) Chip("مسح", false) { onChange(Browse()); open = null }
-    }
-    val g = groups.firstOrNull { it.first == open } ?: return
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (g.first != "الترتيب") Chip("الكل", g.second.none { it.on(f) }) { onChange(g.third(f)); open = null }
-        g.second.forEach { p ->
-            Chip(p.label, p.on(f)) { onChange(if (p.on(f)) g.third(f) else p.apply(f)); open = null }
-        }
-    }
+private fun browseToggles(f: Browse, kids: Boolean, set: (Browse) -> Unit) = buildList {
+    add(FToggle("يشتغل فوراً", "جاهز على حسابنا، بدون انتظار", f.ready) { set(f.copy(ready = !f.ready)) })
+    add(FToggle("مدبلج عربي", "فيه نسخة بصوت عربي", f.dub) { set(f.copy(dub = !f.dub)) })
+    if (!kids) add(FToggle("مناسب للعائلة", "تصنيفه العمري يناسب الكل", f.family) { set(f.copy(family = !f.family)) })
+}
+
+private fun browsePresets(kids: Boolean, set: (Browse) -> Unit) = if (kids) listOf(
+    FPreset("كرتون مدبلج", "رسوم متحركة بصوت عربي") { set(Browse(dub = true, genre = "16", tvgenre = "16")) },
+    FPreset("أفلام كرتون", "الأشهر الحين") { set(Browse(type = "movie", genre = "16", tvgenre = "-")) },
+) else listOf(
+    FPreset("سهرة عائلية", "أفلام للعائلة تقييمها 7 وفوق") { set(Browse(type = "movie", family = true, rating = 7)) },
+    FPreset("كرتون مدبلج", "رسوم متحركة بصوت عربي") { set(Browse(type = "cartoon", dub = true)) },
+    FPreset("عربي جديد", "أحدث الأفلام والمسلسلات العربية") { set(Browse(lang = "ar", sort = "new")) },
+    FPreset("يشتغل فوراً", "جاهز بدون أي انتظار") { set(Browse(ready = true)) },
+)
+
+/** What's picked, as removable chips. */
+private fun browseChips(f: Browse, kids: Boolean, sorting: Boolean, set: (Browse) -> Unit) = buildList {
+    fun from(picks: List<Pick>, clear: (Browse) -> Browse) = picks.firstOrNull { it.on(f) }?.let { add(FChip(it.label) { set(clear(f)) }) }
+    from(typePicks(kids), clearType)
+    from(genrePicks(kids), clearGenre)
+    from(YEARS, clearYears)
+    f.rating?.let { add(FChip("تقييم $it وفوق") { set(clearRating(f)) }) }
+    from(PLACES, clearPlace)
+    from(RUNTIMES, clearRuntime)
+    if (f.ready) add(FChip("يشتغل فوراً") { set(f.copy(ready = false)) })
+    if (f.dub) add(FChip("مدبلج عربي") { set(f.copy(dub = false)) })
+    if (f.family) add(FChip("للعائلة") { set(f.copy(family = false)) })
+    if (sorting && f.sort != "popular") SORTS.firstOrNull { it.on(f) }?.let { add(FChip(it.label) { set(f.copy(sort = "popular")) }) }
 }
 
 private data class Genre(val label: String, val movie: String?, val tv: String?)
@@ -276,7 +289,8 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     LaunchedEffect(filters) { LibraryFilters.last = filters; pages.next() }
     // Typed or spoken on a phone that's this TV's remote.
     LaunchedEffect(RemoteSearch.text) { RemoteSearch.text?.let { q = it; RemoteSearch.text = null } }
-    LaunchedEffect(q) {
+    var showFilters by remember { mutableStateOf(false) }
+    LaunchedEffect(q, filters) {
         val term = q.trim()
         if (term.length < 2) {
             results = emptyList()
@@ -289,7 +303,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         quote = null
         if (term.split(Regex("\\s+")).size >= 3) launch { quote = Api.quote(term) }
         val (list, read) = try {
-            Api.searchAsk(term)
+            Api.searchAsk(term, filters)
         } catch (_: Exception) {
             emptyList<Preview>() to null
         }
@@ -326,8 +340,15 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                     }
                 }
             }
+            FilterBar(
+                browseChips(filters, kids, sorting = !typing) { filters = it },
+                onOpen = { showFilters = true },
+                onClear = { filters = Browse() },
+                modifier = Modifier.padding(top = 12.dp),
+            )
             val msg = when {
                 searching -> "نبحث…"
+                typing && results.isEmpty() && filters.count > 0 -> "ما فيه نتيجة لـ«${q.trim()}» بهالفلاتر. جرّب تشيل واحد منها."
                 typing && results.isEmpty() -> "ما لقينا «${q.trim()}». جرّب اسم ثاني أو اوصف اللي تبيه."
                 typing && understood != null -> "فهمنا: $understood"
                 else -> null
@@ -348,19 +369,29 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                         }
                     }
                 }
-                SectionTitle("تصفّح كل شي", Modifier.padding(top = 18.dp, bottom = 8.dp))
-                Filters(filters, kids) { filters = it }
                 SectionTitle(
                     when {
                         !pages.started -> "…"
                         pages.items.isEmpty() -> "ما فيه شي بهالاختيار. جرّب تشيل واحد من الفلاتر."
-                        else -> describe(filters, kids)
+                        filters.count == 0 && filters.sort == "popular" -> "الأشهر الحين"
+                        else -> "${pages.items.size}${if (pages.done) "" else "+"} عنوان"
                     },
-                    Modifier.padding(top = 22.dp),
+                    Modifier.padding(top = 18.dp),
                 )
             }
         }
     })
+    if (showFilters) {
+        FilterPanel(
+            title = "الفلاتر",
+            sections = browseSections(filters, kids, sorting = !typing) { filters = it },
+            toggles = browseToggles(filters, kids) { filters = it },
+            presets = browsePresets(kids) { filters = it },
+            active = filters.count,
+            onClear = { filters = Browse() },
+            onClose = { showFilters = false },
+        )
+    }
 }
 
 @Composable
@@ -381,34 +412,160 @@ private fun Chip(label: String, selected: Boolean, onRemove: (() -> Unit)? = nul
     }
 }
 
+/** What «قائمتي» shows: which tab, and each tab's own filters (kept while the app is open). */
+private data class LibFilter(val kind: String? = null, val status: String? = null, val sort: String = "added", val text: String = "") {
+    val count get() = listOfNotNull(kind, status).size
+}
+
+private object LibraryView {
+    var tab = "saved"
+    var saved = LibFilter()
+    var watching = LibFilter(sort = "recent")
+}
+
+/** Arabic letters folded so «احمد» finds «أحمد». */
+private fun fold(s: String) = s.lowercase()
+    .replace(Regex("[\u064B-\u0652]"), "")
+    .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه')
+
+private val KINDS = listOf("movie" to "أفلام", "series" to "مسلسلات")
+private val STATUSES = listOf("new" to "ما بديته", "watching" to "أتابعه", "seen" to "شفته")
+
 @Composable
 fun LibraryScreen(onOpen: (Preview) -> Unit) {
     var saved by remember { mutableStateOf<List<Preview>?>(null) }
     var resume by remember { mutableStateOf<List<ResumeItem>>(emptyList()) }
+    var state by remember { mutableStateOf<Map<String, Db.WatchState>>(emptyMap()) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { saved = null }
     LaunchedEffect(ItemEvents.libraryVersion, ItemEvents.resumeVersion) { saved = null }
     LaunchedEffect(saved == null) {
         if (saved == null) {
             resume = Db.continueWatching()
+            state = Db.watchState()
             saved = Db.library()
         }
     }
+
+    var tab by remember { mutableStateOf(LibraryView.tab) }
+    var lf by remember(tab) { mutableStateOf(if (tab == "saved") LibraryView.saved else LibraryView.watching) }
+    LaunchedEffect(tab, lf) {
+        LibraryView.tab = tab
+        if (tab == "saved") LibraryView.saved = lf else LibraryView.watching = lf
+    }
+    var showFilters by remember { mutableStateOf(false) }
 
     val s = saved
     if (s == null) return Centered("…")
     if (s.isEmpty() && resume.isEmpty()) {
         return Centered("قائمتك فارغة. اضغط «+ قائمتي» في صفحة أي عنوان ليظهر هنا.")
     }
-    PosterGrid(s, onOpen, header = {
-        Column {
+    val prog = remember(resume) { resume.associate { it.item.id to it.progress } }
+    val base = if (tab == "saved") s else resume.map { it.item }
+    val shown = remember(base, lf, state) {
+        val t = fold(lf.text.trim())
+        var l = base.filter { p ->
+            (lf.kind == null || p.type == lf.kind) &&
+                (t.isEmpty() || fold(p.name).contains(t) || fold(p.original ?: "").contains(t)) &&
+                when (lf.status) {
+                    "new" -> state[p.id] == null
+                    "watching" -> state[p.id]?.watching == true
+                    "seen" -> state[p.id]?.let { it.seen && !it.watching } == true
+                    else -> true
+                }
+        }
+        val ar = java.text.Collator.getInstance(java.util.Locale("ar"))
+        l = when (lf.sort) {
+            "oldest" -> l.reversed()
+            "az" -> l.sortedWith { a, b -> ar.compare(a.name, b.name) }
+            "recent" -> if (tab == "saved") l.sortedByDescending { state[it.id]?.last ?: 0L } else l
+            "almost" -> l.sortedByDescending { prog[it.id] ?: 0f }
+            else -> l
+        }
+        l
+    }
+    val sorts = if (tab == "saved") {
+        listOf("added" to "آخر إضافة", "oldest" to "أقدم إضافة", "recent" to "آخر مشاهدة", "az" to "أبجدي")
+    } else {
+        listOf("recent" to "آخر مشاهدة", "almost" to "الأقرب للنهاية", "az" to "أبجدي")
+    }
+    val defaultSort = sorts.first().first
+    val set: (LibFilter) -> Unit = { lf = it }
+    val chips = buildList {
+        lf.kind?.let { k -> add(FChip(KINDS.first { it.first == k }.second) { set(lf.copy(kind = null)) }) }
+        lf.status?.let { st -> add(FChip(STATUSES.first { it.first == st }.second) { set(lf.copy(status = null)) }) }
+        if (lf.sort != defaultSort) sorts.firstOrNull { it.first == lf.sort }?.let { add(FChip(it.second) { set(lf.copy(sort = defaultSort)) }) }
+    }
+
+    PosterGrid(shown, onOpen, progress = if (tab == "watching") ({ p -> prog[p.id] }) else null, header = {
+        Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             PageTitle("قائمتي")
-            if (resume.isNotEmpty()) {
-                PosterRow("متابعة المشاهدة", resume.map { it.item }, onOpen, 0.dp, progress = { i -> resume.getOrNull(i)?.progress })
+            Segmented(
+                listOf("saved" to "المحفوظة", "watching" to "تابع المشاهدة"),
+                mapOf("saved" to s.size, "watching" to resume.size),
+                tab,
+            ) { tab = it }
+            Row(
+                Modifier.fillMaxWidth().widthIn(max = 640.dp).padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!LocalIsTv.current) {
+                    Field(lf.text, { set(lf.copy(text = it)) }, "دوّر في ${if (tab == "saved") "قائمتك" else "اللي تتابعه"}", {}, Modifier.weight(1f), center = false)
+                }
             }
-            if (s.isNotEmpty() && resume.isNotEmpty()) SectionTitle("المحفوظة", Modifier.padding(vertical = 6.dp))
+            FilterBar(chips, onOpen = { showFilters = true }, onClear = { set(LibFilter(sort = defaultSort, text = lf.text)) }, modifier = Modifier.padding(top = 10.dp))
+            Text(
+                when {
+                    shown.isEmpty() && base.isNotEmpty() -> "ما فيه شي بهالاختيار."
+                    shown.isEmpty() -> if (tab == "saved") "ما حفظت شي بعد." else "ما تتابع شي الحين."
+                    else -> "${shown.size} عنوان"
+                },
+                Modifier.padding(top = 12.dp),
+                color = C.Muted,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     })
+    if (showFilters) {
+        FilterPanel(
+            title = if (tab == "saved") "فلترة قائمتي" else "فلترة تابع المشاهدة",
+            sections = buildList {
+                add(FSection("النوع", listOf(FOpt("الكل", lf.kind == null) { set(lf.copy(kind = null)) }) +
+                    KINDS.map { (k, label) -> FOpt(label, lf.kind == k) { set(lf.copy(kind = if (lf.kind == k) null else k)) } }))
+                if (tab == "saved") add(FSection("الحالة", listOf(FOpt("الكل", lf.status == null) { set(lf.copy(status = null)) }) +
+                    STATUSES.map { (k, label) -> FOpt(label, lf.status == k) { set(lf.copy(status = if (lf.status == k) null else k)) } }))
+                add(FSection("الترتيب", sorts.map { (k, label) -> FOpt(label, lf.sort == k) { set(lf.copy(sort = k)) } }))
+            },
+            active = lf.count + (if (lf.sort != defaultSort) 1 else 0),
+            onClear = { set(LibFilter(sort = defaultSort, text = lf.text)) },
+            onClose = { showFilters = false },
+        )
+    }
+}
+
+/** Two (or more) tabs in one rounded track; each shows how many it holds. */
+@Composable
+private fun Segmented(options: List<Pair<String, String>>, counts: Map<String, Int>, selected: String, onPick: (String) -> Unit) {
+    Row(
+        Modifier.background(C.Ink800, RoundedCornerShape(50)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (k, label) ->
+            val on = k == selected
+            Focusable({ onPick(k) }, shape = RoundedCornerShape(50), lift = 1.03f, ring = false) { f ->
+                Row(
+                    Modifier.background(if (on) C.Paper else if (f) C.Ink600 else Color.Transparent, RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(label, color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge)
+                    counts[k]?.let { Text("$it", color = if (on) C.Ink950.copy(alpha = 0.55f) else C.Muted, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+    }
 }
 
 /** Large page heading, clear of the status bar on phones. */
