@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -530,11 +531,13 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi, wide: Boo
         // the film, inside the TV's safe area, as tall as what it holds. The film keeps its size.
         val w = if (isTv) PANEL_TV else (cfg.screenWidthDp * 0.27f).dp.coerceIn(230.dp, 268.dp)
         val edge = if (isTv) 36.dp else 12.dp
+        val edgePx = with(androidx.compose.ui.platform.LocalDensity.current) { edge.roundToPx() }
         Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight)
-            .padding(end = edge, top = if (isTv) 28.dp else 10.dp, bottom = if (isTv) 28.dp else 10.dp)
+            // physical right (an Arabic layout's "end" is the left)
+            .absolutePadding(right = edge, top = if (isTv) 26.dp else 10.dp, bottom = if (isTv) 26.dp else 10.dp)
             .width(w)
-            .heightIn(max = (cfg.screenHeightDp * if (isTv) 0.78f else 0.86f).dp)
-            .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
+            .heightIn(max = (cfg.screenHeightDp * if (isTv) 0.88f else 0.9f).dp)
+            .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap + edgePx }
             .pane()
             .pointerInput(Unit) { detectTapGestures { } }
     } else {
@@ -570,7 +573,7 @@ fun PanelType(content: @Composable () -> Unit) {
 
 /** A small floating card by the buttons, for a handful of choices (speed, sound). */
 fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
-    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 36.dp, bottom = 96.dp).widthIn(max = PANEL_TV)
+    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).absolutePadding(left = 36.dp, bottom = 96.dp).widthIn(max = PANEL_TV)
         .heightIn(max = 240.dp).pane().pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
