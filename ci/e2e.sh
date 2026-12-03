@@ -100,17 +100,24 @@ sleep 6; shot 1h3-clip-15
 adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300
 sleep 1
+# «قائمتي»: two tabs, a search inside, and the filter panel.
+tap_text "قائمتي"; sleep 4; shot 2j-library
+tap_text "تابع المشاهدة"; sleep 2; shot 2j2-library-watching
+tap_text "الفلاتر"; sleep 2; shot 2j3-library-filters
+adb shell input keyevent 4; sleep 1.5
 # Find a well-known, released film through search.
 tap_text "بحث"
 sleep 3
-# The library under the search field, with its optional filters.
+# Browsing under the search field, and the filter panel (quick picks, sections, on/off rows).
 sleep 3; shot 2l-library
-tap_text "البلد واللغة"; sleep 1.5; shot 2m-filter-open
-tap_text "كوري"; sleep 6; shot 2n-korean
+tap_text "الفلاتر"; sleep 2; shot 2m-filter-open
+tap_text "سهرة عائلية"; sleep 2; shot 2m2-filter-preset
+adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/4)) 400; sleep 1.5; shot 2m3-filter-lower
+tap_text "عرض النتائج"; sleep 8; shot 2n-filtered
 for k in 1 2 3 4 5 6 7; do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 0.8; done
 sleep 4; shot 2o-library-scrolled
 for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 0.3; done
-sleep 1; tap_text "مسح"; sleep 3
+sleep 1; tap_text "مسح الكل"; sleep 3
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml $OUT/ui-search.xml
 tap_text "@edit"
 sleep 2; shot 2a-after-tap
