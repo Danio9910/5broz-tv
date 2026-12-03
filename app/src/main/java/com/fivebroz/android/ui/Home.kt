@@ -776,7 +776,7 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
     if (tv) {
         Box(Modifier.padding(horizontal = g)) {
             Row(
-                Modifier.glass(RoundedCornerShape(50)).padding(4.dp),
+                Modifier.noSideEntry().glass(RoundedCornerShape(50)).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 TabNames.forEach { (key, name) ->

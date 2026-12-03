@@ -549,7 +549,7 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
 @Composable
 private fun Segmented(options: List<Pair<String, String>>, counts: Map<String, Int>, selected: String, onPick: (String) -> Unit) {
     Row(
-        Modifier.background(C.Ink800, RoundedCornerShape(50)).padding(4.dp),
+        Modifier.noSideEntry().background(C.Ink800, RoundedCornerShape(50)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (k, label) ->

@@ -1,5 +1,7 @@
 package com.fivebroz.android.ui
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.core.RepeatMode
@@ -85,6 +87,20 @@ import com.fivebroz.android.data.Profile
 
 /** Which way the remote last moved (+1 left, -1 right, 0 up/down): the next card tilts in from there. */
 object Dpad { var dir = 0f }
+
+/**
+ * A page's top bar on TV: reachable with up/down, never by a side press from the rows below
+ * (that would jump out of the row instead of reaching the side menu).
+ */
+fun Modifier.noSideEntry(): Modifier = this
+    .focusProperties {
+        onEnter = {
+            if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Left ||
+                requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Right
+            ) cancelFocusChange()
+        }
+    }
+    .focusGroup()
 
 /**
  * The one interactive surface used everywhere.

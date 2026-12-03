@@ -295,7 +295,6 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             // (Google TV / Netflix). Up from the first row reaches the page's top bar directly.
             val fm = androidx.compose.ui.platform.LocalFocusManager.current
             val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-            val railScope = androidx.compose.runtime.rememberCoroutineScope()
             val railFr = remember { androidx.compose.ui.focus.FocusRequester() }
             Box(
                 Modifier.fillMaxSize().padding(start = RAIL).onKeyEvent { e ->
@@ -309,10 +308,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
                     }
                     if (fm.moveFocus(dir)) return@onKeyEvent true
                     val towardRail = if (rtl) e.key == androidx.compose.ui.input.key.Key.DirectionRight else e.key == androidx.compose.ui.input.key.Key.DirectionLeft
-                    if (towardRail) {
-                        railOn = true
-                        railScope.launch { androidx.compose.runtime.withFrameNanos { }; runCatching { railFr.requestFocus() } }
-                    }
+                    if (towardRail) railOn = true // the rail takes focus once it is focusable (see TvRail)
                     true
                 },
             ) {
@@ -449,6 +445,8 @@ private fun TvRail(
     onProfile: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    // after the composition that made the items focusable, not before
+    androidx.compose.runtime.LaunchedEffect(on) { if (on && !open) runCatching { entry.requestFocus() } }
     val w by animateDpAsState(if (open) 230.dp else RAIL, tween(220), label = "rail")
     Column(
         Modifier
