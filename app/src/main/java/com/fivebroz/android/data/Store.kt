@@ -364,9 +364,8 @@ object Db {
         return try {
             select(
                 "watch_progress?select=meta_id,video_id,type,name,poster,position_sec,duration_sec" +
-                    "&profile_id=eq.${q(p)}&finished=eq.false&order=updated_at.desc&limit=20" +
-                    // left more than half a year ago: no longer «كمّل» (still in the library and history)
-                    "&updated_at=gte.${Instant.now().minusSeconds(183L * 86400)}",
+                    // all of it, however old (one card per title below), like Stremio's own row
+                    "&profile_id=eq.${q(p)}&finished=eq.false&position_sec=gte.30&order=updated_at.desc&limit=1000",
             ).mapObjects { r ->
                 val metaId = r.str("meta_id") ?: return@mapObjects null
                 val pos = r.optInt("position_sec", 0)
@@ -456,9 +455,9 @@ object Db {
         val p = pid ?: return false
         return try {
             Net.send(
-                "PATCH",
+                "DELETE",
                 "$URL/watch_progress?profile_id=eq.${q(p)}&meta_id=eq.${q(metaId)}&finished=eq.false",
-                JSONObject().put("position_sec", 0).toString(),
+                null,
                 headers + mapOf("Prefer" to "return=minimal"),
             )
             true
@@ -737,7 +736,7 @@ object Db {
     }
 
     /** What came over from Stremio / Nuvio: My List, where each thing stopped, what was finished. */
-    suspend fun importAll(library: JSONArray, progress: JSONArray, watched: JSONArray) {
+    suspend fun importAll(library: JSONArray, progress: JSONArray, watched: JSONArray, mirror: Boolean = false) {
         val p = pid ?: throw IllegalStateException("اختر ملفك أولاً.")
         val now = Instant.now()
         fun objs(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
@@ -771,6 +770,20 @@ object Db {
                     .put("updated_at", at(it, now.minusSeconds(86400L * 30 + i)))
             },
         )
+        if (!mirror) return
+        // Mirror: whatever this profile had here that isn't in the account it came from goes away.
+        // Done after everything above is saved, so a failed import never leaves the profile empty.
+        val keepTitles = objs(library).map { it.getString("id") }.toSet()
+        val keepVideos = (objs(watched) + objs(progress)).map { it.getString("videoId") }.toSet()
+        val hadTitles = select("library_items?select=meta_id&profile_id=eq.${q(p)}&limit=5000").mapObjects { it.str("meta_id") }
+        val hadVideos = select("watch_progress?select=video_id&profile_id=eq.${q(p)}&limit=20000").mapObjects { it.str("video_id") }
+        suspend fun drop(table: String, col: String, ids: List<String>) = ids.chunked(40).forEach { part ->
+            val list = part.joinToString(",") { "\"" + it.replace("\"", "") + "\"" }
+            Net.send("DELETE", "$URL/$table?profile_id=eq.${q(p)}&$col=in.(${q(list)})", null, headers + mapOf("Prefer" to "return=minimal"))
+        }
+        // an empty side from the other account is more likely a hiccup than the truth: leave that side alone
+        if (keepTitles.isNotEmpty()) drop("library_items", "meta_id", hadTitles.filter { it !in keepTitles })
+        if (keepVideos.isNotEmpty()) drop("watch_progress", "video_id", hadVideos.filter { it !in keepVideos })
     }
 
     suspend fun setInLibrary(item: Preview, saved: Boolean) {

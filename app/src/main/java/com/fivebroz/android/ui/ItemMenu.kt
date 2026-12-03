@@ -82,7 +82,8 @@ fun ItemMenuHost(onOpen: (Preview) -> Unit, content: @Composable () -> Unit) {
 @Composable
 private fun ItemMenu(item: Preview, onOpen: (Preview) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // the menu closes right after a choice: the work runs on past it
+    val scope = com.fivebroz.android.AppScope
     var saved by remember { mutableStateOf<Boolean?>(null) }
     var resume by remember { mutableStateOf(false) }
     LaunchedEffect(item.id) {

@@ -41,7 +41,7 @@ import org.json.JSONObject
  * 5broz and is not kept). Nuvio keeps its history on Trakt, so it comes through Trakt.
  */
 object Importer {
-    data class Got(val library: JSONArray, val progress: JSONArray, val watched: JSONArray, val addons: List<Pair<String, String>> = emptyList()) {
+    data class Got(val library: JSONArray, val progress: JSONArray, val watched: JSONArray, val addons: List<Pair<String, String>> = emptyList(), val mirror: Boolean = false) {
         val total get() = library.length() + progress.length() + watched.length() + addons.size
     }
 
@@ -79,7 +79,8 @@ object Importer {
                 val offset = st.optLong("timeOffset") / 1000
                 val duration = st.optLong("duration") / 1000
                 val video = st.optString("video_id").takeIf { v -> v.startsWith("tt") } ?: id
-                if (offset > 30 && duration > 0 && offset < duration * 0.92) {
+                val inContinue = !it.optBoolean("removed") || it.optBoolean("temp")
+                if (inContinue && offset > 30 && duration > 0 && offset < duration * 0.92) {
                     progress.put(
                         JSONObject().put("metaId", id).put("videoId", video).put("type", type).put("name", name)
                             .put("poster", poster ?: JSONObject.NULL).put("position", offset).put("duration", duration).put("at", seen?.toString() ?: JSONObject.NULL),
@@ -102,7 +103,7 @@ object Importer {
                     else url to (m?.optString("name")?.takeIf { it.isNotBlank() } ?: url)
                 }
             }.getOrDefault(emptyList())
-            return Got(library, progress, watched, addons)
+            return Got(library, progress, watched, addons, mirror = true)
         } finally {
             runCatching { Net.postObj("$STREMIO/logout", JSONObject().put("type", "Logout").put("authKey", key)) }
         }
@@ -123,7 +124,7 @@ object Importer {
 
     /** Returns how many addons were new to the house. */
     suspend fun save(g: Got): Int {
-        Db.importAll(g.library, g.progress, g.watched)
+        Db.importAll(g.library, g.progress, g.watched, g.mirror)
         if (g.addons.isEmpty()) return 0
         val have = Db.addonUrls().toSet()
         var n = 0

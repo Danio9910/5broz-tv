@@ -86,6 +86,8 @@ fun AppNav() {
     LocalGenreNav.value = { g -> nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
     LocalSeeAll.value = { title, more -> nav.navigate("more/${enc(more)}/${enc(title)}") }
     LocalClips.value = { nav.navigate("clips") }
+    // The update window: over whatever screen is open (not only the home page), once past the gate.
+    if (Prefs.gatePassed) UpdateCheck()
     @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
     androidx.compose.animation.SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedScope provides this) {
@@ -380,7 +382,6 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             },
         )
     }
-    UpdateCheck()
 }
 
 @Composable

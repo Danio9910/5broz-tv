@@ -147,22 +147,40 @@ fun UpdateCheck() {
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
+    // and every half hour while it stays open
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30 * 60_000L)
+            resumes++
+        }
+    }
     val asked = UpdateBus.requested
     LaunchedEffect(resumes, asked) {
         val manual = asked > 0 && UpdateBus.result == "…"
+        if (offer != null && !manual) return@LaunchedEffect // already showing
+        // Only a check that actually reached the site counts. Before, the time was noted first, so
+        // the first look (cut short a moment later when the app reported itself "resumed") made the
+        // next one think it had just checked: the window never came up by itself.
         if (!manual && System.currentTimeMillis() - lastCheck < 20 * 60_000L) return@LaunchedEffect
-        lastCheck = System.currentTimeMillis()
         // Test builds only check when the emulator test asks them to.
-        if (BuildConfig.DEBUG && !ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).getBoolean("test_update", false)) {
-            return@LaunchedEffect
+        val test = BuildConfig.DEBUG && ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).getBoolean("test_update", false)
+        if (BuildConfig.DEBUG && !test) return@LaunchedEffect
+        if (!manual) delay(1500) // let the app settle (and the network come up) after opening
+        var found: Api.AppVersion? = null
+        for (attempt in 0 until 4) {
+            found = Api.appVersion()
+            if (found != null) break
+            delay(if (attempt == 0) 5_000L else 20_000L) // the network may not be up yet
         }
-        var v = Api.appVersion() ?: run { if (manual) UpdateBus.result = "ما قدرنا نوصل للموقع، تأكد من النت."; return@LaunchedEffect }
+        var v = found ?: run { if (manual) UpdateBus.result = "ما قدرنا نوصل للموقع، تأكد من النت."; return@LaunchedEffect }
+        lastCheck = System.currentTimeMillis()
         if (BuildConfig.DEBUG) {
             // The emulator test can point the download at a deliberately slow file.
             ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).getString("test_update_url", null)
                 ?.let { v = v.copy(url = it) }
         }
-        if (v.code > Updater.installedCode(ctx) && v.url.isNotBlank()) {
+        val installed = if (test) 0L else Updater.installedCode(ctx)
+        if (v.code > installed && v.url.isNotBlank()) {
             offer = v
             state = Updater.state(ctx, v.code) // a download may already be running or finished
             if (manual) UpdateBus.result = null
