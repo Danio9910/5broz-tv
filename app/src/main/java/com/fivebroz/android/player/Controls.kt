@@ -94,6 +94,8 @@ class PlayerUi {
     var duration by mutableLongStateOf(0L)
     var buffered by mutableLongStateOf(0L)
     var flash by mutableStateOf<String?>(null)
+    /** A small, quiet line in the corner (things done for you, not asking anything). */
+    var note by mutableStateOf<String?>(null)
     var subsOpen by mutableStateOf(false)
     /** Picking the line being said, to fix the subtitle timing by ear. */
     var syncOpen by mutableStateOf(false)
@@ -255,8 +257,25 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             ),
     ) {
         // Buffering spinner even while controls are hidden.
-        if (ui.buffering && !ui.visible) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(46.dp), color = C.Paper, strokeWidth = 2.dp)
+        // only for a real wait: a short hiccup doesn't put a wheel over the film
+        var longWait by remember { mutableStateOf(false) }
+        LaunchedEffect(ui.buffering) { longWait = false; if (ui.buffering) { kotlinx.coroutines.delay(700); longWait = true } }
+        if (ui.buffering && longWait && !ui.visible) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = C.Paper.copy(alpha = 0.85f), strokeWidth = 2.dp)
+        }
+        AnimatedVisibility(
+            ui.note != null,
+            Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 26.dp),
+            enter = fadeIn(tween(220)), exit = fadeOut(tween(400)),
+        ) {
+            Row(
+                Modifier.background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Check, 14.dp, C.Gold)
+                Text(ui.note ?: "", color = C.Paper.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium)
+            }
         }
         ui.flash?.let { f ->
             Text(
@@ -428,12 +447,16 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         if (ui.tabsOpen != null) TabsSheet(ui, a, isTv)
-        if (ui.subsOpen) SubtitlePanel(ui, a, isTv)
-        if (ui.syncOpen) SyncByEar(ui, a, isTv)
-        if (ui.audioOpen) AudioPanel(ui, a)
-        if (ui.speedOpen) SpeedPanel(ui, a)
-        if (ui.moreOpen) MorePanel(ui, a, isTv)
-        if (ui.episodesOpen) EpisodesPanel(ui, a)
+        PanelType {
+            Box(Modifier.fillMaxSize()) {
+                if (ui.subsOpen) SubtitlePanel(ui, a, isTv)
+                if (ui.syncOpen) SyncByEar(ui, a, isTv)
+                if (ui.audioOpen) AudioPanel(ui, a)
+                if (ui.speedOpen) SpeedPanel(ui, a)
+                if (ui.moreOpen) MorePanel(ui, a, isTv)
+                if (ui.episodesOpen) EpisodesPanel(ui, a)
+            }
+        }
         // Above the controls so it stays reachable; on TV the OK key takes it while controls are hidden.
         if (ui.showSkipIntro && !ui.subsOpen && !ui.audioOpen && !ui.speedOpen && !ui.chatOpen) {
             Box(Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = if (ui.visible) 118.dp else 40.dp)) {
@@ -469,7 +492,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         ui.floaters.forEach { (id, e) -> androidx.compose.runtime.key(id) { Floater(id, e) { ui.floaters.removeAll { it.first == id } } } }
-        if (ui.chatOpen) ChatPanel(ui, a)
+        if (ui.chatOpen) PanelType { Box(Modifier.fillMaxSize()) { ChatPanel(ui, a) } }
         if (ui.tvChoices.isNotEmpty()) TvChoicePanel(ui, a)
     }
 }
@@ -503,14 +526,14 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi, wide: Boo
         onDispose { ui.subsPanelPx = 0; ui.bottomPanelPx = 0; if (wasShowing) ui.visible = true }
     }
     return if (isTv || cfg.screenWidthDp > cfg.screenHeightDp) {
-        // Small windows: the film is the point, so the panel stays out of the way. The episodes
-        // panel ([wide]) needs a touch more room for its thumbnails; the rest are slimmer.
-        val w = if (wide) {
-            if (isTv) 270.dp else (cfg.screenWidthDp * 0.24f).dp.coerceIn(220.dp, 280.dp)
-        } else {
-            if (isTv) 225.dp else (cfg.screenWidthDp * 0.20f).dp.coerceIn(185.dp, 230.dp)
-        }
-        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().padding(8.dp).width(w)
+        // One size for every window (subtitles, episodes, more, chat): a compact card floating over
+        // the film, inside the TV's safe area, as tall as what it holds. The film keeps its size.
+        val w = if (isTv) PANEL_TV else (cfg.screenWidthDp * 0.27f).dp.coerceIn(230.dp, 268.dp)
+        val edge = if (isTv) 36.dp else 12.dp
+        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight)
+            .padding(end = edge, top = if (isTv) 28.dp else 10.dp, bottom = if (isTv) 28.dp else 10.dp)
+            .width(w)
+            .heightIn(max = (cfg.screenHeightDp * if (isTv) 0.78f else 0.86f).dp)
             .onGloballyPositioned { ui.subsPanelPx = it.size.width + gap }
             .pane()
             .pointerInput(Unit) { detectTapGestures { } }
@@ -524,10 +547,31 @@ fun androidx.compose.foundation.layout.BoxScope.sideSlot(ui: PlayerUi, wide: Boo
     }
 }
 
+/** Width of every player window on a TV (the film stays the point). */
+val PANEL_TV = 270.dp
+
+/**
+ * The player's windows read a size smaller than the rest of the app: the window shrinks and
+ * everything in it shrinks with it, so nothing is squeezed.
+ */
+@Composable
+fun PanelType(content: @Composable () -> Unit) {
+    val t = MaterialTheme.typography
+    fun androidx.compose.ui.text.TextStyle.k(f: Float) = copy(fontSize = fontSize * f, lineHeight = if (lineHeight.isSp) lineHeight * f else lineHeight)
+    val small = remember(t) {
+        t.copy(
+            titleLarge = t.titleLarge.k(0.82f), titleMedium = t.titleMedium.k(0.86f), titleSmall = t.titleSmall.k(0.88f),
+            bodyLarge = t.bodyLarge.k(0.86f), bodyMedium = t.bodyMedium.k(0.88f), bodySmall = t.bodySmall.k(0.9f),
+            labelLarge = t.labelLarge.k(0.88f), labelMedium = t.labelMedium.k(0.9f), labelSmall = t.labelSmall.k(0.92f),
+        )
+    }
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = small, shapes = MaterialTheme.shapes, content = content)
+}
+
 /** A small floating card by the buttons, for a handful of choices (speed, sound). */
 fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
-    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 16.dp, bottom = 96.dp).widthIn(max = 300.dp)
-        .heightIn(max = 230.dp).pane().pointerInput(Unit) { detectTapGestures { } }
+    Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(start = 36.dp, bottom = 96.dp).widthIn(max = PANEL_TV)
+        .heightIn(max = 240.dp).pane().pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
 private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
@@ -1314,7 +1358,7 @@ private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
             .pointerInput(Unit) { detectTapGestures { ui.audioOpen = false } },
     ) {
         Column(
-            floatCard().width(300.dp)
+            floatCard()
                 .verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1392,41 +1436,64 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.episodesOpen = false } },
     ) {
-        Column(sideSlot(ui, wide = true).padding(16.dp)) {
-            Text("الحلقات", style = MaterialTheme.typography.titleLarge)
+        Column(sideSlot(ui, wide = true).padding(horizontal = 12.dp, vertical = 14.dp)) {
+            Text("الحلقات", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 4.dp))
             VSpace(8.dp)
             if (seasons.size > 1) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    seasons.forEach { s -> Pill(if (s == season) "✓ الموسم $s" else "الموسم $s") { season = s } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    seasons.forEach { s -> SeasonChip("الموسم $s", s == season) { season = s } }
                 }
                 VSpace(10.dp)
             }
-            androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(list.size) { i ->
                     val e = list[i]
                     val now = e.id == a.currentVideoId
                     Focusable(
                         { ui.episodesOpen = false; if (!now) a.playEpisode(e) },
-                        Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), lift = 1.02f,
+                        Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1.02f,
                         focusRequester = if (now || (current?.season != season && i == 0)) first else null, ring = false,
                     ) { f ->
+                        val ink = if (f) C.Ink950 else C.Paper
                         Row(
-                            Modifier.fillMaxWidth().background(if (f) C.Paper else if (now) C.Ink700 else C.Ink800).padding(8.dp),
+                            Modifier.fillMaxWidth()
+                                .background(if (f) C.Paper else if (now) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                                .padding(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(Modifier.width(112.dp).height(63.dp).background(C.Ink700, RoundedCornerShape(6.dp))) {
+                            Box(Modifier.width(92.dp).height(52.dp).clip(RoundedCornerShape(8.dp)).background(C.Ink700)) {
                                 e.thumbnail?.let { com.fivebroz.android.ui.Img(it, Modifier.fillMaxSize()) }
+                                if (now) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(C.Gold))
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text("${e.episode}. ${e.title}", color = if (f) C.Ink950 else C.Paper, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (now) Text("تشاهدها الآن", color = if (f) C.Ink950 else C.Gold, style = MaterialTheme.typography.labelMedium)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                // the number on its own line, so Arabic and digits never swap places
+                                Text(
+                                    if (now) "حلقة ${e.episode} · تشاهدها الآن" else "حلقة ${e.episode}",
+                                    color = if (f) C.Ink950.copy(alpha = 0.7f) else if (now) C.Gold else C.Muted,
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                )
+                                val name = e.title.takeIf { it.isNotBlank() && !it.matches(Regex("""(?i)(episode|حلقة)\s*\d+""")) }
+                                if (name != null) Text(name, color = ink, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SeasonChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
+        Text(
+            label,
+            Modifier.background(if (f) C.Paper else if (on) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            color = if (f) C.Ink950 else if (on) C.Paper else C.Muted,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

@@ -73,10 +73,33 @@ object TorrServer {
 
     private val VIDEO = Regex("""\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv)$""", RegexOption.IGNORE_CASE)
 
-    /** The file to play: the one the addon pointed at (0-based), else the largest video. */
-    fun pick(files: List<Triple<Int, String, Long>>, fileIdx: Int?): Triple<Int, String, Long>? {
+    /**
+     * The file to play. TorrServer numbers a torrent's files in its own (sorted) order, which is not
+     * always the torrent's order the addon's fileIdx counts in: in a season pack that put the next
+     * episode on screen under this one's number. So: the addon's file name first, then its size,
+     * then the episode written in the name (S09E15 / 9x15), and only then the index.
+     */
+    fun pick(
+        files: List<Triple<Int, String, Long>>,
+        fileIdx: Int?,
+        filename: String? = null,
+        size: Long? = null,
+        videoId: String? = null,
+    ): Triple<Int, String, Long>? {
+        val videos = files.filter { VIDEO.containsMatchIn(it.second) }.ifEmpty { files }
+        fun base(p: String) = p.substringAfterLast('/').lowercase()
+        filename?.let { n -> videos.firstOrNull { base(it.second) == base(n) } }?.let { return it }
+        size?.takeIf { it > 0 }?.let { sz -> videos.filter { it.third == sz }.singleOrNull() }?.let { return it }
+        val ep = videoId?.split(':')?.takeIf { it.size >= 3 }?.let { it[it.size - 2].toIntOrNull() to it.last().toIntOrNull() }
+        if (ep?.first != null && ep.second != null) {
+            val (se, e) = ep.first!! to ep.second!!
+            val rx = Regex("""(?i)(?:s0*$se[ ._-]*e0*$e|\b0*${se}x0*$e)(?!\d)""")
+            videos.filter { rx.containsMatchIn(base(it.second)) }.maxByOrNull { it.third }?.let { return it }
+        }
         val byIdx = fileIdx?.let { i -> files.firstOrNull { it.first == i + 1 } }?.takeIf { VIDEO.containsMatchIn(it.second) }
-        return byIdx ?: files.filter { VIDEO.containsMatchIn(it.second) }.maxByOrNull { it.third } ?: files.maxByOrNull { it.third }
+        // the index names another episode: don't trust it
+        val wrong = byIdx != null && ep?.second != null && Regex("""(?i)s\d+[ ._-]*e(\d+)""").find(base(byIdx.second))?.groupValues?.get(1)?.toIntOrNull()?.let { it != ep.second } == true
+        return byIdx.takeIf { !wrong } ?: videos.maxByOrNull { it.third }
     }
 
     fun playUrl(magnet: String, id: Int, name: String) =

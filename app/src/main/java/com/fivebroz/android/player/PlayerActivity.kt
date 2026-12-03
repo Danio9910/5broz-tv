@@ -257,8 +257,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 val side = ui.subsPanelPx
                 val under = ui.bottomPanelPx
                 if (subView.paddingRight != side || subView.paddingBottom != under) subView.setPadding(0, 0, side, under)
-                val squeeze = if (isTv) side else 0
-                if (playerView.paddingRight != squeeze || playerView.paddingBottom != under) playerView.setPadding(0, 0, squeeze, under)
+                // the film keeps its full size under a side window (it used to shrink and leave a black band)
+                if (playerView.paddingRight != 0 || playerView.paddingBottom != under) playerView.setPadding(0, 0, 0, under)
                 val sampleOn = ui.subsOpen && !ui.syncOpen
                 if ((subClock.sample != null) != sampleOn) subClock.sample = if (sampleOn) "هذا شكل الترجمة\u0001This is how the subtitles look" else null
                 // with the controls showing, the lines rise above them instead of sitting on the bar
@@ -1161,7 +1161,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun setSecondLanguage(on: Boolean) {
         com.fivebroz.android.data.Prefs.subSecond = on
-        reloadSubtitles()
+        // the second line rides on the first: redraw the words, the film keeps going
+        val en = SubSync.best(subs, currentFile) { it.isEnglish }
+        chooseSecond(if (on && en != null) SubFile("u:" + en.url, "English", emptyList(), url = en.url) else null)
     }
 
     /** Move the subtitles earlier or later: instant (SubClock draws them), the film keeps playing. */
@@ -1677,20 +1679,28 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (!changed) return@launch
             subPrimary = primary
             subRef = ref.takeIf { primary?.hash != true }
-            reloadSubtitles()
-            if (com.fivebroz.android.data.Prefs.subLang != "off") flash("تمت مزامنة الترجمة تلقائياً")
+            // Swap the words only: the picture and the sound never stop (a reload of the film here
+            // used to black the screen for up to a minute on a torrent).
+            val pickedByHand = choiceKey != null && primaryFile?.url != subPrimary?.url
+            if (primary == null || pickedByHand || userSubId == "hear" || (userSubId != null && userSubId != "ext")) return@launch
+            if (com.fivebroz.android.data.Prefs.subLang == "off") return@launch
+            val how = if (primary.hash) " — مطابقة لهذا الملف" else if (subRef != null) " — مضبوطة تلقائياً" else ""
+            primaryFile = SubFile("u:" + primary.url, "العربية$how", emptyList(), url = primary.url)
+            choiceKey = primaryFile!!.key
+            if (com.fivebroz.android.data.Prefs.subSecond && secondFile == null) {
+                SubSync.best(merged, file) { it.isEnglish }?.let { secondFile = SubFile("u:" + it.url, "English", emptyList(), url = it.url) }
+            }
+            loadChoice()
+            quietNote("الترجمة انضبطت على هذا الملف")
         }
     }
 
-    /** Re-applies the subtitle tracks without losing the place in the film. */
-    private fun reloadSubtitles() {
-        val p = player ?: return
-        val url = currentUrl ?: return
-        val pos = p.currentPosition
-        val playing = p.playWhenReady
-        p.setMediaItem(buildItem(url), pos)
-        p.playWhenReady = playing
-        p.prepare()
+    private var noteJob: Job? = null
+    /** Says quietly, in a corner, that something was done for you. */
+    private fun quietNote(text: String) {
+        ui.note = text
+        noteJob?.cancel()
+        noteJob = lifecycleScope.launch { delay(2600); ui.note = null }
     }
 
     private fun flash(text: String) {
@@ -1970,7 +1980,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     ?: if (elapsed > 6_000) ready.maxByOrNull { (_, st) -> st!!.peers } else null
                 if (pickIt != null) {
                     winner = pickIt.index; last = pickIt.value
-                    file = TorrServer.pick(last!!.files, candidates[race[winner]].fileIdx)
+                    file = candidates[race[winner]].let { c -> TorrServer.pick(last!!.files, c.fileIdx, c.filename, c.sizeBytes, args.videoId) }
                 }
                 if (winner < 0) {
                     val best = stats.filterNotNull().maxByOrNull { it.peers }

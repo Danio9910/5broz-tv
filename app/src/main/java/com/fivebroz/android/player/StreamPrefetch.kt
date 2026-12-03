@@ -47,7 +47,7 @@ object StreamPrefetch {
                             val best = stats.withIndex().filter { it.value != null && it.value!!.files.isNotEmpty() }
                                 .let { ok -> ok.firstOrNull { it.value!!.peers >= 3 } ?: ok.maxByOrNull { it.value!!.peers } }
                             if (best != null) {
-                                val f = TorrServer.pick(best.value!!.files, top[best.index].fileIdx)
+                                val f = top[best.index].let { c -> TorrServer.pick(best.value!!.files, c.fileIdx, c.filename, c.sizeBytes, videoId) }
                                 if (f != null) { preloaded = key; TorrServer.preload(magnets[best.index], f.first) }
                             }
                         }

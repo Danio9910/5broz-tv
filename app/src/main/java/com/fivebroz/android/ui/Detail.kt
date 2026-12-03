@@ -787,21 +787,22 @@ private fun TvDetail(
                             Text(d.base.description, style = MaterialTheme.typography.bodyLarge, color = C.Paper.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                         VSpace(22.dp)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // One quiet row: play is the only button with words; the rest are small
+                        // glass circles whose name shows under them while the remote is on them.
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (m.mainText != null && m.mainVideo != null) {
-                                GoldButton(m.mainText, { play(m.mainVideo, m.mainLabel, null) }, focusRequester = playFr, icon = Icons.Play)
+                                PlayPill(m.mainText, { play(m.mainVideo, m.mainLabel, null) }, playFr)
                             }
-                            GoldButton(
-                                if (saved) "في قائمتي" else "قائمتي", toggleSaved, filled = false,
-                                icon = if (saved) Icons.Check else Icons.Plus,
-                                focusRequester = if (m.mainText == null) playFr else null,
+                            CircleAction(
+                                if (saved) Icons.Check else Icons.Plus, if (saved) "في قائمتي" else "قائمتي", toggleSaved,
+                                on = saved, focusRequester = if (m.mainText == null) playFr else null,
                             )
-                            GoldButton(
-                                when (x.rating) { 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" }, { x.openSheet("rate") }, filled = false,
-                                icon = when (x.rating) { 1 -> Icons.ThumbUp; -1 -> Icons.ThumbDown; else -> Icons.Star },
+                            x.onTrailer?.let { CircleAction(Icons.Trailer, "الإعلان", it) }
+                            CircleAction(
+                                when (x.rating) { 1 -> Icons.ThumbUp; -1 -> Icons.ThumbDown; else -> Icons.Star },
+                                when (x.rating) { 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" }, { x.openSheet("rate") }, on = x.rating != 0,
                             )
-                            x.onTrailer?.let { GoldButton("الإعلان", it, filled = false, icon = Icons.Trailer) }
-                            GoldButton("المزيد", { x.openSheet("more") }, filled = false, icon = Icons.More)
+                            CircleAction(Icons.More, "المزيد", { x.openSheet("more") })
                         }
                         if (m.mainText != null) endsAtText(d.runtime, 0f, m.episodes.isNotEmpty())?.let {
                             VSpace(14.dp)
@@ -1002,5 +1003,45 @@ private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit,
                 }
             }
         }
+    }
+}
+
+/** The title page's play button on TV: a compact white pill, the one action with words. */
+@Composable
+private fun PlayPill(text: String, onClick: () -> Unit, fr: androidx.compose.ui.focus.FocusRequester?) {
+    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.05f, focusRequester = fr, ring = false) { f ->
+        Row(
+            Modifier.height(44.dp).background(if (f) C.Paper else C.Paper.copy(alpha = 0.9f)).padding(horizontal = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Ic(Icons.Play, 16.dp, C.Ink950)
+            Text(text, style = MaterialTheme.typography.labelLarge, color = C.Ink950, maxLines = 1)
+        }
+    }
+}
+
+/** A secondary action on TV: a small glass circle; its name appears under it while focused. */
+@Composable
+private fun CircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    on: Boolean = false,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Focusable(onClick, shape = CircleShape, lift = 1.1f, focusRequester = focusRequester, ring = false, onFocus = { focused = true }) { f ->
+            if (!f && focused) androidx.compose.runtime.SideEffect { focused = false }
+            Box(
+                Modifier.size(44.dp)
+                    .background(if (f) C.Paper else Color.White.copy(alpha = 0.12f), CircleShape)
+                    .border(0.8.dp, if (f) Color.Transparent else Color.White.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Ic(icon, 18.dp, if (f) C.Ink950 else if (on) C.Gold else C.Paper) }
+        }
+        val a by androidx.compose.animation.core.animateFloatAsState(if (focused) 1f else 0f, androidx.compose.animation.core.tween(160), label = "label")
+        Text(label, Modifier.graphicsLayer { alpha = a }, style = MaterialTheme.typography.labelSmall, color = C.Paper.copy(alpha = 0.85f), maxLines = 1)
     }
 }
