@@ -698,6 +698,15 @@ object Db {
     // ---------- my list ----------
 
     suspend fun library(): List<Preview> {
+        // test builds only: a few saved titles so the emulator run can see «قائمتي» and its filters
+        if (com.fivebroz.android.BuildConfig.DEBUG && java.io.File("/data/local/tmp/5broz-fake-library").exists()) {
+            return listOf(
+                Preview("tt0111161", "movie", "الخلاص من شاوشانك", "https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg"),
+                Preview("tt0903747", "series", "بريكنج باد", "https://image.tmdb.org/t/p/w500/ztkUQFLlC19CCMYHW9o1zWhJRNq.jpg"),
+                Preview("tt0108778", "series", "أصدقاء", "https://image.tmdb.org/t/p/w500/lMqqaErxkHLpRoR2byygKhpvCLp.jpg"),
+                Preview("tt0468569", "movie", "فارس الظلام", "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg"),
+            )
+        }
         val p = pid ?: return emptyList()
         return try {
             select("library_items?select=meta_id,type,name,poster&profile_id=eq.${q(p)}&order=added_at.desc")

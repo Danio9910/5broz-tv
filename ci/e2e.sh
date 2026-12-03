@@ -100,11 +100,13 @@ sleep 6; shot 1h3-clip-15
 adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*9/10)) 300
 sleep 1
-# «قائمتي»: two tabs, a search inside, and the filter panel.
+# «قائمتي»: two tabs, a search inside, and the filter panel (test builds show a few sample titles).
+adb shell "echo 1 > /data/local/tmp/5broz-fake-library; echo 1 > /data/local/tmp/5broz-fake-resume; chmod 644 /data/local/tmp/5broz-fake-*"
 tap_text "قائمتي"; sleep 4; shot 2j-library
 tap_text "تابع المشاهدة"; sleep 2; shot 2j2-library-watching
 tap_text "الفلاتر"; sleep 2; shot 2j3-library-filters
 adb shell input keyevent 4; sleep 1.5
+adb shell rm -f /data/local/tmp/5broz-fake-library /data/local/tmp/5broz-fake-resume
 # Find a well-known, released film through search.
 tap_text "بحث"
 sleep 3
