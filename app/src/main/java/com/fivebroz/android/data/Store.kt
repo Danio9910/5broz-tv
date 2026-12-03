@@ -811,8 +811,20 @@ object Db {
         // Done after everything above is saved, so a failed import never leaves the profile empty.
         val keepTitles = objs(library).map { it.getString("id") }.toSet()
         val keepVideos = (objs(watched) + objs(progress)).map { it.getString("videoId") }.toSet()
-        val hadTitles = select("library_items?select=meta_id&profile_id=eq.${q(p)}&limit=5000").mapObjects { it.str("meta_id") }
-        val hadVideos = select("watch_progress?select=video_id&profile_id=eq.${q(p)}&limit=20000").mapObjects { it.str("video_id") }
+        // the server hands out at most a thousand rows at a time: read them all, page by page
+        suspend fun all(path: String, col: String): List<String> {
+            val out = ArrayList<String>()
+            var from = 0
+            while (true) {
+                val page = select("$path&order=$col.asc&limit=1000&offset=$from").mapObjects { it.str(col) }
+                out += page
+                if (page.size < 1000) break
+                from += 1000
+            }
+            return out
+        }
+        val hadTitles = all("library_items?select=meta_id&profile_id=eq.${q(p)}", "meta_id")
+        val hadVideos = all("watch_progress?select=video_id&profile_id=eq.${q(p)}", "video_id")
         suspend fun drop(table: String, col: String, ids: List<String>) = ids.chunked(40).forEach { part ->
             val list = part.joinToString(",") { "\"" + it.replace("\"", "") + "\"" }
             Net.send("DELETE", "$URL/$table?profile_id=eq.${q(p)}&$col=in.(${q(list)})", null, headers + mapOf("Prefer" to "return=minimal"))

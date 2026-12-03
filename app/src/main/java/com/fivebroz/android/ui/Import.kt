@@ -32,6 +32,8 @@ import com.fivebroz.android.data.Db
 import com.fivebroz.android.data.Net
 import com.fivebroz.android.data.Prefs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,7 +43,7 @@ import org.json.JSONObject
  * 5broz and is not kept). Nuvio keeps its history on Trakt, so it comes through Trakt.
  */
 object Importer {
-    data class Got(val library: JSONArray, val progress: JSONArray, val watched: JSONArray, val addons: List<Pair<String, String>> = emptyList(), val mirror: Boolean = false) {
+    data class Got(val library: JSONArray, val progress: JSONArray, val watched: JSONArray, val addons: List<Pair<String, String>> = emptyList(), val mirror: Boolean = false, val episodes: Int = 0) {
         val total get() = library.length() + progress.length() + watched.length() + addons.size
     }
 
@@ -60,6 +62,7 @@ object Importer {
                 JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true),
             ).optJSONArray("result") ?: JSONArray()
             val library = JSONArray(); val progress = JSONArray(); val watched = JSONArray()
+            val seriesSeen = ArrayList<SeriesSeen>()
             for (i in 0 until items.length()) {
                 val it = items.optJSONObject(i) ?: continue
                 val id = it.optString("_id")
@@ -86,8 +89,25 @@ object Importer {
                             .put("poster", poster ?: JSONObject.NULL).put("position", offset).put("duration", duration).put("at", seen?.toString() ?: JSONObject.NULL),
                     )
                 }
-                if (type == "movie" && (st.optInt("timesWatched") > 0 || st.optInt("flaggedWatched") == 1)) {
+                // a film counts as seen when Stremio says so, or when it was watched (nearly) to the end
+                val movieSeen = st.optInt("timesWatched") > 0 || st.optInt("flaggedWatched") == 1 ||
+                    (duration > 0 && (offset >= duration * 0.92 || st.optLong("timeWatched") / 1000 >= duration * 0.85))
+                if (type == "movie" && movieSeen) {
                     watched.put(JSONObject().put("metaId", id).put("videoId", id).put("type", type).put("name", name).put("poster", poster ?: JSONObject.NULL).put("at", seen?.toString() ?: JSONObject.NULL))
+                }
+                // a series: which of its episodes were seen, packed by Stremio into one line (opened below)
+                val packed = st.optString("watched")
+                if (type == "series" && packed.count { c -> c == ':' } >= 2) {
+                    seriesSeen += SeriesSeen(id, name, poster, packed, seen?.toString(), st.optInt("flaggedWatched") == 1)
+                }
+            }
+            // every episode Stremio has as seen, marked here too (the episode in progress stays in progress)
+            val inProgress = (0 until progress.length()).mapNotNull { progress.optJSONObject(it)?.optString("videoId") }.toSet()
+            var episodes = 0
+            for ((s, eps) in StremioWatched.episodes(seriesSeen)) {
+                for (ep in eps) if (ep !in inProgress) {
+                    watched.put(JSONObject().put("metaId", s.id).put("videoId", ep).put("type", "series").put("name", s.name).put("poster", s.poster ?: JSONObject.NULL).put("at", s.at ?: JSONObject.NULL))
+                    episodes++
                 }
             }
             // the addons too, like Nuvio does (Stremio's own built-in ones are left out)
@@ -103,7 +123,7 @@ object Importer {
                     else url to (m?.optString("name")?.takeIf { it.isNotBlank() } ?: url)
                 }
             }.getOrDefault(emptyList())
-            return Got(library, progress, watched, addons, mirror = true)
+            return Got(library, progress, watched, addons, mirror = true, episodes = episodes)
         } finally {
             runCatching { Net.postObj("$STREMIO/logout", JSONObject().put("type", "Logout").put("authKey", key)) }
         }
@@ -156,7 +176,8 @@ fun ImportScreen(onBack: () -> Unit) {
                     val newAddons = Importer.save(g)
                     ItemEvents.libraryVersion++
                     ItemEvents.resumeVersion++
-                    result = "تم: ${g.library.length()} في قائمتي، ${g.progress.length()} تكمّلها من وين وقفت، ${g.watched.length()} شفتها قبل" +
+                    result = "تم: ${g.library.length()} في قائمتي، ${g.progress.length()} تكمّلها من وين وقفت، " +
+                        (if (g.episodes > 0) "${g.watched.length() - g.episodes} فيلم و${g.episodes} حلقة شفتها قبل" else "${g.watched.length()} شفتها قبل") +
                         (if (g.addons.isNotEmpty()) "، و$newAddons إضافة جديدة للبيت." else ".")
                     pass = ""
                 }
@@ -220,5 +241,90 @@ fun ImportScreen(onBack: () -> Unit) {
                 Text("أسهل من الجوال: النقل يصير لملفك، ويطلع هنا على التلفزيون تلقائياً.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+/** A series from Stremio and its packed "seen" line ("<episode>:<count>:<bits>"). */
+class SeriesSeen(val id: String, val name: String, val poster: String?, val packed: String, val at: String?, val all: Boolean)
+
+/**
+ * Opens Stremio's packed "seen" line for a series. The line holds one bit per episode, in the order
+ * of the series' episode list as Stremio's own catalogue (Cinemeta) gives it, zlib-packed and in
+ * base64, after the id of the last episode it knew and how many episodes there were then (the
+ * anchor: if episodes were added since, the bits are moved to line up again).
+ */
+object StremioWatched {
+    private class Ep(val id: String, val season: Int, val episode: Int)
+
+    private suspend fun episodesOf(id: String): List<Ep>? = runCatching {
+        val m = com.fivebroz.android.data.Net.getObj("https://v3-cinemeta.strem.io/meta/series/$id.json").optJSONObject("meta")
+        val v = m?.optJSONArray("videos") ?: return@runCatching null
+        (0 until v.length()).mapNotNull { i ->
+            val o = v.optJSONObject(i) ?: return@mapNotNull null
+            val vid = o.optString("id").takeIf { it.startsWith("tt") } ?: return@mapNotNull null
+            Ep(vid, o.optInt("season", o.optInt("number", 0)), o.optInt("episode", o.optInt("number", 0)))
+        }
+    }.getOrNull()
+
+    private fun bits(b64: String): ByteArray? = runCatching {
+        val raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        val inf = java.util.zip.Inflater()
+        inf.setInput(raw)
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (!inf.finished()) {
+            val n = inf.inflate(buf)
+            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
+            out.write(buf, 0, n)
+        }
+        inf.end()
+        out.toByteArray()
+    }.getOrNull()
+
+    /** The seen episodes of one series, given its episode ids in Stremio's order. */
+    fun decode(packed: String, ids: List<String>): List<String> {
+        val parts = packed.split(':')
+        if (parts.size < 3) return emptyList()
+        val data = bits(parts.last()) ?: return emptyList()
+        val length = parts[parts.size - 2].toIntOrNull() ?: return emptyList()
+        val anchor = parts.dropLast(2).joinToString(":")
+        val at = ids.indexOf(anchor)
+        // exactly as Stremio reads it: the anchor not found, or episodes taken off the front = nothing known
+        if (at < 0) return emptyList()
+        val offset = (length - 1) - at
+        if (offset < 0) return emptyList()
+        val size = if (offset > 0) length else ids.size
+        fun get(i: Int) = i in 0 until size && i / 8 < data.size && (data[i / 8].toInt() shr (i % 8)) and 1 == 1
+        return ids.indices.filter { get(it + offset) }.map { ids[it] }
+    }
+
+    /**
+     * Each series' seen episodes. The order is checked against the anchor: Cinemeta's own list
+     * first, then by season and episode (specials first, then last); the one where the anchor sits
+     * where the line says it did is used.
+     */
+    suspend fun episodes(list: List<SeriesSeen>): List<Pair<SeriesSeen, List<String>>> = kotlinx.coroutines.coroutineScope {
+        val gate = kotlinx.coroutines.sync.Semaphore(8)
+        list.map { s ->
+            async {
+                gate.acquire()
+                try {
+                    val eps = episodesOf(s.id) ?: return@async s to emptyList<String>()
+                    if (s.all) return@async s to eps.filter { it.season > 0 }.map { it.id } // marked seen as a whole
+                    val parts = s.packed.split(':')
+                    val length = parts.getOrNull(parts.size - 2)?.toIntOrNull() ?: 0
+                    val anchor = parts.dropLast(2).joinToString(":")
+                    val orders = listOf(
+                        eps.map { it.id },
+                        eps.sortedWith(compareBy({ it.season }, { it.episode })).map { it.id },
+                        eps.sortedWith(compareBy({ if (it.season == 0) Int.MAX_VALUE else it.season }, { it.episode })).map { it.id },
+                    )
+                    val ids = orders.firstOrNull { it.indexOf(anchor) == length - 1 } ?: orders.first()
+                    s to decode(s.packed, ids)
+                } finally {
+                    gate.release()
+                }
+            }
+        }.awaitAll()
     }
 }
