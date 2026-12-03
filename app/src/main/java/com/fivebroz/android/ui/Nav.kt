@@ -41,6 +41,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.launch
 import com.fivebroz.android.data.Api
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -223,6 +228,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
     var addons by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var tvMenu by remember { mutableStateOf(false) }
+    var railOn by remember { mutableStateOf(false) } // the rail takes focus only after a side press
     var remote by remember { mutableStateOf<String?>(null) } // "" = pick a TV
     var downloads by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -285,10 +291,38 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
                 }
             },
         ) {
-            Box(Modifier.fillMaxSize().padding(start = RAIL)) {
+            // The rail is entered only with the side arrow: up/down inside a page never wander into it
+            // (Google TV / Netflix). Up from the first row reaches the page's top bar directly.
+            val fm = androidx.compose.ui.platform.LocalFocusManager.current
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+            val railScope = androidx.compose.runtime.rememberCoroutineScope()
+            val railFr = remember { androidx.compose.ui.focus.FocusRequester() }
+            Box(
+                Modifier.fillMaxSize().padding(start = RAIL).onKeyEvent { e ->
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
+                    val dir = when (e.key) {
+                        androidx.compose.ui.input.key.Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
+                        androidx.compose.ui.input.key.Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down
+                        androidx.compose.ui.input.key.Key.DirectionLeft -> androidx.compose.ui.focus.FocusDirection.Left
+                        androidx.compose.ui.input.key.Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
+                        else -> return@onKeyEvent false
+                    }
+                    if (fm.moveFocus(dir)) return@onKeyEvent true
+                    val towardRail = if (rtl) e.key == androidx.compose.ui.input.key.Key.DirectionRight else e.key == androidx.compose.ui.input.key.Key.DirectionLeft
+                    if (towardRail) {
+                        railOn = true
+                        railScope.launch { androidx.compose.runtime.withFrameNanos { }; runCatching { railFr.requestFocus() } }
+                    }
+                    true
+                },
+            ) {
                 AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { pages(it) }
             }
-            TvRail(tab, { tab = it }) { tvMenu = true }
+            TvRail(
+                tab, { tab = it }, railOn, { railOn = false }, railFr,
+                onSettings = { settings = true },
+                onRemote = { tvCode = true },
+            ) { tvMenu = true }
             if (tvMenu) {
                 ActionSheet(
                     Prefs.profileName,
@@ -399,9 +433,21 @@ fun Wordmark(size: Int = 26) {
     )
 }
 
-/** Google-TV-style rail: icons only, opens with labels while it holds focus. */
+/**
+ * Google-TV-style rail: icons only, opens with labels while it holds focus. It can be focused only
+ * after a side press from the page ([on]); leaving it makes it unreachable again.
+ */
 @Composable
-private fun TvRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
+private fun TvRail(
+    tab: Tab,
+    onTab: (Tab) -> Unit,
+    on: Boolean,
+    onLeave: () -> Unit,
+    entry: androidx.compose.ui.focus.FocusRequester,
+    onSettings: () -> Unit,
+    onRemote: () -> Unit,
+    onProfile: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val w by animateDpAsState(if (open) 230.dp else RAIL, tween(220), label = "rail")
     Column(
@@ -412,30 +458,44 @@ private fun TvRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
                 if (open) Brush.horizontalGradient(0f to C.Ink950, 0.8f to C.Ink950, 1f to C.Ink950.copy(alpha = 0.0f))
                 else Brush.horizontalGradient(listOf(C.Ink950.copy(alpha = 0.85f), C.Ink950.copy(alpha = 0.0f))),
             )
-            .onFocusChanged { open = it.hasFocus }
-            .padding(vertical = 28.dp, horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .onFocusChanged {
+                if (open && !it.hasFocus) onLeave()
+                open = it.hasFocus
+            }
+            .padding(vertical = 22.dp, horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.height(44.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.height(40.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
             if (open) Wordmark(26) else Text("5", fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, color = C.Gold)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Tab.entries.forEach { t ->
-            RailItem(t.label, t == tab, open, { onTab(t) }) {
+            RailItem(t.label, t == tab, open, { onTab(t) }, on, if (t == tab) entry else null) {
                 Icon(t.icon, null, Modifier.size(22.dp), tint = it)
             }
         }
         Spacer(Modifier.weight(1f))
-        // Everything else (switch profile, settings, addons, join a room) is under the profile.
-        RailItem(Prefs.profileName, false, open, onProfile) {
+        // One press away instead of hidden under the profile.
+        RailItem("جوالك ريموت", false, open, onRemote, on) { Icon(Icons.Remote, null, Modifier.size(22.dp), tint = it) }
+        RailItem("الإعدادات", false, open, onSettings, on) { Icon(Icons.Edit, null, Modifier.size(22.dp), tint = it) }
+        Spacer(Modifier.height(6.dp))
+        RailItem(Prefs.profileName, false, open, onProfile, on) {
             Avatar(Prefs.current(), 26.dp)
         }
     }
 }
 
 @Composable
-private fun RailItem(label: String, selected: Boolean, open: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
-    Focusable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1.02f, ring = false) { f ->
+private fun RailItem(
+    label: String,
+    selected: Boolean,
+    open: Boolean,
+    onClick: () -> Unit,
+    on: Boolean = true,
+    fr: androidx.compose.ui.focus.FocusRequester? = null,
+    icon: @Composable (Color) -> Unit,
+) {
+    Focusable(onClick, Modifier.fillMaxWidth().focusProperties { canFocus = on }, RoundedCornerShape(12.dp), lift = 1.02f, ring = false, focusRequester = fr) { f ->
         val tint = when {
             f -> C.Ink950
             selected -> C.Gold

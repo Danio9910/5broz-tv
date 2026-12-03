@@ -639,12 +639,8 @@ private fun TvHome(
             }
             CompositionLocalProvider(LocalBringIntoViewSpec provides pinTop) {
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f)
-                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Brush.verticalGradient(0f to Color.Transparent, (8.dp.toPx() / size.height) to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-                        },
+                    // No off-screen fade layer here: on TV graphics chips it cost a third of all frames.
+                    Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                     state = listState,
                     contentPadding = PaddingValues(bottom = 400.dp),
                 ) {

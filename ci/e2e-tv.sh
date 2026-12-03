@@ -30,6 +30,15 @@ key() { adb shell input keyevent $1; sleep ${2:-1}; }
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 sleep 25; shot tv1-home
+# Up from the first row reaches the top bar straight away (never the side rail); down comes back.
+key DPAD_UP 2; shot tv1b-up-topbar
+key DPAD_DOWN 2; shot tv1c-down-back
+# Smoothness: frames while the remote walks down the rows and back.
+adb shell dumpsys gfxinfo $PKG reset > /dev/null
+for n in 1 2 3 4 5 6; do key DPAD_DOWN 0.6; done
+for n in 1 2 3 4 5 6; do key DPAD_UP 0.6; done
+adb shell dumpsys gfxinfo $PKG | grep -E "Total frames|Janky frames|50th|90th|99th" > $OUT/tv-home-frames.txt || true
+key DPAD_DOWN 2
 key DPAD_LEFT; key DPAD_LEFT 2; shot tv2-moved-in-row
 sleep 12; shot tv2b-trailer   # resting on a title: its trailer behind, silent
 key DPAD_DOWN 2; shot tv3-next-row
