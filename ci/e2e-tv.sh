@@ -48,13 +48,15 @@ key DPAD_CENTER 10; shot tv4-detail
 key DPAD_DOWN; key DPAD_DOWN; key DPAD_DOWN 2; shot tv4b-detail-lower
 key BACK 3
 # A series: a normal OK on an episode opens its choices, including picking its source.
-adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 14; shot tv-ep1-detail
+adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 25; shot tv-ep1-detail
 for n in 1 2 3 4 5 6; do key DPAD_DOWN; done; key DPAD_CENTER 2; shot tv-ep2-menu
 key DPAD_DOWN; key DPAD_CENTER 8; shot tv-ep3-sources
 key BACK 1; key BACK 2
-key DPAD_RIGHT; key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv5-rail
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 22
+# The rail only through the side arrow; it opens on the current page with the shortcuts at the bottom.
+key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv5-rail
 # Clips on the TV: from the rail, down to «مقاطع»; down again moves to the next clip
-for n in 1 2 3 4 5 6 7; do key DPAD_UP; done; key DPAD_DOWN; key DPAD_DOWN; key DPAD_DOWN 1; shot tv5d2-rail-on-clips; key DPAD_CENTER 15; shot tv5e-clips
+for n in 1 2 3 4 5 6 7; do key DPAD_UP; done; key DPAD_DOWN; key DPAD_DOWN 1; shot tv5d2-rail-on-clips; key DPAD_CENTER 15; shot tv5e-clips
 key DPAD_DOWN 10; shot tv5f-clip-2
 key DPAD_UP 6; shot tv5g-clip-back
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 20
