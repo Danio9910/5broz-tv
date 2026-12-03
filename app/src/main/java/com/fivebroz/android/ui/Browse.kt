@@ -374,7 +374,8 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                         !pages.started -> "…"
                         pages.items.isEmpty() -> "ما فيه شي بهالاختيار. جرّب تشيل واحد من الفلاتر."
                         filters.count == 0 && filters.sort == "popular" -> "الأشهر الحين"
-                        else -> "${pages.items.size}${if (pages.done) "" else "+"} عنوان"
+                        pages.done -> "${pages.items.size} عنوان"
+                        else -> "حسب الفلاتر"
                     },
                     Modifier.padding(top = 18.dp),
                 )
