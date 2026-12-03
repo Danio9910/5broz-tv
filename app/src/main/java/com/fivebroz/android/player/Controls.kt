@@ -970,9 +970,12 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
         Modifier.fillMaxSize(),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            // opening on the list: start from the top, so the heading is never half-hidden
+            val scroll = rememberScrollState()
+            LaunchedEffect(lang) { kotlinx.coroutines.delay(90); scroll.scrollTo(0) }
             Column(
                 sideSlot(ui)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(horizontal = 10.dp, vertical = if (isTv) 18.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
