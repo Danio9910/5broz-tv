@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusProperties
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.focusGroup
 import com.fivebroz.android.data.Api
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -460,6 +461,15 @@ private fun TvRail(
                 if (open && !it.hasFocus) onLeave()
                 open = it.hasFocus
             }
+            // up/down stay in the rail; only a side press leaves it
+            .focusProperties {
+                onExit = {
+                    if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up ||
+                        requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down
+                    ) cancelFocusChange()
+                }
+            }
+            .focusGroup()
             .padding(vertical = 22.dp, horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
