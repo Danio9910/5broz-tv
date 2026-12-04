@@ -119,6 +119,23 @@ class MainActivity : ComponentActivity() {
     /** fivebroz://remote/<tv id> (from the code on a TV screen): open that TV's remote. */
     private fun takeRemoteLink(i: Intent?) {
         val d = i?.data ?: return
+        // A card in the TV's "Continue watching" row: back into the player where it was left.
+        if (d.scheme == "fivebroz" && d.host == "play" && Prefs.gatePassed && Prefs.profileId != null) {
+            val videoId = d.getQueryParameter("videoId") ?: return
+            com.fivebroz.android.player.PlayerActivity.start(
+                this,
+                com.fivebroz.android.player.PlayArgs(
+                    type = d.getQueryParameter("type") ?: "movie",
+                    metaId = d.getQueryParameter("metaId") ?: videoId,
+                    name = d.getQueryParameter("name") ?: "",
+                    poster = d.getQueryParameter("poster"),
+                    videoId = videoId,
+                    label = d.getQueryParameter("label") ?: "",
+                ),
+            )
+            i.data = null
+            return
+        }
         if (d.scheme == "fivebroz" && d.host == "remote") {
             com.fivebroz.android.ui.PendingRemote.tv = d.pathSegments.firstOrNull()
             i.data = null

@@ -130,5 +130,11 @@ for T in movie/tt15239678 series/tt0903747 movie/tt1375666; do
   adb logcat -d -s 5broz:V System.out:I | grep " $P " | grep -E "ENDED|TIMING|PLAYER READY|race|player error|autosync|introdb|frame rate|5broz-engine|STALL" | sed "s|^|$T |" >> $OUT/timing.txt
 done
 echo end >> $OUT/timing.txt
+# A card in Google TV's "Continue watching" row: straight into the player, no title page.
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+adb shell content query --uri content://android.media.tv/watch_next_program --projection title:internal_provider_id:browsable > $OUT/watchnext.txt 2>&1 || true
+adb shell am force-stop $PKG
+adb shell am start -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt1375666&videoId=tt1375666&name=Inception'" $PKG; sleep 25; shot tv9-watchnext-play
+adb shell dumpsys activity activities | grep -m3 "mResumedActivity\|topResumedActivity" >> $OUT/watchnext.txt || true
 adb logcat -d -s 5broz:V AndroidRuntime:E > $OUT/logcat.txt; echo "--- end ---" >> $OUT/logcat.txt
 exit 0

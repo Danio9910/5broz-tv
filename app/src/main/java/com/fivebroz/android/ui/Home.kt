@@ -117,7 +117,13 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         }
         refreshing = false
     }
-    LaunchedEffect(attempt, ItemEvents.resumeVersion, com.fivebroz.android.data.Connectivity.back) { resume = Db.continueWatching() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val tvDevice = LocalIsTv.current
+    LaunchedEffect(attempt, ItemEvents.resumeVersion, com.fivebroz.android.data.Connectivity.back) {
+        resume = Db.continueWatching()
+        // the TV's own "Continue watching" row follows this profile's
+        if (tvDevice) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.fivebroz.android.player.WatchNext.sync(ctx.applicationContext, resume) }
+    }
     // Rows from the household's addons (not on kids profiles: addon catalogs aren't filtered).
     var addonRows by remember { mutableStateOf<List<com.fivebroz.android.data.Row>>(emptyList()) }
     LaunchedEffect(attempt, ItemEvents.libraryVersion) {

@@ -39,6 +39,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="fivebroz" android:host="title" />
+                <data android:scheme="fivebroz" android:host="play" />
             </intent-filter>
             <!-- A phone that scanned the TV's code opens straight onto its remote. -->
             <intent-filter>

@@ -18,6 +18,44 @@ object WatchNext {
     fun deepLink(type: String, metaId: String): Uri =
         Uri.parse("fivebroz://title/$type/${URLEncoder.encode(metaId, "UTF-8")}")
 
+    /** Straight back into the player at the episode and second left off (no title page on the way). */
+    fun playLink(type: String, metaId: String, videoId: String, name: String, label: String, poster: String?): Uri =
+        Uri.Builder().scheme("fivebroz").authority("play")
+            .appendQueryParameter("type", type).appendQueryParameter("metaId", metaId)
+            .appendQueryParameter("videoId", videoId).appendQueryParameter("name", name)
+            .appendQueryParameter("label", label).apply { poster?.let { appendQueryParameter("poster", it) } }
+            .build()
+
+    private fun dismissed(ctx: Context) = prefs(ctx).getStringSet("dismissed", emptySet())!!
+
+    /**
+     * The row follows the profile's "كمّل" (also what was watched on the phone or the web): what is
+     * there is published or refreshed, what is finished or belongs to another profile goes. A card
+     * the viewer removed from the TV's row stays away until it is watched again.
+     */
+    fun sync(ctx: Context, items: List<com.fivebroz.android.data.ResumeItem>) {
+        runCatching {
+            val sp = prefs(ctx)
+            // cards the viewer took off the row themselves (the system marks them not browsable)
+            val gone = mutableSetOf<String>()
+            ctx.contentResolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val p = WatchNextProgram.fromCursor(c)
+                    if (!p.isBrowsable) p.internalProviderId?.let(gone::add)
+                }
+            }
+            if (gone.isNotEmpty()) sp.edit().putStringSet("dismissed", dismissed(ctx) + gone).apply()
+            val keep = items.take(12).filter { it.item.id !in dismissed(ctx) }
+            val wanted = keep.map { it.item.id }.toSet()
+            sp.all.keys.filter { it != "dismissed" && it !in wanted }.forEach { remove(ctx, it) }
+            keep.forEach { r ->
+                val label = r.item.badge ?: ""
+                val dur = 100_000L
+                update(ctx, r.item.type, r.item.id, r.item.name, label, r.item.poster, (r.progress * dur / 1000).toLong(), dur / 1000, r.videoId, fromSync = true)
+            }
+        }.onFailure { Log.w("5broz", "watch next sync: ${it.message}") }
+    }
+
     fun update(
         ctx: Context,
         type: String,
@@ -27,8 +65,12 @@ object WatchNext {
         poster: String?,
         positionSec: Long,
         durationSec: Long,
+        videoId: String = metaId,
+        fromSync: Boolean = false,
     ) {
         try {
+            // watched again: a card the viewer had removed may come back
+            if (!fromSync && metaId in dismissed(ctx)) prefs(ctx).edit().putStringSet("dismissed", dismissed(ctx) - metaId).apply()
             val finished = durationSec > 0 && positionSec >= durationSec * 0.92
             val sp = prefs(ctx)
             val existing = sp.getLong(metaId, -1L)
@@ -44,7 +86,7 @@ object WatchNext {
                 )
                 .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
                 .setTitle(name)
-                .setIntentUri(deepLink(type, metaId))
+                .setIntentUri(if (finished) deepLink(type, metaId) else playLink(type, metaId, videoId, name, episodeLabel, poster))
                 .setInternalProviderId(metaId)
             if (episodeLabel.isNotBlank()) b.setEpisodeTitle(episodeLabel)
             if (!finished && durationSec > 0) {

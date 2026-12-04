@@ -2229,7 +2229,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (isTv) {
             val app = applicationContext
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                WatchNext.update(app, a.type, a.metaId, a.name, a.label, a.poster, pos, dur)
+                WatchNext.update(app, a.type, a.metaId, a.name, a.label, a.poster, pos, dur, a.videoId)
             }
         }
     }
