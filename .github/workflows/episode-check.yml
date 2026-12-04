@@ -1,0 +1,15 @@
+name: Episode check (where Real-Debrid links land)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ design ]
+    paths: [ 'ci/episode-check.sh', '.github/workflows/episode-check.yml' ]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
+        run: ./ci/episode-check.sh
