@@ -30,7 +30,11 @@ object PlayTiming {
     private var type: String? = null
     private var sent = true
 
+    /** Which torrent engine served this play ("ts" TorrServer, "lt" libtorrent), for the comparison. */
+    @Volatile var engine: String? = null
+
     fun begin(type: String) {
+        engine = null
         t0 = System.currentTimeMillis(); this.type = type
         sourcesMs = -1; candidates = 0; torrents = 0; pieceMs = -1; race = 0; bufferStart = 0L
         offline = false; resumed = false; sent = false
@@ -64,7 +68,7 @@ object PlayTiming {
             .put("buffer_ms", if (outcome == "ok" && bufferStart > 0) (now - bufferStart).toInt() else JSONObject.NULL)
             .put("outcome", outcome)
             .put("source_kind", when (torrent) { true -> "torrent"; false -> "direct"; null -> JSONObject.NULL })
-            .put("note", note?.take(700) ?: JSONObject.NULL)
+            .put("note", (listOfNotNull(engine?.let { "engine=$it" }, note).joinToString(" | ").ifBlank { null })?.take(700) ?: JSONObject.NULL)
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { Net.send("POST", "${Db.URL}/play_timings", row.toString(), Db.headers + mapOf("Prefer" to "return=minimal")) }
         }

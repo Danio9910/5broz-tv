@@ -187,7 +187,15 @@ object Prefs {
     /** The old libtorrent engine instead of TorrServer (whole device, for comparing). */
     var oldEngine: Boolean
         get() = sp.getBoolean("oldEngine", false)
-        set(v) = sp.edit().putBoolean("oldEngine", v).apply()
+        set(v) = sp.edit().putBoolean("oldEngine", v).putBoolean("engineChosen", true).apply()
+    /** The engine was picked by hand in Settings: no taking turns. */
+    val engineChosen: Boolean get() = sp.getBoolean("engineChosen", false)
+    /** True for TorrServer, false for libtorrent, alternating from one torrent play to the next. */
+    fun nextEngineTurn(): Boolean {
+        val n = sp.getInt("engineTurn", 0)
+        sp.edit().putInt("engineTurn", n + 1).apply()
+        return n % 2 == 0
+    }
     var subSecond: Boolean
         get() = sp.getBoolean(k("subSecond"), false)
         set(v) = sp.edit().putBoolean(k("subSecond"), v).apply()

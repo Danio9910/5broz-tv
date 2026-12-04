@@ -1879,7 +1879,18 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val hdrs = candidates[group[0]].headers
             noteQuality(candidates[group[0]])
             torrentJob = lifecycleScope.launch {
+                // an episode from a Real-Debrid link: make sure the file it lands on is this
+                // episode (a season pack once gave episode 5 under 7's name); checked while the
+                // subtitles load, so it costs no extra wait
+                val ok = if (args.type == "series" && "/api/streams?r=" in direct) {
+                    async { withTimeoutOrNull(14_000) { StreamPrefetch.verify(direct, args.videoId) } ?: true }
+                } else null
                 awaitSubs(1500)
+                if (ok?.await() == false) {
+                    Log.w("5broz", "source lands on another episode, skipping it")
+                    tryNext()
+                    return@launch
+                }
                 playUrl(direct, positionSec, hdrs)
                 // A direct link that hasn't produced a picture in 15 s is dead or too slow: next.
                 delay(15_000)
@@ -1898,7 +1909,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         player?.stop()
         if (overlay !is Overlay.Loading) overlay = Overlay.Loading("لحظات…")
-        if (!com.fivebroz.android.data.Prefs.oldEngine && TorrServer.state != false) { tsPlay(group, positionSec); return }
+        // Which engine: TorrServer and libtorrent take turns on torrent plays (unless one was chosen
+        // in Settings), and each play notes which it was, so the faster one can be kept on real devices.
+        val useTs = !com.fivebroz.android.data.Prefs.oldEngine && TorrServer.state != false &&
+            (com.fivebroz.android.data.Prefs.engineChosen || com.fivebroz.android.data.Prefs.nextEngineTurn())
+        PlayTiming.engine = if (useTs) "ts" else "lt"
+        if (useTs) { tsPlay(group, positionSec); return }
         torrentJob = lifecycleScope.launch {
             // Live progress while peers are found and the first pieces arrive.
             val ticker = launch {

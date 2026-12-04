@@ -37,11 +37,33 @@ object StreamPrefetch {
     fun forget(url: String) { resolved.remove(url) }
 
     /** The source the player will try first, if it is ready at Real-Debrid: resolve it now. */
-    private fun resolveAhead(list: List<Stream>) {
+    private fun resolveAhead(list: List<Stream>, videoId: String) {
         val first = runCatching { rank(list, isTv) }.getOrNull()?.firstOrNull() ?: return
         val url = first.stream.url ?: return
         if (!first.cached || resolvedFor(url) != null) return
-        scope.launch { Api.resolve(url)?.let { resolved[url] = it to System.currentTimeMillis() } }
+        scope.launch { verify(url, videoId) }
+    }
+
+    /** Sources known to land on another episode's file: never played for this one. */
+    private val wrong = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun isWrong(url: String) = url in wrong
+
+    /**
+     * Resolve a hidden Real-Debrid link now and check it is this episode. True when it may be
+     * played (its own address is then ready); false when it is another episode's file.
+     */
+    suspend fun verify(url: String, videoId: String): Boolean {
+        if (url in wrong) return false
+        if (resolvedFor(url) != null) return true
+        val r = Api.resolve(url, videoId) ?: return true // unknown: the usual way decides
+        if (r.mismatch) {
+            wrong += url
+            com.fivebroz.android.Problems.report("wrong_episode", videoId, "", "${r.file ?: "?"} for $videoId")
+            return false
+        }
+        r.url?.let { resolved[url] = it to System.currentTimeMillis() }
+        return true
     }
 
     /** [warmList] once the remote has rested on it (scrolling past episodes asks for nothing). */
@@ -67,7 +89,7 @@ object StreamPrefetch {
         synchronized(lists) {
             val e = lists[key]
             if (e != null && System.currentTimeMillis() - e.at < 10 * 60_000) return
-            lists[key] = Entry(key, System.currentTimeMillis(), scope.async { Api.streams(type, videoId).also(::resolveAhead) })
+            lists[key] = Entry(key, System.currentTimeMillis(), scope.async { Api.streams(type, videoId).also { resolveAhead(it, videoId) } })
         }
     }
     @Volatile private var preloaded: String? = null
@@ -80,7 +102,7 @@ object StreamPrefetch {
         val isTv = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
         // the list fetched a moment ago (an episode the remote rested on) is reused, not asked again
         val had = synchronized(lists) { lists[key]?.takeIf { System.currentTimeMillis() - it.at < 10 * 60_000 } }
-        val job = had?.job ?: scope.async { Api.streams(type, videoId).also(::resolveAhead) }
+        val job = had?.job ?: scope.async { Api.streams(type, videoId).also { resolveAhead(it, videoId) } }
         entry = had ?: Entry(key, System.currentTimeMillis(), job)
         synchronized(lists) { lists[key] = entry!! }
         scope.launch {

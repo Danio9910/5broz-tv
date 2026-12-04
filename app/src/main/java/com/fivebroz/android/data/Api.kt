@@ -376,10 +376,18 @@ object Api {
      * The file's own address behind one of our hidden Real-Debrid links (the server walks the
      * addon's redirects now), so the player later opens the file in one step. Null if not ours.
      */
-    suspend fun resolve(url: String): String? {
+    suspend fun resolve(url: String, videoId: String? = null): Resolved? {
         if ("/api/streams?r=" !in url) return null
-        return runCatching { JSONObject(Net.get("$url&resolve=1")).optString("url").takeIf { it.startsWith("https://") } }.getOrNull()
+        // an episode ("tt..:5:7"): the server checks the file it lands on is that episode
+        val ep = videoId?.split(':')?.takeIf { it.size >= 3 }?.let { "&ep=${it[it.size - 2]}:${it.last()}" } ?: ""
+        return runCatching {
+            val j = JSONObject(Net.get("$url&resolve=1$ep"))
+            Resolved(j.optString("url").takeIf { it.startsWith("https://") }, j.optBoolean("mismatch"), j.optString("file").ifBlank { null })
+        }.getOrNull()
     }
+
+    /** Where a hidden Real-Debrid link lands: the file's own address, or a mismatch (another episode). */
+    data class Resolved(val url: String?, val mismatch: Boolean, val file: String?)
 
     suspend fun streams(type: String, videoId: String): List<Stream> {
         val body = JSONObject().put("type", type).put("id", videoId)

@@ -108,11 +108,19 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     if (gb != null && gb < 0.4) score -= 10
     // Series: a torrent of just this episode starts faster than a whole-season pack (smaller
     // pieces, a swarm busy with exactly this file). The torrent's name is the title's first line.
-    if (s.url == null) {
+    // Ready links too: a whole-series pack is where a sibling episode's file slips in, so this
+    // episode's own file (or its season's) goes first when quality is close.
+    run {
         val torrentName = s.title.lineSequence().firstOrNull()?.lowercase() ?: ""
-        val pack = Regex("""\b(sezon|saison|temporada|staffel|stagione)\b|\b(19|20)\d{2}\s*-\s*(19|20)\d{2}\b|\b(complete|collection|pack|seasons?\s*\d+\s*(-|to|&)\s*\d+)\b|\bs\d{1,2}\s*-\s*s?\d{1,2}\b|\bseason\s*\d+\b(?!.*\be\d)|\bs\d{2}\b(?!\s*e\d)""").containsMatchIn(torrentName)
+        val manySeasons = Regex("""\b(19|20)\d{2}\s*-\s*(19|20)\d{2}\b|\b(complete|collection|seasons?\s*\d+\s*(-|to|&)\s*\d+)\b|\bs\d{1,2}\s*-\s*s?\d{1,2}\b|\[s\d{2}-s\d{2}]""").containsMatchIn(torrentName)
+        val pack = manySeasons || Regex("""\b(sezon|saison|temporada|staffel|stagione|pack)\b|\bseason\s*\d+\b(?!.*\be\d)|\bs\d{2}\b(?!\s*e\d)""").containsMatchIn(torrentName)
         val single = Regex("""\bs\d{1,2}\s*e\d{1,3}\b|\b\d{1,2}x\d{2}\b""").containsMatchIn(torrentName)
-        if (single) score += 20 else if (pack) score -= 40
+        score += when {
+            single -> 20
+            manySeasons -> if (s.url == null) -40 else -35
+            pack -> if (s.url == null) -40 else -10
+            else -> 0
+        }
     }
     return StreamInfo(
         stream = s,
