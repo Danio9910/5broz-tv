@@ -1602,6 +1602,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     override fun onPlayerError(error: PlaybackException) {
                         Log.w("5broz", "player error: ${error.errorCodeName} ${error.message}")
                         lastPlayError = error.errorCodeName
+                        // the address resolved ahead went stale: the same source again, the usual way
+                        val cur = currentUrl
+                        if (cur != null && usedResolved == cur) {
+                            usedResolved = null
+                            StreamPrefetch.forget(cur)
+                            playUrl(cur, (player?.currentPosition ?: 0L) / 1000, currentHeaders)
+                            return
+                        }
                         tryNext()
                     }
 
@@ -2100,6 +2108,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         return MediaItem.Builder().setUri(url).setSubtitleConfigurations(configs).build()
     }
 
+    /** The source whose ahead-resolved address is playing (one fallback to the usual way). */
+    private var usedResolved: String? = null
+
     private fun playUrl(url: String, positionSec: Long, headers: Map<String, String> = emptyMap()) {
         PlayTiming.buffering()
         if (url != currentUrl) {
@@ -2132,7 +2143,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         currentUrl = url
         thumbs.reset(url, headers)
         ui.sceneCast = null
-        p.setMediaItem(buildItem(url))
+        // resolved ahead while the title page was open: straight to the file, no redirects on the way
+        val direct = StreamPrefetch.resolvedFor(url)
+        usedResolved = if (direct != null) url else null
+        if (direct != null) Log.i("5broz", "TIMING opening a link resolved ahead")
+        p.setMediaItem(buildItem(direct ?: url))
         if (positionSec > 30) p.seekTo(positionSec * 1000)
         p.playWhenReady = true
         p.prepare()

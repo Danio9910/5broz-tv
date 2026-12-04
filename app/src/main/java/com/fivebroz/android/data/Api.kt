@@ -372,6 +372,15 @@ object Api {
         }
     }
 
+    /**
+     * The file's own address behind one of our hidden Real-Debrid links (the server walks the
+     * addon's redirects now), so the player later opens the file in one step. Null if not ours.
+     */
+    suspend fun resolve(url: String): String? {
+        if ("/api/streams?r=" !in url) return null
+        return runCatching { JSONObject(Net.get("$url&resolve=1")).optString("url").takeIf { it.startsWith("https://") } }.getOrNull()
+    }
+
     suspend fun streams(type: String, videoId: String): List<Stream> {
         val body = JSONObject().put("type", type).put("id", videoId)
             .put("addons", org.json.JSONArray(Db.addonUrls())).put("p2p", true)

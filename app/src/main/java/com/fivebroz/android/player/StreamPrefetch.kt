@@ -26,6 +26,24 @@ object StreamPrefetch {
     }
 
     private var soon: kotlinx.coroutines.Job? = null
+    /** Set at start-up: the same ranking the player uses differs a little on a TV. */
+    @Volatile var isTv = false
+    // hidden link -> the file's own address, resolved ahead (Real-Debrid keeps these for hours)
+    private val resolved = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** The address the player can open directly, if one was resolved ahead and is still fresh. */
+    fun resolvedFor(url: String): String? = resolved[url]?.takeIf { System.currentTimeMillis() - it.second < 40 * 60_000 }?.first
+
+    fun forget(url: String) { resolved.remove(url) }
+
+    /** The source the player will try first, if it is ready at Real-Debrid: resolve it now. */
+    private fun resolveAhead(list: List<Stream>) {
+        val first = runCatching { rank(list, isTv) }.getOrNull()?.firstOrNull() ?: return
+        val url = first.stream.url ?: return
+        if (!first.cached || resolvedFor(url) != null) return
+        scope.launch { Api.resolve(url)?.let { resolved[url] = it to System.currentTimeMillis() } }
+    }
+
     /** [warmList] once the remote has rested on it (scrolling past episodes asks for nothing). */
     fun warmListSoon(type: String, videoId: String) {
         soon?.cancel()
@@ -38,7 +56,7 @@ object StreamPrefetch {
         synchronized(lists) {
             val e = lists[key]
             if (e != null && System.currentTimeMillis() - e.at < 10 * 60_000) return
-            lists[key] = Entry(key, System.currentTimeMillis(), scope.async { Api.streams(type, videoId) })
+            lists[key] = Entry(key, System.currentTimeMillis(), scope.async { Api.streams(type, videoId).also(::resolveAhead) })
         }
     }
     @Volatile private var preloaded: String? = null
@@ -49,7 +67,7 @@ object StreamPrefetch {
         if (e != null && e.key == key && System.currentTimeMillis() - e.at < 10 * 60_000) return
         val app = ctx.applicationContext
         val isTv = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-        val job = scope.async { Api.streams(type, videoId) }
+        val job = scope.async { Api.streams(type, videoId).also(::resolveAhead) }
         entry = Entry(key, System.currentTimeMillis(), job)
         synchronized(lists) { lists[key] = entry!! }
         scope.launch {

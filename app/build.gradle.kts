@@ -49,6 +49,14 @@ android {
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "BENCH", "true")
         }
+        // Like bench but not shrunk, so the code paths Android records keep their real names:
+        // the CI writes those into src/main/baseline-prof.txt (see ci/profile.sh).
+        create("profiling") {
+            initWith(getByName("bench"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
+        }
         debug {
             buildConfigField("boolean", "BENCH", "false")
         }
