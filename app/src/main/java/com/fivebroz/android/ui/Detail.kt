@@ -687,7 +687,9 @@ private fun LazyListScope.episodeItems(
             Column(Modifier.fillMaxWidth().padding(horizontal = g, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(152.dp).aspectRatio(16f / 9f).clipRounded(8.dp).background(C.Ink800)) {
-                        if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && e.id !in finished && e.id != resumeVideo) Modifier.blur(14.dp) else Modifier))
+                        if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize())
+                // not yet seen: a dark veil keeps the scene from spoiling (a blur cost the GPU far more)
+                if (com.fivebroz.android.data.Prefs.spoilerBlur && e.id !in finished && e.id != resumeVideo) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
                         RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
                         Box(
                             Modifier.align(Alignment.Center).size(30.dp).background(C.Ink950.copy(alpha = 0.55f), CircleShape)
@@ -754,7 +756,10 @@ private fun TvDetail(
     val amb = rememberAmbient(d.base.background ?: d.base.poster)
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
-        TrailerBackground(d.trailer, Modifier.fillMaxSize())
+        // the trailer only while the page is at its top: going down to the episodes stops it
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val atTop by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 120 } }
+        if (atTop) TrailerBackground(d.trailer, Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to amb.copy(alpha = 0.7f), 1f to amb.copy(alpha = 0.94f)))
@@ -763,7 +768,7 @@ private fun TvDetail(
         )
 
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 60.dp)) {
             item("head") {
                 Row(Modifier.fillMaxWidth().padding(start = g, end = g, top = 64.dp, bottom = 18.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.fillMaxWidth(0.5f).padding(bottom = 20.dp)) {
@@ -893,7 +898,9 @@ private fun TvEpisodeCard(e: Episode, watched: Boolean, current: Boolean, onFocu
         var open by remember(e.id) { mutableStateOf(watched) }
         Focusable(onClick, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(8.dp), onLongClick = { open = true }, onFocus = onFocus) {
             Box(Modifier.fillMaxSize().background(C.Ink800)) {
-                if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && !watched && !current) Modifier.blur(14.dp) else Modifier))
+                if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize())
+                // not yet seen: a dark veil keeps the scene from spoiling (a blur cost the GPU far more)
+                if (com.fivebroz.android.data.Prefs.spoilerBlur && !watched && !current) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
                 RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
                 if (watched) ProgressLine(1f, Modifier.align(Alignment.BottomCenter))
                 else if (current) ProgressLine(0.5f, Modifier.align(Alignment.BottomCenter))

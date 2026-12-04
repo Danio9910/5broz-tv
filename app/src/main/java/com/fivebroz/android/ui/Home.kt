@@ -597,7 +597,8 @@ private fun TvHome(
             if (p != null) Backdrop((p.background ?: p.poster), Modifier.fillMaxSize(), zoom = true, blurUp = false)
         }
         key(trailerKey) {
-            com.fivebroz.android.ui.TrailerBackground(trailerKey, Modifier.fillMaxSize(), enabled = Prefs.heroTrailer && !kids, wait = 600)
+            // after a real rest on a title: moving along a row never loads and drops a video player
+            com.fivebroz.android.ui.TrailerBackground(trailerKey, Modifier.fillMaxSize(), enabled = Prefs.heroTrailer && !kids, wait = 2500)
         }
         Box(
             Modifier.fillMaxSize().drawBehind {

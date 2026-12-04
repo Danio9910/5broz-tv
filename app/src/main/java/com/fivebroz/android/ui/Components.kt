@@ -771,7 +771,9 @@ fun Modifier.kenBurns(): Modifier {
     val light = remember {
         val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        am.isLowRamDevice || mi.totalMem < 3_500_000_000L
+        // TVs too: their graphics chips are modest and the push-in redraws the whole screen
+        am.isLowRamDevice || mi.totalMem < 3_500_000_000L ||
+            ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     }
     if (light) return this
     val s = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -901,10 +903,10 @@ private val grainBrush by lazy {
         androidx.compose.ui.graphics.ImageShader(grainBitmap, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated),
     )
 }
-fun Modifier.grain(alpha: Float = 0.045f): Modifier = this.drawWithContent {
-    drawContent()
-    drawRect(grainBrush, alpha = alpha, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
-}
+// The grain is gone: a full-screen Overlay blend on every frame, for a texture nobody could see,
+// was among the heaviest things a TV's graphics chip drew. (Kept as a no-op so callers stay simple.)
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.grain(alpha: Float = 0.045f): Modifier = this
 
 private val sizeRx = Regex("/t/p/(w\\d+|original)/")
 
