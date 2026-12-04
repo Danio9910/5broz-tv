@@ -51,6 +51,7 @@ class FiveBrozApp : Application() {
         super.onCreate()
         Prefs.init(this)
         Crashes.install(this)
+        com.fivebroz.android.data.Connectivity.start(this)
         com.fivebroz.android.player.StreamPrefetch.isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) {

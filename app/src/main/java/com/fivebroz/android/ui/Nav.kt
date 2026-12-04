@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -377,6 +379,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) { RemoteScreen(pre.ifBlank { null }) { remote = null } }
     }
+    OfflineBar(isTv) { downloads = true }
     if (importing) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { importing = false },
@@ -645,6 +648,56 @@ internal fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         ) {
             Ic(icon, 22.dp)
             Text(label, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+/**
+ * When the internet goes: a calm bar at the top, not a broken screen. The phone offers to try
+ * again or to watch what is downloaded; when the connection returns the bar says so briefly and
+ * the screens reload by themselves. It never takes the remote's focus.
+ */
+@Composable
+private fun OfflineBar(isTv: Boolean, onDownloads: () -> Unit) {
+    val online = com.fivebroz.android.data.Connectivity.online
+    var showBack by remember { mutableStateOf(false) }
+    var wasOff by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(online) {
+        if (!online) wasOff = true
+        else if (wasOff) { wasOff = false; showBack = true; kotlinx.coroutines.delay(2200); showBack = false }
+    }
+    if (online && !showBack) return
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.TopCenter,
+        offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (if (isTv) 20.dp else 44.dp).roundToPx() }),
+        properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+    ) {
+        Row(
+            Modifier.background(if (online) C.Ink800 else Color(0xFF2A1F1F), RoundedCornerShape(50))
+                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                .padding(start = 16.dp, end = if (online || isTv) 16.dp else 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(7.dp).background(if (online) C.Gold else Color(0xFFE5807A), androidx.compose.foundation.shape.CircleShape))
+            Text(
+                if (online) "رجع الاتصال" else "ما فيه اتصال بالإنترنت",
+                color = C.Paper, style = MaterialTheme.typography.labelLarge,
+            )
+            if (!online && !isTv) {
+                Text(
+                    "حاول مرة ثانية",
+                    Modifier.clip(RoundedCornerShape(50)).clickable { com.fivebroz.android.data.Connectivity.check() }
+                        .background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = C.Paper, style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    "التنزيلات",
+                    Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDownloads)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = C.Gold, style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }

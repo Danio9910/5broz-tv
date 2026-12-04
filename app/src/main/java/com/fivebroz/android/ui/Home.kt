@@ -108,7 +108,7 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
     var attempt by remember { mutableStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(family, attempt, tab) {
+    LaunchedEffect(family, attempt, tab, com.fivebroz.android.data.Connectivity.back) {
         failed = false
         try {
             home = Api.home(family, tab)
@@ -117,7 +117,7 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         }
         refreshing = false
     }
-    LaunchedEffect(attempt, ItemEvents.resumeVersion) { resume = Db.continueWatching() }
+    LaunchedEffect(attempt, ItemEvents.resumeVersion, com.fivebroz.android.data.Connectivity.back) { resume = Db.continueWatching() }
     // Rows from the household's addons (not on kids profiles: addon catalogs aren't filtered).
     var addonRows by remember { mutableStateOf<List<com.fivebroz.android.data.Row>>(emptyList()) }
     LaunchedEffect(attempt, ItemEvents.libraryVersion) {
