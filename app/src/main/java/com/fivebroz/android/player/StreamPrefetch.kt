@@ -19,6 +19,28 @@ object StreamPrefetch {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class Entry(val key: String, val at: Long, val job: Deferred<List<Stream>>)
     @Volatile private var entry: Entry? = null
+    // source lists for the last few titles/episodes looked at (an episode the remote rests on, a
+    // tapped one): play then starts without waiting for the addons
+    private val lists = object : LinkedHashMap<String, Entry>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?) = size > 8
+    }
+
+    private var soon: kotlinx.coroutines.Job? = null
+    /** [warmList] once the remote has rested on it (scrolling past episodes asks for nothing). */
+    fun warmListSoon(type: String, videoId: String) {
+        soon?.cancel()
+        soon = scope.launch { kotlinx.coroutines.delay(700); warmList(type, videoId) }
+    }
+
+    /** Only the source list, no torrent work: cheap enough to do for every episode the remote rests on. */
+    fun warmList(type: String, videoId: String) {
+        val key = "$type/$videoId"
+        synchronized(lists) {
+            val e = lists[key]
+            if (e != null && System.currentTimeMillis() - e.at < 10 * 60_000) return
+            lists[key] = Entry(key, System.currentTimeMillis(), scope.async { Api.streams(type, videoId) })
+        }
+    }
     @Volatile private var preloaded: String? = null
 
     fun warm(ctx: Context, type: String, videoId: String) {
@@ -29,6 +51,7 @@ object StreamPrefetch {
         val isTv = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
         val job = scope.async { Api.streams(type, videoId) }
         entry = Entry(key, System.currentTimeMillis(), job)
+        synchronized(lists) { lists[key] = entry!! }
         scope.launch {
             try {
                 // Look up the best sources' file lists now, so play only waits for the video itself.
@@ -70,8 +93,9 @@ object StreamPrefetch {
 
     /** Sources fetched for this exact video in the last 10 minutes, if any. */
     suspend fun take(type: String, videoId: String): List<Stream>? {
-        val e = entry ?: return null
-        if (e.key != "$type/$videoId" || System.currentTimeMillis() - e.at > 10 * 60_000) return null
+        val key = "$type/$videoId"
+        val e = entry?.takeIf { it.key == key } ?: synchronized(lists) { lists[key] } ?: return null
+        if (System.currentTimeMillis() - e.at > 10 * 60_000) return null
         return runCatching { e.job.await() }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 

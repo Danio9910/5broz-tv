@@ -919,7 +919,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     /** Fetch the chosen file (with the second under it, if any) and draw it ourselves. */
-    private fun loadChoice() {
+    /**
+     * [quiet]: a choice the app made by itself (automatic sync). If its file won't load, nothing is
+     * said and [onFail] puts back what was showing; only a file you picked yourself gets a message.
+     */
+    private fun loadChoice(quiet: Boolean = false, onFail: () -> Unit = {}) {
         val f = primaryFile ?: return
         val url = f.url ?: return
         val hash = subs.firstOrNull { it.url == url }?.hash == true
@@ -928,11 +932,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         lifecycleScope.launch {
             val text = runCatching { Net.get(proxied) }.getOrNull()
             if (text == null || !text.contains("-->")) {
-                com.fivebroz.android.Problems.report("subtitle", args.videoId, args.name, "${f.label.take(80)} — ${runCatching { Uri.parse(url).host }.getOrNull()}")
-                flash("ما قدرنا نجيب هالملف، جرّب غيره"); return@launch
+                com.fivebroz.android.Problems.report("subtitle", args.videoId, args.name, "${f.label.take(80)} — ${runCatching { Uri.parse(url).host }.getOrNull()}${if (quiet) " (auto)" else ""}")
+                if (quiet) onFail() else flash("ما قدرنا نجيب هالملف، جرّب غيره")
+                return@launch
             }
             if (choiceKey != f.key) return@launch
             showSub(proxied, f.label + (secondFile?.let { " + ثانية" } ?: ""), text)
+            if (quiet) quietNote("الترجمة انضبطت على هذا الملف")
         }
     }
 
@@ -1685,13 +1691,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (primary == null || pickedByHand || userSubId == "hear" || (userSubId != null && userSubId != "ext")) return@launch
             if (com.fivebroz.android.data.Prefs.subLang == "off") return@launch
             val how = if (primary.hash) " — مطابقة لهذا الملف" else if (subRef != null) " — مضبوطة تلقائياً" else ""
+            val before = Triple(primaryFile, choiceKey, userSubId)
             primaryFile = SubFile("u:" + primary.url, "العربية$how", emptyList(), url = primary.url)
             choiceKey = primaryFile!!.key
             if (com.fivebroz.android.data.Prefs.subSecond && secondFile == null) {
                 SubSync.best(merged, file) { it.isEnglish }?.let { secondFile = SubFile("u:" + it.url, "English", emptyList(), url = it.url) }
             }
-            loadChoice()
-            quietNote("الترجمة انضبطت على هذا الملف")
+            // the words already on screen stay until the new file is in; if it won't come, they simply stay
+            loadChoice(quiet = true) {
+                if (choiceKey == primaryFile?.key) { primaryFile = before.first; choiceKey = before.second; userSubId = before.third }
+            }
         }
     }
 

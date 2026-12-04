@@ -336,7 +336,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     }
 
     if (isTv) {
-        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it }, extras)
+        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras)
         sourcesFor?.let { (vid, label) ->
             SourcesSidePanel(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
                 sourcesFor = null
@@ -346,7 +346,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     } else {
         PhoneDetail(
             m, saved, finished, resumeVideo, resumeProgress, season, { season = it }, available,
-            ::play, toggleSaved, openSources, onOpen, onBack, { episodeMenu = it }, extras,
+            ::play, toggleSaved, openSources, onOpen, onBack, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras,
         )
         sourcesFor?.let { (vid, label) ->
             SourcesSheet(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
@@ -834,7 +834,9 @@ private fun TvDetail(
                 item("episodes") {
                     LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
-                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo) { onEpisode(e) }
+                            TvEpisodeCard(e, e.id in finished, e.id == resumeVideo, onFocus = {
+                                com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id)
+                            }) { onEpisode(e) }
                         }
                     }
                 }
@@ -885,11 +887,11 @@ private fun RatingBadge(r: Double?, modifier: Modifier) {
 }
 
 @Composable
-private fun TvEpisodeCard(e: Episode, watched: Boolean, current: Boolean, onClick: () -> Unit) {
+private fun TvEpisodeCard(e: Episode, watched: Boolean, current: Boolean, onFocus: () -> Unit = {}, onClick: () -> Unit) {
     Column(Modifier.width(250.dp)) {
         // not yet watched: the blurb stays hidden; a long press on OK shows it
         var open by remember(e.id) { mutableStateOf(watched) }
-        Focusable(onClick, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(8.dp), onLongClick = { open = true }) {
+        Focusable(onClick, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(8.dp), onLongClick = { open = true }, onFocus = onFocus) {
             Box(Modifier.fillMaxSize().background(C.Ink800)) {
                 if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && !watched && !current) Modifier.blur(14.dp) else Modifier))
                 RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
