@@ -104,6 +104,9 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     if (foreignTag) score -= 60
     if (Regex("""\b(dual|multi)\b""").containsMatchIn(low)) score -= 15
     if (Regex("""\b(cam|hdcam|ts|telesync)\b""").containsMatchIn(low)) score -= 150
+    // Not the episode at all: deleted scenes, featurettes, samples, a commentary track's file.
+    // (Not "extras" or "trailer" alone: shows are called that.)
+    if (Regex("""\b(deleted[ ._-]?scenes?|featurettes?|behind[ ._-]the[ ._-]scenes|gag[ ._-]?reel|bloopers?|making[ ._-]of|sample)\b|[ ._-]comm[ ._-]""").containsMatchIn(low)) score -= 400
     if (gb != null && gb > 25) score -= 20
     if (gb != null && gb < 0.4) score -= 10
     // Series: a torrent of just this episode starts faster than a whole-season pack (smaller
