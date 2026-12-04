@@ -35,7 +35,7 @@ jobs:
           profile: pixel_5
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: APK=app/build/outputs/apk/profiling/app-profiling.apk BENCH=app/build/outputs/apk/bench/app-bench.apk timeout 1800 ./ci/profile.sh || true
+          script: SKIP_RECORD=1 APK=app/build/outputs/apk/profiling/app-profiling.apk BENCH=app/build/outputs/apk/bench/app-bench.apk timeout 1800 ./ci/profile.sh || true
       - uses: softprops/action-gh-release@v2
         if: always()
         with:

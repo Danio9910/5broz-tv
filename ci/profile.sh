@@ -15,6 +15,7 @@ cold() { # TotalTime of a cold start, three times
   for i in 1 2 3; do adb shell am force-stop $P; sleep 2; adb shell am start -W -n $P/.MainActivity --ez bench true | grep TotalTime; sleep 8; done
 }
 
+if [ "${SKIP_RECORD:-0}" != 1 ]; then
 # 1) the journey on the readable build, then ask Android for what it recorded
 adb install -r -g "$APK"
 for round in 1 2; do
@@ -34,13 +35,14 @@ adb pull /data/misc/profman/$P-primary.prof.txt $OUT/raw.prof.txt || true
 # methods/classes only (H/S/P flags + L classes), our code and the libraries
 grep -E '^(H?S?P?L|L)' $OUT/raw.prof.txt | grep -vE 'Lkotlin/jvm/internal/' | sort -u > $OUT/baseline-prof.txt || true
 wc -l $OUT/raw.prof.txt $OUT/baseline-prof.txt || true
+fi
 
-# 2) cold start of the optimised build: as shipped today, then compiled with the new profile
+# 2) cold start of the optimised build (it carries src/main/baseline-prof.txt): first with no
+# ahead-of-time compiling (a fresh install before Android's background compile), then compiled
+# from its profile, which is what the family's devices end up with.
 adb uninstall $P || true
 adb install -r -g "$BENCH"
-echo "== before (as shipped)"; cold | tee $OUT/start-before.txt
-if [ -s $OUT/baseline-prof.txt ]; then
-  # what Android does at install with a profile: compile what it lists ahead of time
-  adb shell cmd package compile -f -m speed-profile $P
-  echo "== after (profile compiled)"; cold | tee $OUT/start-after.txt
-fi
+adb shell cmd package compile -f -m verify $P
+echo "== without the profile"; cold | tee $OUT/start-before.txt
+adb shell cmd package compile -f -m speed-profile $P
+echo "== with the profile"; cold | tee $OUT/start-after.txt
