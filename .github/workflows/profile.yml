@@ -2,6 +2,9 @@ name: Baseline profile (record + start-up time)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ design ]
+    paths: [ 'ci/profile.sh', '.github/workflows/profile.yml' ]
 
 permissions:
   contents: write
