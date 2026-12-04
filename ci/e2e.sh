@@ -341,6 +341,10 @@ adb shell input keyevent 131; sleep 4; shot 18b-episodes
 adb shell input keyevent 131; sleep 1; adb shell input keyevent 132; sleep 3; shot 18c-chat
 adb shell input keyevent 132; sleep 1; adb shell input keyevent 133; sleep 3; shot 18d-more
 adb shell input keyevent 133; sleep 1
+# The internet goes: a calm bar, not broken screens; it comes back: the bar says so.
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+adb shell svc wifi disable; adb shell svc data disable; sleep 6; shot 19-offline
+adb shell svc wifi enable; adb shell svc data enable; sleep 5; shot 19b-back-online
 # Someone installing it for the first time: nothing remembered, the door asks for the code.
 adb shell am force-stop $PKG; adb shell pm clear $PKG > /dev/null
 adb shell am start -n $PKG/.MainActivity; sleep 12; shot 17-first-run
