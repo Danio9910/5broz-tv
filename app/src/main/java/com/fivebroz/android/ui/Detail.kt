@@ -746,6 +746,7 @@ private fun TvDetail(
 ) {
     val d = m.d
     val g = 56.dp
+    val ctx = LocalContext.current
     val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playFr.requestFocus() } }
 
@@ -835,7 +836,7 @@ private fun TvDetail(
                     LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
                             TvEpisodeCard(e, e.id in finished, e.id == resumeVideo, onFocus = {
-                                com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id)
+                                com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id, ctx)
                             }) { onEpisode(e) }
                         }
                     }

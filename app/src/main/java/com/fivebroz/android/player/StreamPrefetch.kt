@@ -45,9 +45,20 @@ object StreamPrefetch {
     }
 
     /** [warmList] once the remote has rested on it (scrolling past episodes asks for nothing). */
-    fun warmListSoon(type: String, videoId: String) {
+    fun warmListSoon(type: String, videoId: String, ctx: Context? = null) {
         soon?.cancel()
-        soon = scope.launch { kotlinx.coroutines.delay(700); warmList(type, videoId) }
+        val app = ctx?.applicationContext
+        soon = scope.launch {
+            kotlinx.coroutines.delay(700)
+            warmList(type, videoId)
+            // its best source is a torrent: get that one going too (peers, file list, the start of
+            // the video), so play doesn't wait for the swarm. One episode at a time: the latest rest.
+            if (app != null) {
+                val list = runCatching { synchronized(lists) { lists["$type/$videoId"] }?.job?.await() }.getOrNull().orEmpty()
+                val best = runCatching { rank(list, isTv) }.getOrNull()?.firstOrNull()
+                if (best != null && best.stream.url == null && best.stream.infoHash != null) warm(app, type, videoId)
+            }
+        }
     }
 
     /** Only the source list, no torrent work: cheap enough to do for every episode the remote rests on. */
@@ -67,8 +78,10 @@ object StreamPrefetch {
         if (e != null && e.key == key && System.currentTimeMillis() - e.at < 10 * 60_000) return
         val app = ctx.applicationContext
         val isTv = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-        val job = scope.async { Api.streams(type, videoId).also(::resolveAhead) }
-        entry = Entry(key, System.currentTimeMillis(), job)
+        // the list fetched a moment ago (an episode the remote rested on) is reused, not asked again
+        val had = synchronized(lists) { lists[key]?.takeIf { System.currentTimeMillis() - it.at < 10 * 60_000 } }
+        val job = had?.job ?: scope.async { Api.streams(type, videoId).also(::resolveAhead) }
+        entry = had ?: Entry(key, System.currentTimeMillis(), job)
         synchronized(lists) { lists[key] = entry!! }
         scope.launch {
             try {
