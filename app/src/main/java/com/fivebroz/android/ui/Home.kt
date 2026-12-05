@@ -256,7 +256,7 @@ private fun PhoneHome(
     val solid by remember {
         derivedStateOf {
             if (list.firstVisibleItemIndex > 0) 1f
-            else (list.firstVisibleItemScrollOffset / (heroPx * 0.6f)).coerceIn(0f, 1f)
+            else (list.firstVisibleItemScrollOffset / (heroPx * 0.35f)).coerceIn(0f, 1f)
         }
     }
 
@@ -905,10 +905,14 @@ private fun PhoneTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
         ) {
             names.forEach { (key, name) ->
                 val on = key == tab
-                Focusable({ onTab(key) }, shape = RoundedCornerShape(50), lift = 1f, ring = false) {
+                // measured where it sits in the row (its own box, not what's inside it): the pill goes there
+                Focusable(
+                    { onTab(key) },
+                    Modifier.onGloballyPositioned { c -> val p = c.positionInParent(); bounds[key] = p.x to c.size.width.toFloat() },
+                    shape = RoundedCornerShape(50), lift = 1f, ring = false,
+                ) {
                     Row(
                         Modifier
-                            .onGloballyPositioned { c -> val p = c.positionInParent(); bounds[key] = p.x to c.size.width.toFloat() }
                             .padding(horizontal = if (small) 9.dp else 14.dp, vertical = if (small) 5.dp else 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
