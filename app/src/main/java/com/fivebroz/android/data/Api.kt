@@ -274,7 +274,7 @@ object Api {
         val ask = sentence || gems
         // asking the AI is for the house only; what this profile has watched is left out
         val filters = f.query(prefix = "x", withSort = false) + (if (f.ready || ask) houseParam() else "")
-        val who = if (ask) (pid?.let { "&pid=${enc(it)}" } ?: "") + (if (gems) "&gems=1" else "") else ""
+        val who = if (ask) (Prefs.profileId?.takeIf { it != "guest" }?.let { "&pid=${enc(it)}" } ?: "") + (if (gems) "&gems=1" else "") else ""
         val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (ask) "&ask=1" else ""}$who$filters")
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
     }
