@@ -121,7 +121,19 @@ private class Extras(
     val openSheet: (String) -> Unit,
     /** Opens the trailer on YouTube; null when the title has none. */
     val onTrailer: (() -> Unit)?,
+    /** Why it suits this profile, one line ("لأنك شفت …"), or null. */
+    val why: String? = null,
 )
+
+@Composable
+private fun WhyLine(text: String?, modifier: Modifier = Modifier, center: Boolean = false) {
+    androidx.compose.animation.AnimatedVisibility(text != null, modifier, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(400))) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, if (center) Alignment.CenterHorizontally else Alignment.Start)) {
+            Text("★", color = C.Gold, style = MaterialTheme.typography.labelMedium)
+            Text(text ?: "", color = C.Gold.copy(alpha = 0.92f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
 private fun openTrailer(ctx: android.content.Context, key: String) {
     val app = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("vnd.youtube:$key"))
@@ -192,6 +204,10 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
         }
     }
     LaunchedEffect(detail) { detail?.let { refresh(it) } }
+    var why by remember { mutableStateOf<String?>(null) }
+    // an actor tapped on this page: their card over it
+    var personCard by remember { mutableStateOf<com.fivebroz.android.data.CastMember?>(null) }
+    LaunchedEffect(detail?.base?.id) { why = null; detail?.let { why = Api.why(it.base.type, it.base.id) } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detail?.let { refresh(it) } }
 
     BackHandler(enabled = sourcesFor != null) { sourcesFor = null }
@@ -293,15 +309,18 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 scope.launch { Db.suggest(d.base) }
             }
         },
-        onPerson = { onPerson(it.id) },
+        onPerson = { personCard = it },
         openSheet = { sheet = it },
         onTrailer = d.trailer?.let { key -> { openTrailer(ctx, key) } },
+        why = why,
     )
 
+    personCard?.let { p -> PersonCard(p, onOpen, { onPerson(p.id) }) { personCard = null } }
     when (sheet) {
         "rate" -> ActionSheet(
             "قيّم «${d.base.name}»",
             listOf(
+                SheetItem(Icons.Heart, "رهيب", extras.rating == 2) { extras.onRate(2) },
                 SheetItem(Icons.ThumbUp, "أعجبني", extras.rating == 1) { extras.onRate(1) },
                 SheetItem(Icons.ThumbDown, "ليس لي", extras.rating == -1) { extras.onRate(-1) },
             ),
@@ -465,6 +484,7 @@ private fun PhoneDetail(
                         d.certification?.let { CertBadge(it) }
                     }
                     guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 6.dp, start = 20.dp, end = 20.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    WhyLine(x.why, Modifier.padding(top = 8.dp, start = 20.dp, end = 20.dp), center = true)
                     if (m.mainText == null && (available == false || !m.canPlay)) {
                         Text(unavailableText(m), Modifier.padding(top = 10.dp, start = 20.dp, end = 20.dp), color = C.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
@@ -484,9 +504,9 @@ private fun PhoneDetail(
                         // Four clear actions; the rest live under "more".
                         ActionIcon(if (saved) Icons.Check else Icons.Plus, "قائمتي", toggleSaved, on = saved, modifier = w, fly = d.base.poster)
                         ActionIcon(
-                            when (x.rating) { 1 -> Icons.ThumbUp; -1 -> Icons.ThumbDown; else -> Icons.Star },
-                            when (x.rating) { 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" },
-                            { x.openSheet("rate") }, on = x.rating != 0, modifier = w, cheer = x.rating.takeIf { it == 1 },
+                            when { x.rating == 2 -> Icons.Heart; x.rating == 1 -> Icons.ThumbUp; x.rating == -1 -> Icons.ThumbDown; else -> Icons.Star },
+                            when (x.rating) { 2 -> "رهيب"; 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" },
+                            { x.openSheet("rate") }, on = x.rating != 0, modifier = w, cheer = x.rating.takeIf { it >= 1 },
                         )
                         x.onTrailer?.let { ActionIcon(Icons.Trailer, "الإعلان", it, modifier = w) }
                         ActionIcon(Icons.More, "المزيد", { x.openSheet("more") }, modifier = w)
@@ -755,7 +775,6 @@ private fun TvDetail(
     val amb = rememberAmbient(d.base.background ?: d.base.poster)
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
-        TrailerBackground(d.trailer, Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to amb.copy(alpha = 0.7f), 1f to amb.copy(alpha = 0.94f)))
@@ -776,6 +795,7 @@ private fun TvDetail(
                         }
                         ratingsLine(d.ratings)?.let { Text(it, Modifier.padding(top = 4.dp), color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         guideLine(d.guide)?.let { Text(it, Modifier.padding(top = 4.dp), color = if (d.guide.values.any { v -> v >= 2 }) C.Gold else C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        WhyLine(x.why, Modifier.padding(top = 8.dp))
                         // back after a while: what happened before, in place of the story line
                         val nextEp = m.episodes.firstOrNull { it.id == m.mainVideo }
                         val recap = rememberRecap(d, nextEp)
@@ -800,8 +820,8 @@ private fun TvDetail(
                             )
                             x.onTrailer?.let { CircleAction(Icons.Trailer, "الإعلان", it) }
                             CircleAction(
-                                when (x.rating) { 1 -> Icons.ThumbUp; -1 -> Icons.ThumbDown; else -> Icons.Star },
-                                when (x.rating) { 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" }, { x.openSheet("rate") }, on = x.rating != 0,
+                                when { x.rating == 2 -> Icons.Heart; x.rating == 1 -> Icons.ThumbUp; x.rating == -1 -> Icons.ThumbDown; else -> Icons.Star },
+                                when (x.rating) { 2 -> "رهيب"; 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" }, { x.openSheet("rate") }, on = x.rating != 0,
                             )
                             CircleAction(Icons.More, "المزيد", { x.openSheet("more") })
                         }

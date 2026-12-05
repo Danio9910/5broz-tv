@@ -132,11 +132,22 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
     // "Because you watched …": titles like the ones this profile is in the middle of.
     var personal by remember { mutableStateOf<List<com.fivebroz.android.data.Row>>(emptyList()) }
     LaunchedEffect(resume.map { it.item.id }.take(2)) {
-        if (kids || tab.isNotBlank()) return@LaunchedEffect
-        personal = resume.distinctBy { it.item.id }.take(2).mapNotNull { r ->
+        if (tab.isNotBlank()) return@LaunchedEffect
+        if (kids) { personal = listOfNotNull(Api.momentRow(true)); return@LaunchedEffect }
+        val (likedId, disliked) = Db.ratingTaste()
+        val watched = resume.distinctBy { it.item.id }.take(2).mapNotNull { r ->
             val d = runCatching { Api.detail(r.item.type, r.item.id) }.getOrNull() ?: return@mapNotNull null
-            d.related.takeIf { it.size >= 4 }?.let { com.fivebroz.android.data.Row("لأنك شاهدت ${d.base.name}", it) }
+            d.related.filter { it.id !in disliked }.takeIf { it.size >= 4 }?.let { com.fivebroz.android.data.Row("لأنك شاهدت ${d.base.name}", it) }
         }
+        // the newest title they rated well (after a film, «وش رايك فيه؟»): more like it
+        val liked = likedId?.takeIf { id -> resume.none { it.item.id == id } }?.let { id ->
+            val d = runCatching { Api.detail("movie", id) }.getOrNull() ?: runCatching { Api.detail("series", id) }.getOrNull()
+            if (d == null) null
+            else d.related.filter { it.id !in disliked }.takeIf { it.size >= 4 }?.let { com.fivebroz.android.data.Row("لأنه عجبك ${d.base.name}", it) }
+        }
+        // a row for the moment of the day, by this device's clock
+        val moment = Api.momentRow(Prefs.profileFamily)
+        personal = listOfNotNull(moment) + watched + listOfNotNull(liked)
     }
     val shown = home?.let { h ->
         // The person's own row order and hidden rows (Settings → الرئيسية).
@@ -481,7 +492,11 @@ private fun ContinueRow(resume: List<ResumeItem>, g: Dp, onFocusItem: ((Preview)
                 WideCard(
                     r.item.copy(badge = null), w, { resumePlay(ctx, r) }, // the episode is written under it already
                     progress = r.progress,
-                    subtitle = episodeTag(r.videoId),
+                    // where it was left and how much is left: "الموسم 1، الحلقة 3 · باقي 12 دقيقة"
+                    subtitle = listOfNotNull(
+                        episodeTag(r.videoId),
+                        r.leftSec.takeIf { it >= 60 }?.let { com.fivebroz.android.player.leftInWords(it * 1000L) },
+                    ).joinToString(" · ").ifBlank { null },
                     onFocus = onFocusItem?.let { f -> { f(r.item) } },
                     episodeId = r.videoId.takeIf { r.item.type == "series" },
                 )
@@ -843,12 +858,9 @@ private fun WarmResume(r: ResumeItem?) {
  * rests on it). Null until then, or when the title has none.
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun rememberTrailer(p: Preview?): String? {
-    var key by remember(p?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(p?.id) {
-        if (p == null) return@LaunchedEffect
-        delay(2200) // only for a title you stay on
-        key = (Api.detailNow(p.type, p.id) ?: runCatching { Api.detail(p.type, p.id) }.getOrNull())?.trailer
-    }
-    return key
+    // No trailer behind the picture any more: a second video playing cost every device more than
+    // it gave (the trailer stays one tap away on the title's page). Nothing is fetched for it.
+    return null
 }

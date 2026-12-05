@@ -132,8 +132,6 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                     Choice("يبدأ أسرع مصدر تلقائياً", Prefs.streamMode == "auto") { Prefs.streamMode = "auto"; changed() }
                     Choice("أختار المصدر بنفسي دائماً", Prefs.streamMode == "manual") { Prefs.streamMode = "manual"; changed() }
                     Choice("الوضع الليلي للصوت", Prefs.nightMode) { Prefs.nightMode = !Prefs.nightMode; changed() }
-                    Choice("الإعلان خلفية لصفحة العنوان", Prefs.trailerBackground) { Prefs.trailerBackground = !Prefs.trailerBackground; changed() }
-                    Choice("إعلان صامت في واجهة الرئيسية", Prefs.heroTrailer) { Prefs.heroTrailer = !Prefs.heroTrailer; changed() }
                     if (tv) {
                         Choice("مطابقة معدّل الإطارات", Prefs.matchFrameRate) { Prefs.matchFrameRate = !Prefs.matchFrameRate; changed() }
                         Choice("شاشة التوقف", Prefs.screensaver) { Prefs.screensaver = !Prefs.screensaver; changed() }

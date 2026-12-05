@@ -286,6 +286,14 @@ object Api {
         null
     }
 
+    /** One line on why a title suits this profile ("لأنك شفت …", a gem, top rated), or null. */
+    suspend fun why(type: String, id: String): String? = try {
+        val pid = Prefs.profileId?.takeIf { it != "guest" }?.let { "&pid=${enc(it)}" } ?: ""
+        Net.getObj("$B/api/detail?why=1&type=$type&id=${enc(id)}$pid${houseParam()}").optString("text").takeIf { it.isNotBlank() && it != "null" }
+    } catch (_: Exception) {
+        null
+    }
+
     /** "دوّر بالجملة": which film or episode says this line. */
     data class Quote(val item: Preview, val season: Int?, val episode: Int?, val line: String?, val sure: Boolean)
 
@@ -504,6 +512,29 @@ object Api {
 
     suspend fun trakt(action: String, extra: JSONObject = JSONObject()): JSONObject? = try {
         Net.postObj("$B/api/trakt", extra.put("action", action).put("profile", Prefs.profileId ?: ""))
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The moment of the day by this device's clock (the weekend is Friday and Saturday, and Thursday evening). */
+    fun momentNow(c: java.util.Calendar = java.util.Calendar.getInstance()): String {
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        val w = c.get(java.util.Calendar.DAY_OF_WEEK)
+        return when {
+            (w == java.util.Calendar.FRIDAY || w == java.util.Calendar.SATURDAY) && h in 10..20 -> "weekend"
+            w == java.util.Calendar.THURSDAY && h in 17..20 -> "weekend"
+            h >= 21 || h < 5 -> "night"
+            h < 11 -> "morning"
+            h < 17 -> "noon"
+            else -> "evening"
+        }
+    }
+
+    /** A row for this moment of the day ("سهرة الليلة", "بداية خفيفة لليوم"…). */
+    suspend fun momentRow(kids: Boolean): Row? = try {
+        val r = Net.getObj("$B/api/home?moment=${momentNow()}${if (kids) "&kids=1" else ""}").optJSONObject("row")
+        val items = r?.optJSONArray("items").mapObjects(::parsePreview)
+        if (r == null || items.size < 4) null else Row(r.str("title") ?: "", items, null, r.str("more"))
     } catch (_: Exception) {
         null
     }

@@ -222,7 +222,7 @@ data class Suggestion(
     val votedByMe: Boolean,
 )
 
-data class ResumeItem(val item: Preview, val videoId: String, val progress: Float)
+data class ResumeItem(val item: Preview, val videoId: String, val progress: Float, val leftSec: Int = 0)
 
 /**
  * The household database (Supabase PostgREST). Same tables the website uses,
@@ -391,6 +391,7 @@ object Db {
                     ),
                     videoId = r.str("video_id") ?: metaId,
                     progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
+                    leftSec = if (dur > pos) dur - pos else 0,
                 )
             }.distinctBy { it.item.id } // one card per title: its newest episode (rows come newest first)
         } catch (_: Exception) {
@@ -617,6 +618,19 @@ object Db {
             select("ratings?select=value&profile_id=eq.${q(p)}&meta_id=eq.${q(metaId)}").optJSONObject(0)?.optInt("value") ?: 0
         } catch (_: Exception) {
             0
+        }
+    }
+
+    /** The newest title this profile liked (رهيب first) and everything it didn't. */
+    suspend fun ratingTaste(): Pair<String?, Set<String>> {
+        val p = pid ?: return null to emptySet()
+        return try {
+            val rows = select("ratings?select=meta_id,value&profile_id=eq.${q(p)}&order=created_at.desc&limit=200")
+                .mapObjects { r -> (r.str("meta_id") ?: return@mapObjects null) to r.optInt("value") }
+            val liked = rows.firstOrNull { it.second >= 2 }?.first ?: rows.firstOrNull { it.second == 1 }?.first
+            liked to rows.filter { it.second < 0 }.map { it.first }.toSet()
+        } catch (_: Exception) {
+            null to emptySet()
         }
     }
 

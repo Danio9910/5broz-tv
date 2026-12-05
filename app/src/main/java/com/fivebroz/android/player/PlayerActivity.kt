@@ -113,6 +113,8 @@ private sealed interface Overlay {
     data class Failed(val text: String) : Overlay
     data class Next(val label: String) : Overlay
     data object StillWatching : Overlay
+    /** The film is over: what did you think? (three choices; the suggestions learn from it) */
+    data class Rate(val thanks: Boolean = false) : Overlay
     data object None : Overlay
 }
 
@@ -2281,7 +2283,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         saveNow()
         scrobble("stop")
         if (args.queueIds.isEmpty()) {
-            finish()
+            // the end of a film (or of the last episode there is): ask once what they thought
+            if (partyId != null || com.fivebroz.android.data.Prefs.profileId.let { it == null || it == "guest" }) return finish()
+            lifecycleScope.launch {
+                val r = runCatching { com.fivebroz.android.data.Db.rating(args.metaId) }.getOrDefault(0)
+                if (r != 0 || isFinishing) finish() else overlay = Overlay.Rate()
+            }
             return
         }
         if (overlay !is Overlay.Next) showNext()
@@ -2347,7 +2354,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (event.action == KeyEvent.ACTION_UP) ui.tabsOpen = null
             return true
         }
-        if (ui.tabsOpen != null || overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
+        if (ui.tabsOpen != null || overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || overlay is Overlay.Rate || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
             if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
                     if (ui.subsOpen && ui.subsBack?.invoke() == true) return true
@@ -2733,6 +2740,45 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                                         }
                                         GoldButton("كمّل التتر", { nextJob?.cancel(); overlay = Overlay.None }, filled = false)
                                     }
+                                }
+                            }
+                        }
+                        is Overlay.Rate -> {
+                            val fr = remember { FocusRequester() }
+                            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                            val rate: (Int) -> Unit = { v ->
+                                overlay = Overlay.Rate(thanks = true)
+                                lifecycleScope.launch {
+                                    runCatching { com.fivebroz.android.data.Db.setRating(args.metaId, v) }
+                                    delay(1400)
+                                    finish()
+                                }
+                            }
+                            Column(
+                                Modifier.align(Alignment.BottomCenter).padding(if (isTv) 40.dp else 18.dp).widthIn(max = 420.dp).pane().padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (o.thanks) {
+                                    Text("تمام، بنقترح لك على ذوقك", style = MaterialTheme.typography.titleMedium)
+                                } else {
+                                    Text("وش رايك فيه؟", style = MaterialTheme.typography.titleLarge)
+                                    VSpace(16.dp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        listOf(Triple(-1, "ما عجبني", com.fivebroz.android.ui.Icons.ThumbDown), Triple(1, "حلو", com.fivebroz.android.ui.Icons.ThumbUp), Triple(2, "رهيب", com.fivebroz.android.ui.Icons.Heart)).forEach { (v, label, icon) ->
+                                            com.fivebroz.android.ui.Focusable({ rate(v) }, shape = RoundedCornerShape(14.dp), lift = 1.06f, focusRequester = if (v == 1) fr else null) { f ->
+                                                Column(
+                                                    Modifier.width(if (isTv) 112.dp else 92.dp).background(if (f) Color.White else Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp)).padding(vertical = 14.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                ) {
+                                                    androidx.compose.material3.Icon(icon, null, tint = if (f) Color.Black else Color.White, modifier = Modifier.size(24.dp))
+                                                    VSpace(6.dp)
+                                                    Text(label, color = if (f) Color.Black else Color.White, style = MaterialTheme.typography.labelLarge)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    VSpace(12.dp)
+                                    androidx.compose.material3.TextButton({ finish() }) { Text("بعدين", color = C.Muted) }
                                 }
                             }
                         }

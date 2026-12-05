@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -137,6 +138,58 @@ fun PersonScreen(id: String, onOpen: (Preview) -> Unit, onBack: () -> Unit) {
                     Ic(Icons.Back, 20.dp)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Tapping an actor on a title's page: a small card over the page (their photo, who they play
+ * here, the titles they're best known for) instead of leaving it; «كل أعماله» opens their page.
+ */
+@Composable
+fun PersonCard(p: CastMember, onOpen: (Preview) -> Unit, onAll: () -> Unit, onDismiss: () -> Unit) {
+    var person by remember(p.id) { mutableStateOf<Api.Person?>(null) }
+    LaunchedEffect(p.id) { person = Api.person(p.id) }
+    val tv = LocalIsTv.current
+    val body: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(C.Ink800), contentAlignment = Alignment.Center) {
+                    val photo = p.photo ?: person?.photo
+                    if (photo != null) Img(photo, Modifier.fillMaxSize(), p.name)
+                    else Text(p.name.take(1), style = MaterialTheme.typography.titleLarge, color = C.Muted)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    p.character?.let { Text("بدور $it", color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+            Spacer(Modifier.size(14.dp))
+            Text("اشتهر في", color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.size(8.dp))
+            val works = person?.works.orEmpty().filter { it.poster != null }.take(12)
+            val first = remember { FocusRequester() }
+            LaunchedEffect(works.isNotEmpty()) { if (works.isNotEmpty()) runCatching { first.requestFocus() } }
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (person == null) items(5) { Skeleton(Modifier.width(92.dp).size(92.dp, 138.dp)) }
+                else items(works.size, key = { works[it].id }) { i ->
+                    val w = works[i]
+                    Focusable({ onDismiss(); onOpen(w) }, shape = RoundedCornerShape(10.dp), focusRequester = if (i == 0) first else null) {
+                        Img(w.poster, Modifier.size(92.dp, 138.dp).clip(RoundedCornerShape(10.dp)), w.name)
+                    }
+                }
+            }
+            Spacer(Modifier.size(16.dp))
+            GoldButton("كل أعماله", { onDismiss(); onAll() }, Modifier.fillMaxWidth(), filled = false, fill = true)
+        }
+    }
+    if (tv) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+            Box(Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(18.dp)).glass(RoundedCornerShape(18.dp), 1.7f).padding(top = 20.dp)) { body() }
+        }
+    } else {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Ink900) {
+            Box(Modifier.navigationBarsPadding()) { body() }
         }
     }
 }
