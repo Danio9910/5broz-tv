@@ -164,6 +164,10 @@ object Prefs {
         get() = sp.getBoolean("trailerBg", false)
         set(v) = sp.edit().putBoolean("trailerBg", v).apply()
     /** The home tab this profile was on last ("" = everything). */
+    /** Kinds of home this profile hid from the top bar (Settings → الرئيسية); "الكل" always stays. */
+    var hiddenTabs: Set<String>
+        get() = sp.getStringSet(k("hiddenTabs"), emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(k("hiddenTabs"), v).apply()
     var homeTab: String
         get() = sp.getString(k("homeTab"), "") ?: ""
         set(v) = sp.edit().putString(k("homeTab"), v).apply()

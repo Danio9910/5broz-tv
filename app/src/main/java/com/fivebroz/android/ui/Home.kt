@@ -69,6 +69,9 @@ import com.fivebroz.android.data.Preview
 import com.fivebroz.android.data.ResumeItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.draw.drawWithContent
@@ -101,7 +104,7 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
     val family = kids || Prefs.profileFamily
     // Open instantly on what this device saw last time; the fresh page replaces it a moment later.
     // Tabs (not on family/kids profiles, whose home is already one gentle kind of thing)
-    var tab by remember { mutableStateOf(if (family) "" else Prefs.homeTab) }
+    var tab by remember { mutableStateOf(if (family || Prefs.homeTab in Prefs.hiddenTabs) "" else Prefs.homeTab) }
     var home by remember { mutableStateOf<Home?>(Api.cachedHome(family, tab)) }
     var failed by remember { mutableStateOf(false) }
     var resume by remember { mutableStateOf<List<ResumeItem>>(emptyList()) }
@@ -165,6 +168,18 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         h.copy(rows = deduped.mapIndexed { i, r -> if (i == 0 && r.style != "wide") r.copy(style = "wide") else r })
     }
     LaunchedEffect(home, addonRows) { home?.let { h -> lastRowTitles = (h.rows + addonRows).map { it.title } } }
+    // the avatar's gold dot: this week's new episodes of series this profile follows
+    LaunchedEffect(home, resume, ItemEvents.libraryVersion) {
+        val h = home ?: return@LaunchedEffect
+        if (tab.isNotBlank()) return@LaunchedEffect
+        val fresh = h.rows.firstOrNull { it.title.startsWith("حلقات جديدة") }?.items.orEmpty()
+        if (fresh.isEmpty()) { NewEpisodes.items = emptyList(); return@LaunchedEffect }
+        val followed = (runCatching { Db.library() }.getOrDefault(emptyList()).filter { it.type == "series" } + resume.map { it.item }.filter { it.type == "series" })
+        fun key(n: String) = n.lowercase().filter { it.isLetterOrDigit() }
+        val ids = followed.map { it.id }.toSet()
+        val names = followed.map { key(it.name) }.filter { it.isNotBlank() }.toSet()
+        NewEpisodes.items = fresh.filter { it.id in ids || key(it.name) in names }
+    }
     // Fetch the likeliest next taps ahead, so their pages open with nothing to wait for.
     LaunchedEffect(home, resume) {
         val h = home ?: return@LaunchedEffect
@@ -196,7 +211,7 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { refreshing = true; attempt++ },
-        ) { PhoneHome(shown, resume, kids, family, onOpen, onProfile, tab, onTab) }
+        ) { PhoneHome(shown, resume, kids, family, onOpen, onProfile, tab, onTab, onRefresh = { refreshing = true; attempt++ }) }
     }
 }
 
@@ -212,9 +227,25 @@ private fun PhoneHome(
     onProfile: () -> Unit,
     tab: String = "",
     onTab: ((String) -> Unit)? = null,
+    onRefresh: () -> Unit = {},
 ) {
     val g = gutter()
     val list = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // the kinds of home under the top bar: away while scrolling down, back as soon as you scroll up
+    var tabsShown by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var last = 0
+        androidx.compose.runtime.snapshotFlow { list.firstVisibleItemIndex * 100_000 + list.firstVisibleItemScrollOffset }.collect { y ->
+            val d = y - last
+            last = y
+            when {
+                y < 40 -> tabsShown = true
+                d > 12 -> tabsShown = false
+                d < -12 -> tabsShown = true
+            }
+        }
+    }
     val tablet = LocalIsTablet.current
     val cfg = LocalConfiguration.current
     // Phones get a tall poster; tablets a wide cinematic banner.
@@ -250,8 +281,6 @@ private fun PhoneHome(
                     else if (resumeHero) ContinueHero(resume.first(), if (kids) C.Ink950 else amb, onTab != null)
                     else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen, if (kids) Color.Black else amb, kids) { heroItem = it }
                     else Spacer(Modifier.statusBarsPadding().height(110.dp))
-                    // the kinds of home, as quiet words over the picture
-                    if (onTab != null) Box(Modifier.statusBarsPadding().padding(top = 58.dp)) { HomeTabs(tab, onTab, g) }
                 }
             }
             if (home == null) {
@@ -275,7 +304,17 @@ private fun PhoneHome(
             }
         }
         var picking by remember { mutableStateOf(false) }
-        PhoneHeader({ solid }, onProfile, onPick = if (home != null) ({ picking = true }) else null)
+        val tintNow by androidx.compose.runtime.rememberUpdatedState(if (kids) Color(0xFF1E2448) else amb)
+        PhoneHeader(
+            { solid }, onProfile,
+            onPick = if (home != null) ({ picking = true }) else null,
+            tint = { tintNow },
+            tabs = onTab?.let { t -> { PhoneTabs(tab, t, g) } },
+            tabsShown = tabsShown,
+            onLogo = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true },
+            onLogoLong = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true; onRefresh() },
+            newDot = NewEpisodes.items.isNotEmpty(),
+        )
         if (picking && home != null) WhatToWatch(home, resume, onOpen) { picking = false }
         if (home != null) OneTimeTip(
             "longpress", "اضغط مطوّلاً على البوستر لخيارات سريعة.",
@@ -788,7 +827,108 @@ private fun Modifier.focusRequesterSafe(fr: FocusRequester): Modifier =
     this.focusRequester(fr).focusGroup()
 
 
-private val TabNames = listOf("" to "الكل", "movies" to "أفلام", "series" to "مسلسلات", "anime" to "أنمي", "cartoon" to "كرتون", "arabic" to "عربي")
+internal val TabNames = listOf("" to "الكل", "movies" to "أفلام", "series" to "مسلسلات", "anime" to "أنمي", "cartoon" to "كرتون", "arabic" to "عربي")
+
+/** The kinds of home this profile shows (some can be hidden in Settings). */
+private fun shownTabs() = TabNames.filter { it.first.isBlank() || it.first !in Prefs.hiddenTabs }
+
+/** New episodes of series this profile follows (its list or what it's watching): the avatar's dot. */
+object NewEpisodes {
+    var items by mutableStateOf<List<Preview>>(emptyList())
+}
+
+private fun tabIcon(key: String) = when (key) {
+    "" -> Icons.Home
+    "movies" -> Icons.Trailer
+    "series" -> Icons.Tv
+    "anime" -> Icons.Star
+    "cartoon" -> Icons.Heart
+    else -> Icons.Tonight
+}
+
+/**
+ * The kinds of home on a phone: the chosen one sits in a white pill that slides from one to the
+ * next, with its little icon; the row fades at an edge that has more to scroll instead of cutting
+ * a word in half. On a small square screen (the Flip's outside one) they all fit, smaller.
+ */
+@Composable
+private fun PhoneTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
+    val cfg = LocalConfiguration.current
+    val small = cfg.screenWidthDp < 560 && cfg.screenHeightDp < 620
+    val names = shownTabs()
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Float, Float>>() }
+    val target = bounds[tab]
+    val x = remember { androidx.compose.animation.core.Animatable(0f) }
+    val w = remember { androidx.compose.animation.core.Animatable(0f) }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        if (!placed) { x.snapTo(t.first); w.snapTo(t.second); placed = true; return@LaunchedEffect }
+        val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 520f)
+        launch { x.animateTo(t.first, spec) }
+        w.animateTo(t.second, spec)
+    }
+    val density = LocalDensity.current
+    val fade = with(density) { 28.dp.toPx() }
+    Box(
+        Modifier.fillMaxWidth()
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // a soft edge where there's more to scroll (start is on the right in Arabic)
+                if (scroll.canScrollForward) drawRect(
+                    Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = fade),
+                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+                if (scroll.canScrollBackward) drawRect(
+                    Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - fade, endX = size.width),
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width - fade, 0f),
+                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            },
+    ) {
+        Row(
+            Modifier.then(if (small) Modifier.fillMaxWidth() else Modifier.horizontalScroll(scroll))
+                .padding(horizontal = if (small) 8.dp else g)
+                .drawBehind {
+                    // the pill, under the chosen word
+                    if (placed && w.value > 0f) drawRoundRect(
+                        Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(x.value, 0f),
+                        size = androidx.compose.ui.geometry.Size(w.value, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                    )
+                },
+            horizontalArrangement = if (small) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            names.forEach { (key, name) ->
+                val on = key == tab
+                Focusable({ onTab(key) }, shape = RoundedCornerShape(50), lift = 1f, ring = false) {
+                    Row(
+                        Modifier
+                            .onGloballyPositioned { c -> val p = c.positionInParent(); bounds[key] = p.x to c.size.width.toFloat() }
+                            .padding(horizontal = if (small) 9.dp else 14.dp, vertical = if (small) 5.dp else 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (on && !small) Ic(tabIcon(key), 15.dp, Color.Black)
+                        Text(
+                            name,
+                            color = if (on) Color.Black else Color.White.copy(alpha = 0.86f),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = if (small) 13.sp else 15.sp,
+                                fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                shadow = if (on) null else androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 10f),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** أفلام، مسلسلات، أنمي…: each one a whole home of its own. TV: a frosted pill; phone: quiet words. */
 @Composable
@@ -800,7 +940,7 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
                 Modifier.noSideEntry().glass(RoundedCornerShape(50)).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TabNames.forEach { (key, name) ->
+                shownTabs().forEach { (key, name) ->
                     val on = key == tab
                     Focusable({ onTab(key) }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
                         Text(
@@ -820,8 +960,9 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
         contentPadding = PaddingValues(horizontal = g),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        items(TabNames.size) { i ->
-            val (key, name) = TabNames[i]
+        val names = shownTabs()
+        items(names.size) { i ->
+            val (key, name) = names[i]
             val on = key == tab
             Focusable({ onTab(key) }, shape = RoundedCornerShape(6.dp), lift = 1f, ring = false) {
                 Text(

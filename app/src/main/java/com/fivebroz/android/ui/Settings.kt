@@ -102,6 +102,19 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
+            if (!Prefs.profileKids && !Prefs.profileFamily) Section("أقسام الرئيسية", "اللي تشيله يختفي من البار العلوي. «الكل» يبقى دائماً.") {
+                FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
+                    TabNames.filter { it.first.isNotBlank() }.forEach { (key, name) ->
+                        val on = key !in Prefs.hiddenTabs
+                        Choice(name, on) {
+                            Prefs.hiddenTabs = if (on) Prefs.hiddenTabs + key else Prefs.hiddenTabs - key
+                            if (on && Prefs.homeTab == key) Prefs.homeTab = ""
+                            changed()
+                        }
+                    }
+                }
+            }
+
             Section("صفوف الرئيسية", "أخفِ ما لا يهمك ورتّب الباقي. تظهر هنا بعد فتح الرئيسية مرة.") {
                 val hidden = Prefs.hiddenRows
                 val order = Prefs.rowOrder

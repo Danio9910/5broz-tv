@@ -371,6 +371,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             onRemote = { menu = false; remote = "" },
             onDownloads = { menu = false; downloads = true },
             onImport = { menu = false; importing = true },
+            onOpen = onOpen,
         )
     }
     remote?.let { pre ->
@@ -421,14 +422,15 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
 @Composable
 fun Wordmark(size: Int = 26) {
     Text(
+        // the site's mark: ٥ and a gold "broz"
         buildAnnotatedString {
-            append("5")
-            withStyle(SpanStyle(color = C.Paper.copy(alpha = 0.6f))) { append("broz") }
+            append("٥")
+            withStyle(SpanStyle(color = C.Gold)) { append("broz") }
         },
-        fontFamily = Cairo,
-        fontWeight = FontWeight.Black,
-        fontSize = (size * 0.85f).sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = Cormorant,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = (size * 1.05f).sp,
+        letterSpacing = (-0.6).sp,
         color = C.Paper,
     )
 }
@@ -525,57 +527,97 @@ private fun RailItem(
     }
 }
 
-/** Translucent header that sits over the hero and firms up as you scroll. */
+/**
+ * The phone home's top bar. Over the picture it's only a soft dark wash, so the words read on any
+ * poster; scrolled, it becomes a slim bar in the page's own colour (the tint of the title on show).
+ * The kinds of home (الكل، أفلام…) ride under it, go away while you scroll down and come back the
+ * moment you scroll up.
+ */
 @Composable
-fun PhoneHeader(solid: () -> Float, onProfile: () -> Unit, onPick: (() -> Unit)? = null) {
-    Row(
+fun PhoneHeader(
+    solid: () -> Float,
+    onProfile: () -> Unit,
+    onPick: (() -> Unit)? = null,
+    tint: () -> Color = { Color.Black },
+    tabs: (@Composable () -> Unit)? = null,
+    tabsShown: Boolean = true,
+    onLogo: (() -> Unit)? = null,
+    onLogoLong: (() -> Unit)? = null,
+    newDot: Boolean = false,
+) {
+    Column(
         Modifier
             .fillMaxWidth()
             // read while drawing, not composing: scrolling the home doesn't recompose it
             .drawBehind {
                 val v = solid()
-                // fully opaque once scrolled, so nothing from the banner shows through
-                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f + 0.8f * v), Color.Black.copy(alpha = v))))
-                // and a soft edge under it: what scrolls beneath fades out instead of being sliced
+                val ink = tint()
+                // over the picture: a soft wash, darkest at the top, gone a little below the bar
+                val wash = 48.dp.toPx()
+                if (v < 1f) drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.62f * (1 - v)),
+                        0.65f to Color.Black.copy(alpha = 0.34f * (1 - v)),
+                        1f to Color.Transparent,
+                        endY = size.height + wash,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height + wash),
+                )
+                // scrolled: the page's own colour, firm, with a soft edge under it
+                drawRect(ink.copy(alpha = 0.95f * v))
                 val edge = 22.dp.toPx()
                 drawRect(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = v), Color.Transparent), startY = size.height, endY = size.height + edge),
+                    Brush.verticalGradient(listOf(ink.copy(alpha = 0.95f * v), Color.Transparent), startY = size.height, endY = size.height + edge),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height),
                     size = androidx.compose.ui.geometry.Size(size.width, edge),
                 )
             }
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .statusBarsPadding(),
     ) {
-        Wordmark(26)
-        Spacer(Modifier.weight(1f))
-        // today's clips: a quick way to find something
-        if (false && onPick != null && LocalClips.value != null) {
-            Focusable({ LocalClips.value?.invoke() }, Modifier.padding(end = 8.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
-                Text(
-                    "مقاطع",
-                    Modifier.background(C.Paper.copy(alpha = 0.14f)).border(1.dp, C.Paper.copy(alpha = 0.18f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // the wordmark: a tap goes back to the top; a long press also brings the page up to date
+            Focusable({ onLogo?.invoke() }, shape = RoundedCornerShape(8.dp), lift = 1f, ring = false, onLongClick = onLogoLong) { Wordmark(21) }
+            Spacer(Modifier.weight(1f))
+            onPick?.let { pick ->
+                // One tap when you don't know what to watch: three picks, not fifty. Its words follow the hour.
+                val label = remember {
+                    when (Api.momentNow()) {
+                        "night" -> "سهرة الليلة؟"
+                        "weekend" -> "وش نشوف الويكند؟"
+                        else -> "وش أشوف؟"
+                    }
+                }
+                Focusable(pick, Modifier.padding(end = 10.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
+                    Row(
+                        Modifier.background(Color.Black.copy(alpha = 0.28f)).border(1.dp, C.Paper.copy(alpha = 0.22f), RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Ic(Icons.Play, 13.dp)
+                        Text(label, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
-        }
-        onPick?.let { pick ->
-            // One tap when you don't know what to watch: three picks, not fifty.
-            Focusable(pick, Modifier.padding(end = 10.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
-                Row(
-                    Modifier.background(C.Paper.copy(alpha = 0.14f)).border(1.dp, C.Paper.copy(alpha = 0.18f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Ic(Icons.Play, 14.dp)
-                    Text("وش أشوف؟", style = MaterialTheme.typography.labelLarge)
+            Focusable(onProfile, shape = CircleShape, lift = 1f, ring = false) {
+                Box {
+                    Box(Modifier.border(1.5.dp, C.Gold.copy(alpha = 0.7f), CircleShape).padding(2.dp)) { Avatar(Prefs.current(), 30.dp) }
+                    // a new episode of something this profile follows
+                    if (newDot) Box(
+                        Modifier.align(Alignment.TopEnd).size(11.dp).border(2.dp, Color.Black, CircleShape).background(C.Gold, CircleShape),
+                    )
                 }
             }
         }
-        Focusable(onProfile, shape = CircleShape, lift = 1f, ring = false) {
-            Box(Modifier.border(1.5.dp, C.Gold.copy(alpha = 0.7f), CircleShape).padding(2.dp)) { Avatar(Prefs.current(), 30.dp) }
+        if (tabs != null) {
+            androidx.compose.animation.AnimatedVisibility(
+                tabsShown,
+                enter = androidx.compose.animation.expandVertically(tween(220)) + fadeIn(tween(220)),
+                exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(160)),
+            ) { Box(Modifier.padding(bottom = 8.dp)) { tabs() } }
         }
     }
 }
@@ -616,7 +658,7 @@ private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
 /** Phone: tapping your avatar opens a small sheet instead of leaving straight away. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfileMenu(onDismiss: () -> Unit, onSwitch: () -> Unit, onJoin: () -> Unit, onAddons: () -> Unit, onSettings: () -> Unit, onRemote: () -> Unit, onDownloads: () -> Unit, onImport: () -> Unit = {}) {
+private fun ProfileMenu(onDismiss: () -> Unit, onSwitch: () -> Unit, onJoin: () -> Unit, onAddons: () -> Unit, onSettings: () -> Unit, onRemote: () -> Unit, onDownloads: () -> Unit, onImport: () -> Unit = {}, onOpen: (Preview) -> Unit = {}) {
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Ink900) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -627,6 +669,8 @@ private fun ProfileMenu(onDismiss: () -> Unit, onSwitch: () -> Unit, onJoin: () 
                 }
             }
             Spacer(Modifier.height(18.dp))
+            // new episodes of what this profile follows (the gold dot on the avatar)
+            NewEpisodes.items.take(3).forEach { p -> MenuRow(Icons.Tv, "حلقة جديدة: ${p.name}") { onDismiss(); onOpen(p) } }
             MenuRow(Icons.Remote, "ريموت التلفزيون", onRemote)
             MenuRow(Icons.Download, "التنزيلات", onDownloads)
             if (!Prefs.profileKids) MenuRow(Icons.Sources, "انقل من ستريميو أو نوفيو", onImport)
