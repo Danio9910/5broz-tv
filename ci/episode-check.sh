@@ -7,7 +7,7 @@ set -u
 sudo apt-get -qq install -y ffmpeg >/dev/null 2>&1
 HOUSE=$(curl -s -X POST https://www.5broz.com/api/gate -H 'content-type: application/json' --data-binary "{\"code\":\"$ACCESS_CODE\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("house",""))')
 echo "::add-mask::$HOUSE"
-for ID in "tt0098904:5:4" "tt0098904:5:5" "tt0098904:5:6" "tt0098904:5:7"; do
+for ID in "tt0098904:5:3" "tt0098904:5:4" "tt0098904:5:5" "tt0098904:5:6" "tt0098904:5:7" "tt0098904:5:8"; do
   EP=$(echo $ID | awk -F: '{print $2":"$3}')
   echo "== $ID"
   curl -s -X POST https://www.5broz.com/api/streams -H 'content-type: application/json' -H "x-house: $HOUSE" \
@@ -26,12 +26,12 @@ for x in s:
     u = r.get('url')
     if not u: print('  ', title, 'no url', r.get('mismatch')); continue
     try:
-        req = urllib.request.Request(u, headers={'Range': 'bytes=0-250000000'})
+        req = urllib.request.Request(u, headers={'Range': 'bytes=0-3000000'})
         with urllib.request.urlopen(req, timeout=120) as f, open('part.bin', 'wb') as o:
             o.write(f.read())
     except Exception as e:
         print('  ', title, 'download error', str(e)[:40]); continue
-    tag = subprocess.run(['ffprobe', '-v', 'quiet', '-show_entries', 'format_tags=title', '-of', 'default=nw=1:nk=1', 'part.bin'], capture_output=True, text=True).stdout.strip()
+    tag = subprocess.run(['ffprobe', '-v', 'quiet', '-show_entries', 'format=duration:format_tags=title', '-of', 'compact=p=0:nk=1', 'part.bin'], capture_output=True, text=True).stdout.strip()
     subprocess.run(['ffmpeg', '-v', 'quiet', '-y', '-i', 'part.bin', '-map', '0:s:0?', 'subs.srt'], capture_output=True)
     text = open('subs.srt', errors='ignore').read().lower() if os.path.exists('subs.srt') else ''
     hits = {k: len(re.findall(v, text)) for k, v in words.items()}
