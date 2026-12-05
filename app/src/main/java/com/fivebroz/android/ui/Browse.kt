@@ -279,6 +279,8 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     var quote by remember { mutableStateOf<Api.Quote?>(null) }
     var searching by remember { mutableStateOf(false) }
     var understood by remember { mutableStateOf<String?>(null) }
+    // "جواهر مخفية": lesser-known titles only
+    var gems by rememberSaveable { mutableStateOf(false) }
     val listen = rememberVoice { said -> q = said }
     var recent by remember { mutableStateOf(Prefs.recentSearches) }
     // The whole library under the search field, filtered only by what's picked.
@@ -290,20 +292,23 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     // Typed or spoken on a phone that's this TV's remote.
     LaunchedEffect(RemoteSearch.text) { RemoteSearch.text?.let { q = it; RemoteSearch.text = null } }
     var showFilters by remember { mutableStateOf(false) }
-    LaunchedEffect(q, filters) {
+    LaunchedEffect(q, filters, gems) {
         val term = q.trim()
         if (term.length < 2) {
             results = emptyList()
             quote = null
             return@LaunchedEffect
         }
-        delay(300) // wait until typing pauses
+        // three words or more: a request in words ("فيلم يدمع ضحك"), asked of the AI: wait until the
+        // sentence is finished, not after every word
+        val sentence = term.split(Regex("\\s+")).size >= 3
+        delay(if (sentence || gems) 900 else 300) // wait until typing pauses
         searching = true
-        // three words or more: maybe a remembered line (asked alongside, not instead)
+        // ...and maybe a remembered line (asked alongside, not instead)
         quote = null
-        if (term.split(Regex("\\s+")).size >= 3) launch { quote = Api.quote(term) }
+        if (sentence) launch { quote = Api.quote(term) }
         val (list, read) = try {
-            Api.searchAsk(term, filters)
+            Api.searchAsk(term, filters, gems)
         } catch (_: Exception) {
             emptyList<Preview>() to null
         }
@@ -328,9 +333,10 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
             PageTitle("بحث")
             Row(Modifier.fillMaxWidth().widthIn(max = 640.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(
-                    q, { q = it }, "اسم فيلم، أو قل وش تبي: «فيلم يضحّك قصير»", {},
+                    q, { q = it }, "اسم فيلم، أو قل وش تبي: «فيلم يدمع ضحك»", {},
                     Modifier.weight(1f),
                     center = false,
+                    arabic = true,
                 )
                 if (canListen()) {
                     Focusable(listen, shape = CircleShape, lift = 1.08f, ring = true) { f ->
@@ -339,6 +345,9 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                         }
                     }
                 }
+            }
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Chip("جواهر مخفية", gems) { gems = !gems }
             }
             FilterBar(
                 browseChips(filters, kids, sorting = !typing) { filters = it },
@@ -350,7 +359,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 searching -> "نبحث…"
                 typing && results.isEmpty() && filters.count > 0 -> "ما فيه نتيجة لـ«${q.trim()}» بهالفلاتر. جرّب تشيل واحد منها."
                 typing && results.isEmpty() -> "ما لقينا «${q.trim()}». جرّب اسم ثاني أو اوصف اللي تبيه."
-                typing && understood != null -> "فهمنا: $understood"
+                typing && understood != null -> "فهمتها: $understood"
                 else -> null
             }
             if (msg != null && quote == null) {

@@ -55,6 +55,7 @@ fun Field(
     secret: Boolean = false,
     numeric: Boolean = false,
     plainText: Boolean = false, // names: any script, emoji, symbols
+    arabic: Boolean = false, // search: ordinary text, and the keyboard opens in Arabic
     focusRequester: FocusRequester? = null,
     center: Boolean = true,
 ) {
@@ -93,13 +94,14 @@ fun Field(
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
                     numeric -> KeyboardType.NumberPassword
-                    plainText -> KeyboardType.Text
+                    plainText || arabic -> KeyboardType.Text
                     else -> KeyboardType.Password
                 },
-                imeAction = ImeAction.Done,
+                imeAction = if (arabic) ImeAction.Search else ImeAction.Done,
                 autoCorrectEnabled = false,
+                hintLocales = if (arabic) androidx.compose.ui.text.intl.LocaleList("ar") else null,
             ),
-            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            keyboardActions = KeyboardActions(onDone = { onDone() }, onSearch = { onDone() }),
             modifier = Modifier.fillMaxWidth().then(fr).onFocusChanged { focused = it.isFocused },
         )
     }

@@ -269,10 +269,13 @@ object Api {
      * A sentence ("فيلم يضحّك قصير للعيال") is understood as a request, not a title.
      * Returns the results and, when it was understood that way, how it was read.
      */
-    suspend fun searchAsk(q: String, f: Browse = Browse()): Pair<List<Preview>, String?> {
+    suspend fun searchAsk(q: String, f: Browse = Browse(), gems: Boolean = false): Pair<List<Preview>, String?> {
         val sentence = q.trim().split(Regex("\\s+")).size >= 3
-        val filters = f.query(prefix = "x", withSort = false) + (if (f.ready) houseParam() else "")
-        val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (sentence) "&ask=1" else ""}$filters")
+        val ask = sentence || gems
+        // asking the AI is for the house only; what this profile has watched is left out
+        val filters = f.query(prefix = "x", withSort = false) + (if (f.ready || ask) houseParam() else "")
+        val who = if (ask) (pid?.let { "&pid=${enc(it)}" } ?: "") + (if (gems) "&gems=1" else "") else ""
+        val o = Net.getObj("$B/api/search?q=${enc(q)}${kidsParam()}${if (ask) "&ask=1" else ""}$who$filters")
         return o.optJSONArray("results").mapObjects(::parsePreview) to o.str("understood")
     }
 
