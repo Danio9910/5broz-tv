@@ -136,5 +136,14 @@ adb shell content query --uri content://android.media.tv/watch_next_program --pr
 adb shell am force-stop $PKG
 adb shell am start -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt1375666&videoId=tt1375666&name=Inception'" $PKG; sleep 25; shot tv9-watchnext-play
 adb shell dumpsys activity activities | grep -m3 "mResumedActivity\|topResumedActivity" >> $OUT/watchnext.txt || true
+# Switching episodes inside the player: episode 4, then (F5, test builds) two ahead. What plays
+# afterwards must be episode 6's own file, not 4 carrying on under 6's name.
+adb shell am force-stop $PKG; adb logcat -c
+adb shell am start -a android.intent.action.VIEW -d "'fivebroz://play?type=series&metaId=tt0098904&videoId=tt0098904:5:4&name=Seinfeld'" $PKG; sleep 50; shot tv10-ep4
+key KEYCODE_F5 70; shot tv10-ep6
+adb logcat -d -s 5broz:V | grep -E "PLAYURL|NOWPLAYING|player error|another episode" > $OUT/switch.txt
+LAST=$(grep NOWPLAYING $OUT/switch.txt | tail -1)
+echo "switch check: $LAST"
+if echo "$LAST" | grep -q "chosen=tt0098904:5:6 player=tt0098904:5:6 file=.*\(S05E06\|05x06\|506\|EP06\|E06\)"; then echo "SWITCH OK" | tee -a $OUT/switch.txt; else echo "SWITCH WRONG" | tee -a $OUT/switch.txt; fi
 adb logcat -d -s 5broz:V AndroidRuntime:E > $OUT/logcat.txt; echo "--- end ---" >> $OUT/logcat.txt
 exit 0

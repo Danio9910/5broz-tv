@@ -239,6 +239,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         lifecycleScope.launch {
             while (true) {
                 delay(10_000)
+                if (com.fivebroz.android.BuildConfig.DEBUG) Log.i("5broz", "NOWPLAYING chosen=${args.videoId} player=$playerVideoId file=$currentFile pos=${player?.currentPosition}")
                 runCatching { autoTick() }.onFailure { Log.w("5broz", "autosync: ${it.message}") }
             }
         }
@@ -1600,6 +1601,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             .also { p ->
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
+                        if (p !== player) return
                         Log.w("5broz", "player error: ${error.errorCodeName} ${error.message}")
                         lastPlayError = error.errorCodeName
                         // the address resolved ahead went stale: the same source again, the usual way
@@ -1628,10 +1630,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     }
 
                     override fun onRenderedFirstFrame() {
+                        if (p !== player) return
                         if (overlay is Overlay.Loading) overlay = Overlay.None
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
+                        if (p !== player) return
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
                             PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + (traceNote ?: (Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary())) })
@@ -1727,7 +1731,25 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
     private var skipped = false
 
+    /** The episode the player now holds is this one (set when its file is opened). */
+    private var playerVideoId: String? = null
+    private var beginJob: Job? = null
+
     private fun begin() {
+        // Another episode: the one playing stops right here, and nothing still on its way for it
+        // (its sources, its torrent, a source switch) may start it again under the new name.
+        beginJob?.cancel()
+        torrentJob?.cancel()
+        if (player != null) {
+            saveNow()
+            player?.release()
+            player = null
+            playerView.player = null
+            currentUrl = null
+            currentKey = null
+            playerVideoId = null
+            stopTorrent()
+        }
         overlay = Overlay.Loading("لحظات…")
         tried.clear()
         launchedAt = System.currentTimeMillis()
@@ -1766,7 +1788,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (com.fivebroz.android.BuildConfig.DEBUG && intent.getBooleanExtra("testHear", false)) {
             lifecycleScope.launch { delay(7000); transcribeOk = true; startHearing() }
         }
-        lifecycleScope.launch {
+        beginJob = lifecycleScope.launch {
             subsAsync = async { runCatching { Api.subtitles(args.type, args.videoId) }.getOrDefault(emptyList()) }
             val resumeAsync = async { Db.resumeInfo(args.videoId) }
             // Downloaded for offline viewing: play the file on the device, no network needed.
@@ -2157,6 +2179,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             else s.player = p
         }
         currentUrl = url
+        playerVideoId = args.videoId
+        Log.i("5broz", "PLAYURL for=${args.videoId} file=$currentFile")
         thumbs.reset(url, headers)
         ui.sceneCast = null
         // resolved ahead while the title page was open: straight to the file, no redirects on the way
@@ -2230,6 +2254,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val pos = p.currentPosition / 1000
         val dur = p.duration.takeIf { it > 0 }?.div(1000) ?: 0
         if (pos < 5) return
+        // the progress belongs to the episode the player holds, never to one still loading
+        if (playerVideoId != null && playerVideoId != args.videoId) return
         val a = args
         lifecycleScope.launch {
             Db.saveProgress(a.metaId, a.videoId, a.type, a.name, a.poster, pos, dur)
@@ -2296,6 +2322,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // test builds: F1–F4 open the episodes, chat, more and subtitle windows (for the screenshot runs)
+        if (com.fivebroz.android.BuildConfig.DEBUG && event.keyCode == KeyEvent.KEYCODE_F5) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                val i = allEpisodes.indexOfFirst { it.id == args.videoId }
+                allEpisodes.getOrNull(i + 2)?.let { playEpisode(it) }
+            }
+            return true
+        }
         if (com.fivebroz.android.BuildConfig.DEBUG && event.keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F4) {
             if (event.action == KeyEvent.ACTION_UP) when (event.keyCode) {
                 KeyEvent.KEYCODE_F1 -> ui.episodesOpen = !ui.episodesOpen
