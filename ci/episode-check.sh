@@ -5,7 +5,7 @@ set -u
 { set +x; } 2>/dev/null
 HOUSE=$(curl -s -X POST https://www.5broz.com/api/gate -H 'content-type: application/json' --data-binary "{\"code\":\"$ACCESS_CODE\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("house",""))')
 echo "::add-mask::$HOUSE"
-for ID in "tt0098904:5:5" "tt0098904:5:7" "tt0098904:5:5"; do
+for ID in "tt0098904:5:6" "tt0098904:5:4" "tt0098904:4:23"; do
   EP=$(echo $ID | awk -F: '{print $2":"$3}')
   echo "== $ID"
   curl -s -X POST https://www.5broz.com/api/streams -H 'content-type: application/json' -H "x-house: $HOUSE" \
