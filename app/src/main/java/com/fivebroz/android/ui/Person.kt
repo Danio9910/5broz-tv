@@ -146,6 +146,7 @@ fun PersonScreen(id: String, onOpen: (Preview) -> Unit, onBack: () -> Unit) {
  * Tapping an actor on a title's page: a small card over the page (their photo, who they play
  * here, the titles they're best known for) instead of leaving it; «كل أعماله» opens their page.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PersonCard(p: CastMember, onOpen: (Preview) -> Unit, onAll: () -> Unit, onDismiss: () -> Unit) {
     var person by remember(p.id) { mutableStateOf<Api.Person?>(null) }
