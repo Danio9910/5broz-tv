@@ -1,0 +1,13 @@
+name: Subtitle sources probe (which answer with Arabic)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ design ]
+    paths: [ 'ci/subs-probe.py', '.github/workflows/subs-probe.yml' ]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 ci/subs-probe.py
