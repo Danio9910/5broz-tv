@@ -67,14 +67,31 @@ def subdl_anon(t):
     return f'HTTP {st} {b[:90].decode(errors="ignore")}'
 
 def subf2m(t):
-    st, b = get('https://subf2m.co/subtitles/searchbytitle?query=' + urllib.parse.quote(t[5]))
-    if st != 200: return f'HTTP {st}'
-    links = re.findall(r'href="(/subtitles/[a-z0-9\-]+)"', b.decode(errors='ignore'))
-    return f'{len(set(links))} title pages found'
+    base = 'https://subf2m.co'
+    q = t[5] + (' - Fifth Season' if t[0].startswith('Friends') else ' - First Season' if t[0].startswith('Breaking') else '')
+    st, b = get(base + '/subtitles/searchbytitle?query=' + urllib.parse.quote(q))
+    if st != 200: return f'search HTTP {st}'
+    links = list(dict.fromkeys(re.findall(r'href="(/subtitles/[a-z0-9\-]+)"', b.decode(errors='ignore'))))
+    if not links: return 'no title'
+    page = links[0]
+    st, b = get(base + page + '/arabic')
+    if st != 200: return f'{page}: arabic list HTTP {st}'
+    html = b.decode(errors='ignore')
+    subs = list(dict.fromkeys(re.findall(r'href="(' + re.escape(page) + r'/arabic/\d+)"', html)))
+    if not subs: return f'{page}: 0 Arabic'
+    st, b = get(base + subs[0])
+    h = b.decode(errors='ignore')
+    m = re.search(r'href="(/subtitles/[^"]+/download)"', h) or re.search(r'href="([^"]*download[^"]*)"', h)
+    if not m: return f'{page}: {len(subs)} Arabic, no download link (HTTP {st})'
+    st2, z = get(urllib.parse.urljoin(base, m.group(1)))
+    kind = 'zip' if z[:2] == b'PK' else 'rar' if z[:4] == b'Rar!' else 'other'
+    return f'{page}: {len(subs)} Arabic, first file HTTP {st2} {kind} {len(z)} bytes'
 
-for name, fn in [('OpenSubtitles (Stremio, no key)', opensubs_v3), ('Podnapisi (no key)', podnapisi),
-                 ('SubSource (no key)', subsource_nokey), ('Wyzie (no key)', wyzie_nokey),
-                 ('SubDL API (no key)', subdl_anon), ('subf2m (Subscene copy)', subf2m)]:
+def podnapisi_home(t):
+    st, b = get('https://www.podnapisi.net/', timeout=20)
+    return f'HTTP {st} {b[:100]!r}'
+
+for name, fn in [('subf2m (Subscene copy)', subf2m), ('Podnapisi home', podnapisi_home)]:
     print(f'== {name}')
     for t in TITLES:
         t0 = time.time()
