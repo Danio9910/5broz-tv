@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -499,15 +500,17 @@ fun WideCard(
 fun RankedPoster(rank: Int, item: Preview, width: Dp, onClick: () -> Unit, onFocus: (() -> Unit)? = null) {
     // Fixed to the poster's height so the numeral never pushes the row taller.
     Box(Modifier.width(width * 1.55f).height(width * 1.5f)) {
-        // Solid, heavy numerals in soft white, fading toward the bottom.
+        // Hollow numerals: a fine gold outline over a faint dark fill, fading toward the bottom.
+        val numStyle = TextStyle(fontFamily = Cairo, fontWeight = FontWeight.Black, fontSize = (width.value * 1.05f).sp)
         Text(
-            "$rank",
-            Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
-            style = TextStyle(
-                fontFamily = Cairo,
-                fontWeight = FontWeight.Black,
-                fontSize = (width.value * 1.05f).sp,
-                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f))),
+            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
+            style = numStyle.copy(color = Color.Black.copy(alpha = 0.35f)),
+        )
+        Text(
+            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
+            style = numStyle.copy(
+                brush = Brush.verticalGradient(listOf(C.Gold, C.Gold.copy(alpha = 0.25f))),
+                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = with(LocalDensity.current) { 2.dp.toPx() }),
             ),
         )
         Box(Modifier.align(Alignment.BottomEnd)) { Poster(item, width, onClick, onFocus = onFocus) }

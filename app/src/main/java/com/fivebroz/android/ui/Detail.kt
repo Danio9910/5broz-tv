@@ -468,7 +468,14 @@ private fun PhoneDetail(
                 val resuming = resumeVideo == m.mainVideo && resumeProgress > 0f
                 Box(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().height(headH).clipToBounds()) {
-                        Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
+                        // depth: the picture moves at about half the page's speed as you scroll
+                        Backdrop(
+                            d.base.background ?: d.base.poster,
+                            Modifier.fillMaxSize().graphicsLayer {
+                                if (list.firstVisibleItemIndex == 0) translationY = list.firstVisibleItemScrollOffset * 0.45f
+                            }.sharedArt(artKey),
+                            zoom = true,
+                        )
                         Box(
                             Modifier.fillMaxSize().drawBehind {
                                 drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to amb.copy(alpha = 0.88f), 1f to amb))

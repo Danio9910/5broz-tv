@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -422,9 +424,9 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
 @Composable
 fun Wordmark(size: Int = 26) {
     Text(
-        // the site's mark: ٥ and a gold "broz"
+        // the site's mark: 5 and a gold "broz"
         buildAnnotatedString {
-            append("٥")
+            append("5")
             withStyle(SpanStyle(color = C.Gold)) { append("broz") }
         },
         fontFamily = Cormorant,
@@ -625,7 +627,15 @@ fun PhoneHeader(
 @Composable
 private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
     val pill = RoundedCornerShape(30.dp)
-    Row(
+    var barW by remember { mutableStateOf(0) }
+    val n = Tab.entries.size
+    val idx = Tab.entries.indexOf(tab).coerceAtLeast(0)
+    // a soft capsule behind the chosen tab that slides to the next one (like the top bar's)
+    val at by androidx.compose.animation.core.animateFloatAsState(
+        idx.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f), label = "tabPill",
+    )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(
         Modifier
             // the page fades out before it reaches the bar, so no words show through it
             .drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to C.Ink950.copy(alpha = 0.78f), 1f to C.Ink950.copy(alpha = 0.96f))) }
@@ -635,20 +645,30 @@ private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
             .shadow(8.dp, pill, ambientColor = Color.Black, spotColor = Color.Black)
             .background(C.Ink900.copy(alpha = 0.95f), pill)
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f))), pill)
-            .height(62.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
+            .height(62.dp)
+            .onSizeChanged { barW = it.width },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Tab.entries.forEach { t ->
-            val on = t == tab
-            Focusable(onClick = { onTab(t) }, lift = 1f, ring = false, modifier = Modifier.weight(1f)) {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(t.icon, t.label, Modifier.size(23.dp), tint = if (on) C.Paper else C.Muted)
-                    Spacer(Modifier.height(3.dp))
-                    Text(t.label, fontSize = 10.5.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+        if (barW > 0) {
+            val cell = with(density) { (barW / n).toDp() }
+            Box(
+                Modifier.offset(x = cell * at + 5.dp).width(cell - 10.dp).height(50.dp)
+                    .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(25.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(25.dp)),
+            )
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Tab.entries.forEach { t ->
+                val on = t == tab
+                Focusable(onClick = { onTab(t) }, lift = 1f, ring = false, modifier = Modifier.weight(1f)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(t.icon, t.label, Modifier.size(23.dp), tint = if (on) C.Paper else C.Muted)
+                        Spacer(Modifier.height(3.dp))
+                        Text(t.label, fontSize = 10.5.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
         }

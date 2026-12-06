@@ -520,7 +520,9 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
         if (lf.sort != defaultSort) sorts.firstOrNull { it.first == lf.sort }?.let { add(FChip(it.second) { set(lf.copy(sort = defaultSort)) }) }
     }
 
-    PosterGrid(shown, onOpen, progress = if (tab == "watching") ({ p -> prog[p.id] }) else null, header = {
+    // phones: the latest one opens the page as a wide card with its picture and name; the rest are posters
+    val lead = if (!LocalIsTv.current) shown.firstOrNull() else null
+    PosterGrid(if (lead != null) shown.drop(1) else shown, onOpen, progress = if (tab == "watching") ({ p -> prog[p.id] }) else null, header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             PageTitle("قائمتي")
             Segmented(
@@ -548,6 +550,13 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
                 color = C.Muted,
                 style = MaterialTheme.typography.labelLarge,
             )
+            if (lead != null) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
+                WideCard(
+                    lead, minOf(maxWidth, 620.dp), { onOpen(lead) },
+                    progress = if (tab == "watching") prog[lead.id] else null,
+                    subtitle = listOfNotNull(if (lead.type == "series") "مسلسل" else "فيلم", lead.year).joinToString("  ·  "),
+                )
+            }
         }
     })
     if (showFilters) {
