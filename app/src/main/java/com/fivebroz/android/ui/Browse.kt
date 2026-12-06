@@ -292,7 +292,12 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     // Typed or spoken on a phone that's this TV's remote.
     LaunchedEffect(RemoteSearch.text) { RemoteSearch.text?.let { q = it; RemoteSearch.text = null } }
     var showFilters by remember { mutableStateOf(false) }
-    LaunchedEffect(q, filters, gems) {
+    // a search that didn't reach the server (or timed out) says so, with a try-again, instead of
+    // looking like "nothing found"
+    var failed by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    LaunchedEffect(q, filters, gems, retry) {
+        failed = false
         val term = q.trim()
         if (term.length < 2) {
             results = emptyList()
@@ -307,11 +312,12 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         // ...and maybe a remembered line (asked alongside, not instead)
         quote = null
         if (sentence) launch { quote = Api.quote(term) }
-        val (list, read) = try {
-            Api.searchAsk(term, filters, gems)
-        } catch (_: Exception) {
-            emptyList<Preview>() to null
-        }
+        // one quiet second try before saying it failed (a dropped connection, a slow first call)
+        val got = runCatching { Api.searchAsk(term, filters, gems) }
+            .recoverCatching { e -> if (e is kotlinx.coroutines.CancellationException) throw e; delay(800); Api.searchAsk(term, filters, gems) }
+        got.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+        val (list, read) = got.getOrDefault(emptyList<Preview>() to null)
+        failed = got.isFailure
         results = list
         understood = read
         searching = false
@@ -355,7 +361,14 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 onClear = { filters = Browse() },
                 modifier = Modifier.padding(top = 12.dp),
             )
+            if (typing && failed && !searching) {
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("ما قدرنا نوصل للبحث الحين.", color = C.Paper, style = MaterialTheme.typography.bodyMedium)
+                    GoldButton("حاول مرة ثانية", { retry++ }, filled = false)
+                }
+            }
             val msg = when {
+                failed -> null
                 searching -> "نبحث…"
                 typing && results.isEmpty() && filters.count > 0 -> "ما فيه نتيجة لـ«${q.trim()}» بهالفلاتر. جرّب تشيل واحد منها."
                 typing && results.isEmpty() -> "ما لقينا «${q.trim()}». جرّب اسم ثاني أو اوصف اللي تبيه."

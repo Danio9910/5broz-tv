@@ -47,6 +47,13 @@ key BACK 2
 key DPAD_CENTER 10; shot tv4-detail
 key DPAD_DOWN; key DPAD_DOWN; key DPAD_DOWN 2; shot tv4b-detail-lower
 key BACK 3
+# A film's page with a bright picture: down through the actions, the cast and «قد يعجبك أيضاً»,
+# then all the way back up to the title (focus must be visible and the page must follow).
+adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/movie/tt0256009" $PKG; sleep 25; shot tv4c-film
+key DPAD_DOWN 2; shot tv4d-film-cast
+key DPAD_DOWN 2; shot tv4e-film-related
+key DPAD_UP 2; key DPAD_UP 2; shot tv4f-film-back-up
+key BACK 3
 # A series: a normal OK on an episode opens its choices, including picking its source.
 adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 25; shot tv-ep1-detail
 for n in 1 2 3; do key DPAD_DOWN 1.5; done; key DPAD_CENTER 2; shot tv-ep2-menu

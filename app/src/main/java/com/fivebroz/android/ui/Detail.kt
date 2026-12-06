@@ -72,6 +72,7 @@ import com.fivebroz.android.player.PlayerActivity
 import com.fivebroz.android.player.StreamInfo
 import com.fivebroz.android.player.rank
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.onFocusChanged
 
 /** Age gate: kids see only kids-rated titles, family profiles skip adult ratings. */
 fun blockedForProfile(d: Detail): Boolean {
@@ -773,19 +774,32 @@ private fun TvDetail(
     val artKey = remember { Shared.fresh() }
     // The film's picture fills the screen (Apple TV), darkening toward the words and the rows.
     val amb = rememberAmbient(d.base.background ?: d.base.poster)
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // once you go down past the title, the picture steps back behind a deep veil of its own colour,
+    // so the rows (cast names, posters) read on any artwork, however bright
+    val down by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 160 } }
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (down) 0.86f else 0f, androidx.compose.animation.core.tween(320), label = "veil")
+    // a row that takes the remote's focus comes fully into view with its title (not just the card)
+    val showRow: (Int) -> Unit = { i -> scope.launch { list.animateScrollToItem(i, scrollOffset = if (i == 0) 0 else -24) } }
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 0.7f to amb.copy(alpha = 0.7f), 1f to amb.copy(alpha = 0.94f)))
                 drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to amb.copy(alpha = 0.88f), 1f to amb))
+                drawRect(amb.copy(alpha = veil))
             }.grain(),
         )
 
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 60.dp)) {
             item("head") {
-                Row(Modifier.fillMaxWidth().padding(start = g, end = g, top = 64.dp, bottom = 18.dp), verticalAlignment = Alignment.Bottom) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = g, end = g, top = 64.dp, bottom = 18.dp)
+                        .onFocusChanged { if (it.hasFocus) showRow(0) },
+                    verticalAlignment = Alignment.Bottom,
+                ) {
                     Column(Modifier.fillMaxWidth(0.5f).padding(bottom = 20.dp)) {
                         TitleArt(d.base.name, d.base.logo, 120.dp, 400.dp, MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 44.sp), original = d.base.original)
                         VSpace(14.dp)
@@ -838,7 +852,7 @@ private fun TvDetail(
             }
             if (m.episodes.isNotEmpty()) {
                 item("seasons") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) showRow(1) }, contentPadding = PaddingValues(horizontal = g, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(m.seasons) { s ->
                             Focusable({ onSeason(s) }, shape = RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
                                 Text(
@@ -853,7 +867,7 @@ private fun TvDetail(
                     }
                 }
                 item("episodes") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) showRow(1) }, contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
                             TvEpisodeCard(e, e.id in finished, e.id == resumeVideo, onFocus = {
                                 com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id, ctx)
@@ -862,9 +876,13 @@ private fun TvDetail(
                     }
                 }
             }
-            if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") { CastRow(d.people, g, x.onPerson) }
-            if (d.collection.size > 1) item("collection") { CollectionShelf(d.collectionName ?: "السلسلة", d.collection, onOpen, g) }
-            if (d.related.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("related") { PosterRow("قد يعجبك أيضاً", d.related, onOpen, g) }
+            // each row, once the remote is on it, scrolls up whole (its title too) — and the way back up
+            // to the title is always open
+            val rowAt: (String) -> Int = { key -> list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index ?: -1 }
+            fun Modifier.followRow(key: String) = this.onFocusChanged { f -> if (f.hasFocus) rowAt(key).takeIf { it >= 0 }?.let(showRow) }
+            if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") { Box(Modifier.followRow("cast")) { CastRow(d.people, g, x.onPerson) } }
+            if (d.collection.size > 1) item("collection") { Box(Modifier.followRow("collection")) { CollectionShelf(d.collectionName ?: "السلسلة", d.collection, onOpen, g) } }
+            if (d.related.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("related") { Box(Modifier.followRow("related").padding(top = 12.dp)) { PosterRow("قد يعجبك أيضاً", d.related, onOpen, g) } }
         }
         }
     }
@@ -1064,7 +1082,12 @@ private fun CircleAction(
                 contentAlignment = Alignment.Center,
             ) { Ic(icon, 18.dp, if (f) C.Ink950 else if (on) C.Gold else C.Paper) }
         }
-        val a by androidx.compose.animation.core.animateFloatAsState(if (focused) 1f else 0f, androidx.compose.animation.core.tween(160), label = "label")
-        Text(label, Modifier.graphicsLayer { alpha = a }, style = MaterialTheme.typography.labelSmall, color = C.Paper.copy(alpha = 0.85f), maxLines = 1)
+        // the name is always there (you shouldn't have to land on a button to know what it does); brighter on it
+        val a by androidx.compose.animation.core.animateFloatAsState(if (focused) 1f else 0.62f, androidx.compose.animation.core.tween(160), label = "label")
+        Text(
+            label, Modifier.graphicsLayer { alpha = a },
+            style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)),
+            color = C.Paper, maxLines = 1,
+        )
     }
 }

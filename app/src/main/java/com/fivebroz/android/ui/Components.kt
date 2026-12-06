@@ -181,11 +181,17 @@ fun Focusable(
                 if (it.isFocused) onFocus?.invoke()
             }
             .clip(shape)
-            // focus: a soft top light, and one band of light passing over the card (no frame)
+            // focus: a soft top light, one band of light passing over the card, and (TV) a white edge
             .drawWithContent {
                 drawContent()
                 if (showRing) {
                     drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
+                    // TV: a clear white edge, so you always see where the remote is from across the room
+                    if (tv) drawOutline(
+                        shape.createOutline(size, layoutDirection, this),
+                        Color.White,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()),
+                    )
                     val t = sweep.value
                     if (t < 1f) {
                         val x = (-0.7f + 2.1f * t) * size.width
