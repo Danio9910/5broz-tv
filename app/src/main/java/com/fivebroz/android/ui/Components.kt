@@ -422,7 +422,9 @@ fun rememberAccent(url: String?): Color {
         val req = ImageRequest.Builder(ctx).data(url.replace("/w1280/", "/w300/").replace("/w780/", "/w300/"))
             .allowHardware(false).size(200).build()
         val bmp = (coil.Coil.imageLoader(ctx).execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
-        val p = androidx.palette.graphics.Palette.from(bmp).generate()
+        // off the screen's thread, and a beat after the page shows (it's only a line's colour)
+        kotlinx.coroutines.delay(400)
+        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
         val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch
         val out = sw?.let {
             val hsv = FloatArray(3); android.graphics.Color.colorToHSV(it.rgb, hsv)
@@ -830,7 +832,8 @@ fun rememberAmbient(url: String?): Color {
             .allowHardware(false).size(200).build()
         val r = coil.Coil.imageLoader(ctx).execute(req)
         val bmp = (r.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
-        val p = androidx.palette.graphics.Palette.from(bmp).generate()
+        // (reading the picture's colours is real work: off the screen's thread)
+        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
         val sw = p.darkMutedSwatch ?: p.mutedSwatch ?: p.darkVibrantSwatch ?: return@LaunchedEffect
         // Keep it dark and quiet: mix the colour heavily with ink.
         val base = Color(sw.rgb)
