@@ -80,8 +80,9 @@ def subf2m(t):
     html = b.decode(errors='ignore')
     subs = list(dict.fromkeys(re.findall(r'href="(' + re.escape(page) + r'/arabic/\d+)"', html)))
     if not subs:
-        hrefs = re.findall(r'href="([^"]+)"', html)
-        return f'{page}: 0 Arabic; {len(html)} chars; sample links: {[h for h in hrefs if "subtitles" in h][5:12]}; title: {re.search(r"<title>(.*?)</title>", html, re.S).group(1)[:60] if "<title>" in html else "-"}'
+        allh = re.findall(r'href=["\']([^"\']+)', html)
+        ar = [h for h in allh if 'arab' in h.lower()][:4]
+        return f"{page}: 0 Arabic; arabic hrefs {ar}; some hrefs {allh[20:26]}; arabic word count {html.lower().count('arabic')}"
     st, b = get(base + subs[0])
     h = b.decode(errors='ignore')
     m = re.search(r'href="(/subtitles/[^"]+/download)"', h) or re.search(r'href="([^"]*download[^"]*)"', h)
