@@ -432,6 +432,8 @@ fun Wordmark(size: Int = 26) {
         fontFamily = Cormorant,
         fontWeight = FontWeight.SemiBold,
         fontSize = (size * 1.05f).sp,
+        // a full-height 5 (the face's own figures sit low, like a letter)
+        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "lnum"),
         letterSpacing = (-0.6).sp,
         color = C.Paper,
     )
