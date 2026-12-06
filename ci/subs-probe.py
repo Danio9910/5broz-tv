@@ -14,6 +14,7 @@ def get(url, headers=None, timeout=20):
         return 0, str(e).encode()[:200]
 
 TITLES = [
+    ('Inception', 'movie', 'tt1375666', None, None, 'Inception'),
     ('Friends S05E23', 'series', 'tt0108778', 5, 23, 'Friends'),
     ('Breaking Bad S01E02', 'series', 'tt0903747', 1, 2, 'Breaking Bad'),
     ('The Shawshank Redemption', 'movie', 'tt0111161', None, None, 'The Shawshank Redemption'),
@@ -78,7 +79,9 @@ def subf2m(t):
     if st != 200: return f'{page}: arabic list HTTP {st}'
     html = b.decode(errors='ignore')
     subs = list(dict.fromkeys(re.findall(r'href="(' + re.escape(page) + r'/arabic/\d+)"', html)))
-    if not subs: return f'{page}: 0 Arabic'
+    if not subs:
+        hrefs = re.findall(r'href="([^"]+)"', html)
+        return f'{page}: 0 Arabic; {len(html)} chars; sample links: {[h for h in hrefs if "subtitles" in h][5:12]}; title: {re.search(r"<title>(.*?)</title>", html, re.S).group(1)[:60] if "<title>" in html else "-"}'
     st, b = get(base + subs[0])
     h = b.decode(errors='ignore')
     m = re.search(r'href="(/subtitles/[^"]+/download)"', h) or re.search(r'href="([^"]*download[^"]*)"', h)
@@ -91,7 +94,7 @@ def podnapisi_home(t):
     st, b = get('https://www.podnapisi.net/', timeout=20)
     return f'HTTP {st} {b[:100]!r}'
 
-for name, fn in [('subf2m (Subscene copy)', subf2m), ('Podnapisi home', podnapisi_home)]:
+for name, fn in [('subf2m (Subscene copy)', subf2m)]:
     print(f'== {name}')
     for t in TITLES:
         t0 = time.time()
