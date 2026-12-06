@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -1845,6 +1846,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             backdrop = d.base.background
             logo = d.base.logo
             ui.logo = d.base.logo
+            ui.art = d.base.background ?: d.base.poster
             pageDetail = d
             ui.overview = d.base.description
             ui.info = listOfNotNull(d.base.year, d.runtime, d.genres.take(3).joinToString("، ").takeIf { it.isNotBlank() }, d.director.firstOrNull()?.let { "إخراج $it" })
@@ -2585,7 +2587,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         // a small glass card in the corner; the paused picture stays in view around it
         Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 520.dp else 360.dp)
+                Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).widthIn(max = if (isTv) 460.dp else 330.dp)
                     .pane().padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Text("متوقّف مؤقتاً", color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
@@ -2621,15 +2623,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     VSpace(14.dp)
                     Text("وش صار لين الحين", color = C.Gold, style = MaterialTheme.typography.labelLarge)
                     VSpace(4.dp)
-                    Text(
-                        soFar ?: "…",
-                        color = C.Paper.copy(alpha = 0.85f), style = if (isTv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, maxLines = if (isTv) 5 else 4, overflow = TextOverflow.Ellipsis,
-                    )
+                    PauseBlurb(soFar ?: "…")
                 } else if (ep == null) {
                     // a film's own summary is about its start, not its end
                     d?.base?.description?.takeIf { it.isNotBlank() }?.let {
                         VSpace(12.dp)
-                        Text(it, color = C.Paper.copy(alpha = 0.82f), style = if (isTv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, maxLines = if (isTv) 4 else 3, overflow = TextOverflow.Ellipsis)
+                        PauseBlurb(it)
                     }
                 }
                 val cast = d?.people?.take(4)?.map { it.name }?.ifEmpty { null } ?: d?.cast?.take(4)
@@ -2638,6 +2637,26 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     Text("بطولة: " + cast.joinToString("، "), color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+
+    /** Three lines, so the paused picture stays in view; the rest on a tap (phones). */
+    @androidx.compose.runtime.Composable
+    private fun PauseBlurb(text: String) {
+        var open by remember(text) { mutableStateOf(false) }
+        var more by remember(text) { mutableStateOf(false) }
+        Text(
+            text, color = C.Paper.copy(alpha = 0.85f),
+            style = if (isTv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+            maxLines = if (open) 12 else 3, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!open) more = it.hasVisualOverflow },
+        )
+        if (more && !open && !isTv) {
+            VSpace(6.dp)
+            Text(
+                "اقرأ أكثر", Modifier.clip(RoundedCornerShape(50)).clickable { open = true }.padding(vertical = 4.dp),
+                color = C.Gold, style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 

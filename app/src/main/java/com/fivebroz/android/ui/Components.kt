@@ -404,11 +404,37 @@ fun Modifier.sharedArt(key: String?): Modifier {
 }
 
 @Composable
-fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = Color.White) {
     Box(modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(color))
     }
 }
+
+/** The title's own bright colour (from its picture), for progress lines: lit, never dark or grey.
+ *  White until the picture is read, or when it has no colour worth using. */
+@Composable
+fun rememberAccent(url: String?): Color {
+    val ctx = LocalContext.current
+    var c by remember(url) { mutableStateOf(accentCache[url] ?: Color.White) }
+    androidx.compose.runtime.LaunchedEffect(url) {
+        if (url == null || accentCache.containsKey(url)) return@LaunchedEffect
+        val req = ImageRequest.Builder(ctx).data(url.replace("/w1280/", "/w300/").replace("/w780/", "/w300/"))
+            .allowHardware(false).size(200).build()
+        val bmp = (coil.Coil.imageLoader(ctx).execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val p = androidx.palette.graphics.Palette.from(bmp).generate()
+        val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch
+        val out = sw?.let {
+            val hsv = FloatArray(3); android.graphics.Color.colorToHSV(it.rgb, hsv)
+            if (hsv[1] < 0.18f) null // a grey picture: plain white reads better than a dull grey
+            else Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], hsv[1].coerceIn(0.5f, 0.85f), hsv[2].coerceIn(0.88f, 1f))))
+        } ?: Color.White
+        accentCache[url] = out
+        c = out
+    }
+    val animated by androidx.compose.animation.animateColorAsState(c, tween(500), label = "accent")
+    return animated
+}
+private val accentCache = HashMap<String?, Color>()
 
 /** Landscape card: backdrop + title (continue-watching and TV rows). */
 @Composable
@@ -452,7 +478,7 @@ fun WideCard(
                     if (item.logo != null) TitleArt(item.name, item.logo, 30.dp, width * 0.55f, MaterialTheme.typography.labelLarge)
                     else Text(item.name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) // two lines: long names read whole
                 }
-                if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 7.dp).clip(RoundedCornerShape(2.dp)))
+                if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 7.dp).clip(RoundedCornerShape(2.dp)), rememberAccent(item.background ?: item.poster))
             }
         }
         if (subtitle != null) {
@@ -996,3 +1022,21 @@ private fun logoIsDark(b: android.graphics.Bitmap): Boolean {
     val sd = kotlin.math.sqrt((sq / n - mean * mean).coerceAtLeast(0.0))
     return mean < 0.3 || (mean < 0.6 && sd < 0.05)
 }
+
+/** A soft edge on a sideways-scrolling row wherever there is more to see (so a cut-off chip reads as "more"). */
+fun Modifier.scrollFade(scroll: androidx.compose.foundation.ScrollState, fade: androidx.compose.ui.unit.Dp = 36.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val f = fade.toPx()
+        // RTL: the row starts on the right, so "forward" is to the left
+        if (scroll.canScrollForward) drawRect(
+            Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = f),
+            size = androidx.compose.ui.geometry.Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        if (scroll.canScrollBackward) drawRect(
+            Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - f, endX = size.width),
+            topLeft = androidx.compose.ui.geometry.Offset(size.width - f, 0f),
+            size = androidx.compose.ui.geometry.Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }

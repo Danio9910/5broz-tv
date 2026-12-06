@@ -54,8 +54,9 @@ class FChip(val label: String, val remove: () -> Unit)
 /** The button and, beside it, what's picked (each chip takes itself off). */
 @Composable
 fun FilterBar(chips: List<FChip>, onOpen: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
     Row(
-        modifier.noSideEntry().fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+        modifier.noSideEntry().fillMaxWidth().scrollFade(scroll).horizontalScroll(scroll).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

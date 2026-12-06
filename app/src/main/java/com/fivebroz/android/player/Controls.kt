@@ -128,6 +128,8 @@ class PlayerUi {
     var tvChoices by mutableStateOf<List<com.fivebroz.android.data.Device>>(emptyList())
     /** The title's own wordmark, shown above the timeline like Apple TV. */
     var logo by mutableStateOf<String?>(null)
+    /** the title's picture, for the progress line's colour */
+    var art by mutableStateOf<String?>(null)
     /** The sheet under the controls: 0 scenes, 1 in this scene, 2 about; null closed. */
     var tabsOpen by mutableStateOf<Int?>(null)
     /** Who is in the paused frame (null: not looked yet). */
@@ -902,7 +904,8 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null,
             ui.marks.forEach { (s, e) ->
                 Box(Modifier.offset(x = maxWidth * s).width(maxWidth * (e - s).coerceAtLeast(0.004f)).height(h).background(C.Paper.copy(alpha = 0.55f)))
             }
-            Box(Modifier.fillMaxWidth(frac).height(h).background(Color.White, RoundedCornerShape(50)))
+            val accent = com.fivebroz.android.ui.rememberAccent(ui.art)
+            Box(Modifier.fillMaxWidth(frac).height(h).background(accent, RoundedCornerShape(50)))
             val thumb = if (focused || dragFrac != null) 18.dp else 12.dp
             Box(
                 Modifier.offset(x = maxWidth * frac - thumb / 2).size(thumb).background(Color.White, CircleShape),

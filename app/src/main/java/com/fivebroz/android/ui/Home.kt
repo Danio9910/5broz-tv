@@ -488,8 +488,9 @@ private fun ContinueHero(r: ResumeItem, base: Color, tabs: Boolean) {
                     left?.let { Text(it, color = C.Paper.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall) }
                 }
                 VSpace(8.dp)
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
-                    Box(Modifier.fillMaxWidth(r.progress.coerceIn(0.02f, 1f)).height(3.dp).background(Color.White))
+                val accent = rememberAccent(item.background ?: item.poster)
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+                    Box(Modifier.fillMaxWidth(r.progress.coerceIn(0.02f, 1f)).height(4.dp).clip(CircleShape).background(accent))
                 }
                 VSpace(14.dp)
                 GoldButton("كمّل", { resumePlay(ctx, r) }, Modifier.fillMaxWidth(), fill = true, icon = Icons.Play)

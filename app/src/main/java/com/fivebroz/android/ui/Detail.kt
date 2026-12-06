@@ -461,6 +461,7 @@ private fun PhoneDetail(
                 if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / headPx).coerceIn(0f, 1f)
             }
         }
+        val accent = rememberAccent(d.base.background ?: d.base.poster)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 28.dp)) {
             item("head") {
                 val artKey = remember { Shared.fresh() }
@@ -493,7 +494,7 @@ private fun PhoneDetail(
                     if (m.mainText != null && m.mainVideo != null) {
                         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
                             GoldButton(m.mainText, { play(m.mainVideo, m.mainLabel, null) }, fill = true, icon = Icons.Play)
-                            if (resuming) { VSpace(10.dp); ProgressLine(resumeProgress, Modifier.clip(RoundedCornerShape(2.dp))) }
+                            if (resuming) { VSpace(10.dp); ProgressLine(resumeProgress, Modifier.clip(RoundedCornerShape(2.dp)), accent) }
                         }
                         (endsAtText(d.runtime, if (resuming) resumeProgress else 0f, m.episodes.isNotEmpty()) ?: if (resuming) remainingText(d, resumeProgress) else null)?.let {
                             Text(it, Modifier.padding(top = 10.dp), color = C.Paper.copy(alpha = 0.62f), style = MaterialTheme.typography.labelMedium)
@@ -562,7 +563,7 @@ private fun PhoneDetail(
                         }
                     }
                 }
-                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, g) { e -> onEpisode(e) }
+                episodeItems(m.episodes.filter { it.season == season }, finished, resumeVideo, resumeProgress, accent, g) { e -> onEpisode(e) }
             }
             if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") {
                 VSpace(14.dp)
@@ -688,58 +689,86 @@ private fun ActionIcon(
                         )
                     }
                 }
-                Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { Ic(icon, 24.dp, if (on) C.Gold else C.Paper) }
+                // a glass circle, like the TV's: the actions hold their own next to the big play button
+                Box(
+                    Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }.size(48.dp)
+                        .background(if (on) C.Gold.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f), CircleShape)
+                        .border(1.dp, if (on) C.Gold.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Ic(icon, 22.dp, if (on) C.Gold else C.Paper) }
             }
             Text(label, style = MaterialTheme.typography.labelMedium, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Vertical episode list — thumbnail, number and title, synopsis. */
+/** Episode cards — a wide still with its number, name and progress on it, the date and synopsis under. */
 private fun LazyListScope.episodeItems(
     list: List<Episode>,
     finished: Set<String>,
     resumeVideo: String?,
+    resumeProgress: Float,
+    accent: Color,
     g: Dp,
     onPlay: (Episode) -> Unit,
 ) {
     items(list, key = { it.id }) { e ->
-        Focusable({ onPlay(e) }, Modifier.fillMaxWidth(), RoundedCornerShape(0.dp), lift = 1f, ring = false) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = g, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(152.dp).aspectRatio(16f / 9f).clipRounded(8.dp).background(C.Ink800)) {
-                        if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && e.id !in finished && e.id != resumeVideo) Modifier.blur(14.dp) else Modifier))
-                        RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
+        val seen = e.id in finished
+        val now = e.id == resumeVideo && !seen
+        Column(Modifier.fillMaxWidth().padding(horizontal = g, vertical = 9.dp).widthIn(max = 620.dp)) {
+            Focusable({ onPlay(e) }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1f) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clipRounded(14.dp).background(C.Ink800)) {
+                    if (e.thumbnail != null) Img(e.thumbnail, Modifier.fillMaxSize().then(if (com.fivebroz.android.data.Prefs.spoilerBlur && !seen && !now) Modifier.blur(14.dp) else Modifier))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))))
+                    RatingBadge(e.rating, Modifier.align(Alignment.TopStart))
+                    if (seen) Text(
+                        "✓ شوهدت", Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, color = C.Paper.copy(alpha = 0.9f),
+                    )
+                    Row(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = if (seen || now) 16.dp else 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(
-                            Modifier.align(Alignment.Center).size(30.dp).background(C.Ink950.copy(alpha = 0.55f), CircleShape)
-                                .border(1.dp, C.Paper.copy(alpha = 0.8f), CircleShape),
+                            Modifier.size(38.dp).background(Color.White.copy(alpha = if (now) 0.95f else 0.16f), CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { Ic(Icons.Play, 13.dp) }
-                        if (e.id in finished) ProgressLine(1f, Modifier.align(Alignment.BottomCenter))
-                        else if (e.id == resumeVideo) ProgressLine(0.5f, Modifier.align(Alignment.BottomCenter))
+                        ) { Ic(Icons.Play, 15.dp, if (now) Color.Black else C.Paper) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (now) "الحلقة ${e.episode} · تكمّلها" else "الحلقة ${e.episode}",
+                                color = if (now) accent else C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(
+                                e.title, style = MaterialTheme.typography.titleMedium.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f)),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("${e.episode}. ${e.title}", style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (e.id in finished) Text("شوهدت", color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                        else e.released?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.labelMedium) }
-                    }
-                }
-                if (!e.overview.isNullOrBlank()) {
-                    // an episode not yet watched keeps its blurb to itself until asked (it gives things away)
-                    var open by remember(e.id) { mutableStateOf(e.id in finished) }
-                    VSpace(8.dp)
-                    if (open) {
-                        Text(e.overview, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Text(
-                            "اعرض الوصف",
-                            Modifier.clip(RoundedCornerShape(50)).clickable { open = true }.background(C.Ink800, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
-                            color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                    if (seen) ProgressLine(1f, Modifier.align(Alignment.BottomCenter), accent)
+                    else if (now) ProgressLine(resumeProgress.coerceAtLeast(0.04f), Modifier.align(Alignment.BottomCenter), accent)
                 }
             }
+            val meta = e.released.orEmpty()
+            if (meta.isNotBlank() || !e.overview.isNullOrBlank()) VSpace(8.dp)
+            if (!e.overview.isNullOrBlank()) {
+                // an episode not yet watched keeps its blurb to itself until asked (it gives things away)
+                var open by remember(e.id) { mutableStateOf(seen) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (meta.isNotBlank()) Text(meta, Modifier.weight(1f), color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    else Spacer(Modifier.weight(1f))
+                    if (!open) Text(
+                        "اعرض الوصف",
+                        Modifier.clip(RoundedCornerShape(50)).clickable { open = true }.background(C.Ink800, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+                        color = C.Paper.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                if (open) {
+                    VSpace(6.dp)
+                    Text(e.overview, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (meta.isNotBlank()) Text(meta, color = C.Muted, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
