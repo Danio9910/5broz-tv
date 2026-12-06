@@ -781,7 +781,9 @@ private fun TvDetail(
     val down by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 160 } }
     val veil by androidx.compose.animation.core.animateFloatAsState(if (down) 0.86f else 0f, androidx.compose.animation.core.tween(320), label = "veil")
     // a row that takes the remote's focus comes fully into view with its title (not just the card)
-    val showRow: (Int) -> Unit = { i -> scope.launch { list.animateScrollToItem(i, scrollOffset = if (i == 0) 0 else -24) } }
+    // (a beat later than the focus system's own small scroll, which would otherwise cancel this one)
+    val showRow: (Int) -> Unit = { i -> scope.launch { kotlinx.coroutines.delay(60); list.animateScrollToItem(i, scrollOffset = if (i == 0) 0 else -24) } }
+    val rowAt: (String) -> Int = { key -> list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index ?: -1 }
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
         Box(
@@ -852,7 +854,7 @@ private fun TvDetail(
             }
             if (m.episodes.isNotEmpty()) {
                 item("seasons") {
-                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) showRow(1) }, contentPadding = PaddingValues(horizontal = g, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) rowAt("seasons").takeIf { i -> i >= 0 }?.let(showRow) }, contentPadding = PaddingValues(horizontal = g, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(m.seasons) { s ->
                             Focusable({ onSeason(s) }, shape = RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
                                 Text(
@@ -867,7 +869,7 @@ private fun TvDetail(
                     }
                 }
                 item("episodes") {
-                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) showRow(1) }, contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(Modifier.onFocusChanged { if (it.hasFocus) rowAt("episodes").takeIf { i -> i >= 0 }?.let(showRow) }, contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
                             TvEpisodeCard(e, e.id in finished, e.id == resumeVideo, onFocus = {
                                 com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id, ctx)
@@ -878,7 +880,6 @@ private fun TvDetail(
             }
             // each row, once the remote is on it, scrolls up whole (its title too) — and the way back up
             // to the title is always open
-            val rowAt: (String) -> Int = { key -> list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index ?: -1 }
             fun Modifier.followRow(key: String) = this.onFocusChanged { f -> if (f.hasFocus) rowAt(key).takeIf { it >= 0 }?.let(showRow) }
             if (d.people.isNotEmpty() && !com.fivebroz.android.data.Prefs.profileKids) item("cast") { Box(Modifier.followRow("cast")) { CastRow(d.people, g, x.onPerson) } }
             if (d.collection.size > 1) item("collection") { Box(Modifier.followRow("collection")) { CollectionShelf(d.collectionName ?: "السلسلة", d.collection, onOpen, g) } }
