@@ -208,6 +208,9 @@ object Prefs {
     fun setAudioLang(metaId: String, v: String?) = sp.edit().putString(k("audio.$metaId"), v).apply()
 }
 
+/** A title another member recommended, with their name and word. */
+data class Rec(val id: String, val item: Preview, val from: String, val note: String?)
+
 data class Profile(
     val id: String,
     val name: String,
@@ -574,6 +577,58 @@ object Db {
         }.sortedByDescending { it.votes }
     } catch (_: Exception) {
         emptyList()
+    }
+
+    /** «ترشيحات الأعضاء»: what the others recommended to this profile (or to everyone), newest first,
+     *  without the ones it dismissed or already finished. */
+    suspend fun recsForMe(): List<Rec> = try {
+        val me = pid ?: return emptyList()
+        val rows = select("recommendations?select=id,from_profile,to_profile,meta_id,type,name,poster,background,note,created_at" +
+            "&or=(to_profile.eq.${q(me)},to_profile.is.null)&from_profile=neq.${q(me)}&order=created_at.desc&limit=40")
+        val gone = select("recommendation_dismissals?select=recommendation_id&profile_id=eq.${q(me)}")
+            .mapObjects { it.str("recommendation_id") }.toHashSet()
+        val done = select("watch_progress?select=meta_id&profile_id=eq.${q(me)}&finished=is.true")
+            .mapObjects { it.str("meta_id") }.toHashSet()
+        val names = profiles().associate { it.id to it.name }
+        val seen = HashSet<String>()
+        rows.mapObjects { o ->
+            val id = o.str("id") ?: return@mapObjects null
+            val meta = o.str("meta_id") ?: return@mapObjects null
+            if (id in gone || meta in done || !seen.add(meta)) return@mapObjects null
+            Rec(
+                id = id,
+                item = Preview(meta, o.str("type") ?: "movie", o.str("name") ?: "", poster = o.str("poster"), background = o.str("background")),
+                from = names[o.str("from_profile")] ?: "",
+                note = o.str("note")?.takeIf { it.isNotBlank() },
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Recommend a title to some profiles (an empty list = everyone), with a word or not. */
+    suspend fun recommend(item: Preview, to: List<String>, note: String?): Boolean = try {
+        val me = pid ?: throw IllegalStateException("no profile")
+        val arr = JSONArray()
+        for (t in to.ifEmpty { listOf<String?>(null) }) arr.put(
+            JSONObject().put("from_profile", me).put("to_profile", t ?: JSONObject.NULL)
+                .put("meta_id", item.id).put("type", item.type).put("name", item.name)
+                .put("poster", item.poster ?: JSONObject.NULL).put("background", item.background ?: JSONObject.NULL)
+                .put("note", note?.trim()?.take(140)?.ifBlank { null } ?: JSONObject.NULL),
+        )
+        Net.send("POST", "$URL/recommendations", arr.toString(), headers + mapOf("Prefer" to "return=minimal"))
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    suspend fun dismissRec(id: String) {
+        val me = pid ?: return
+        try {
+            Net.send("POST", "$URL/recommendation_dismissals", JSONArray().put(JSONObject().put("recommendation_id", id).put("profile_id", me)).toString(),
+                headers + mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"))
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun suggest(item: Preview): Boolean = try {

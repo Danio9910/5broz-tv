@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -38,6 +39,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -168,6 +171,11 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         h.copy(rows = deduped.mapIndexed { i, r -> if (i == 0 && r.style != "wide") r.copy(style = "wide") else r })
     }
     LaunchedEffect(home, addonRows) { home?.let { h -> lastRowTitles = (h.rows + addonRows).map { it.title } } }
+    // «ترشيحات الأعضاء»: on each visit home, and after something is watched or recommended
+    LaunchedEffect(ItemEvents.resumeVersion, MemberRecs.version) {
+        if (com.fivebroz.android.data.Prefs.profileKids) { MemberRecs.items = emptyList(); return@LaunchedEffect }
+        MemberRecs.items = Db.recsForMe()
+    }
     // the avatar's gold dot: this week's new episodes of series this profile follows
     LaunchedEffect(home, resume, ItemEvents.libraryVersion) {
         val h = home ?: return@LaunchedEffect
@@ -290,6 +298,7 @@ private fun PhoneHome(
                 item("night") { MovieNightCard(g, onOpen) }
                 if (resumeHero) { if (resume.size > 1) item("resume") { ContinueRow(resume.drop(1), g, title = "وكمّل بعدها") } }
                 else if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
+                if (MemberRecs.items.isNotEmpty() && tab.isBlank()) item("recs") { RecsRow(g, onOpen) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }
                 item("onthisday") { OnThisDayCard(g, onOpen) }
                 if (home.top10.isNotEmpty()) item("top10") {
@@ -313,7 +322,7 @@ private fun PhoneHome(
             tabsShown = tabsShown,
             onLogo = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true },
             onLogoLong = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true; onRefresh() },
-            newDot = NewEpisodes.items.isNotEmpty(),
+            newDot = NewEpisodes.items.isNotEmpty() || MemberRecs.items.isNotEmpty(),
         )
         if (picking && home != null) WhatToWatch(home, resume, onOpen) { picking = false }
         if (home != null) OneTimeTip(
@@ -727,6 +736,9 @@ private fun TvHome(
                             } }
                         }
                     }
+                    if (MemberRecs.items.isNotEmpty()) item("recs") {
+                        Box(rowFocus("recs")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) { TvRecsRow(g, onOpen) { focusedState.value = it } } }
+                    }
                     item("onthisday") { Box(rowFocus("onthisday")) { OnThisDayCard(g, onOpen) } }
                     if (home.top10.isNotEmpty()) {
                         val fr = claim()
@@ -836,6 +848,64 @@ private fun shownTabs() = TabNames.filter { it.first.isBlank() || it.first !in P
 /** New episodes of series this profile follows (its list or what it's watching): the avatar's dot. */
 object NewEpisodes {
     var items by mutableStateOf<List<Preview>>(emptyList())
+}
+
+/** «ترشيحات الأعضاء»: titles the others recommended to this profile. */
+object MemberRecs {
+    var items by mutableStateOf<List<com.fivebroz.android.data.Rec>>(emptyList())
+    var version by mutableIntStateOf(0)
+}
+
+/** "من عدنان · «لازم تشوفه»" */
+private fun recLine(r: com.fivebroz.android.data.Rec): String =
+    listOfNotNull(r.from.takeIf { it.isNotBlank() }?.let { "من $it" }, r.note?.let { "«$it»" }).joinToString(" · ").ifBlank { "ترشيح" }
+
+/** Phones: the recommendations, each with who sent it and their word, and a way to put it away. */
+@Composable
+private fun RecsRow(g: Dp, onOpen: (Preview) -> Unit) {
+    val recs = MemberRecs.items
+    if (recs.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    val w = if (LocalIsTablet.current) 280.dp else 236.dp
+    val dismiss: (com.fivebroz.android.data.Rec) -> Unit = { r ->
+        MemberRecs.items = MemberRecs.items - r
+        scope.launch { Db.dismissRec(r.id) }
+        ItemEvents.toast = "شلناه من ترشيحاتك"
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        SectionTitle("ترشيحات الأعضاء", Modifier.padding(horizontal = g, vertical = 6.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(recs, key = { it.id }) { r ->
+                Column(Modifier.width(w)) {
+                    WideCard(r.item, w, { onOpen(r.item) }, subtitle = recLine(r), onLongPress = { dismiss(r) })
+                    Text(
+                        "مو مهتم", Modifier.padding(top = 2.dp).clip(RoundedCornerShape(50)).clickable { dismiss(r) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        color = C.Muted, style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** TV: the same, on wide cards; a long OK puts one away. */
+@Composable
+private fun TvRecsRow(g: Dp, onOpen: (Preview) -> Unit, onFocusItem: (Preview) -> Unit) {
+    val recs = MemberRecs.items
+    if (recs.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        SectionTitle("ترشيحات الأعضاء", Modifier.padding(horizontal = g, vertical = 4.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(recs, key = { it.id }) { r ->
+                WideCard(r.item, 264.dp, { onOpen(r.item) }, subtitle = recLine(r), onFocus = { onFocusItem(r.item) }, onLongPress = {
+                    MemberRecs.items = MemberRecs.items - r
+                    scope.launch { Db.dismissRec(r.id) }
+                    ItemEvents.toast = "شلناه من ترشيحاتك"
+                })
+            }
+        }
+    }
 }
 
 private fun tabIcon(key: String) = when (key) {

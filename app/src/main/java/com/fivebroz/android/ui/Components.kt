@@ -447,6 +447,7 @@ fun WideCard(
     subtitle: String? = null,
     onFocus: (() -> Unit)? = null,
     episodeId: String? = null, // «كمّل»: the episode left half-way, its own picture on the card
+    onLongPress: (() -> Unit)? = null, // in place of the item menu
 ) {
     val menu = LocalItemMenu.current
     val inst = remember { java.util.UUID.randomUUID().toString() }
@@ -454,7 +455,7 @@ fun WideCard(
         Focusable(
             { Shared.opened = inst; Shared.openedAt = System.currentTimeMillis(); onClick() }, Modifier.fillMaxWidth().aspectRatio(16f / 9f).sharedArt(inst.takeIf { Shared.opened == it }),
             RoundedCornerShape(12.dp), onFocus = onFocus,
-            onLongClick = menu?.let { m -> { m(item) } },
+            onLongClick = onLongPress ?: menu?.let { m -> { m(item) } },
         ) {
             Box(Modifier.fillMaxSize().background(C.Ink800)) {
                 item.badge?.let { Badge(it, Modifier.align(Alignment.TopStart).zIndex(1f)) }

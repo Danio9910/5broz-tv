@@ -326,6 +326,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 SheetItem(Icons.ThumbDown, "ليس لي", extras.rating == -1) { extras.onRate(-1) },
             ),
         ) { sheet = null }
+        "recommend" -> RecommendSheet(d.base) { sheet = null }
         "more" -> {
             val aired = episodes.filter { e -> e.released?.let { it <= java.time.LocalDate.now().toString() } ?: true }
             ActionSheet(
@@ -345,6 +346,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                             }
                         })
                     }
+                    if (!com.fivebroz.android.data.Prefs.profileKids && com.fivebroz.android.data.Prefs.profileId != "guest") add(SheetItem(Icons.Share, "رشّحه للأعضاء") { sheet = "recommend" })
                     add(SheetItem(if (suggested) Icons.Check else Icons.Tonight, if (suggested) "مقترح لليلة" else "اقترح لليلة", suggested) { extras.onSuggest() })
                     if (canPlay && aired.size > 3) add(SheetItem(Icons.Next, "حلقة عشوائية") { aired.random().let { e -> play(e.id, epLabel(e), null) } })
                     add(SheetItem(Icons.Check, "شاهدته") {
