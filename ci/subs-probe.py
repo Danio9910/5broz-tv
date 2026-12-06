@@ -78,18 +78,25 @@ def subf2m(t):
     st, b = get(base + page + '/arabic')
     if st != 200: return f'{page}: arabic list HTTP {st}'
     html = b.decode(errors='ignore')
-    subs = list(dict.fromkeys(re.findall(r'href="(' + re.escape(page) + r'/arabic/\d+)"', html)))
+    subs = list(dict.fromkeys(re.findall(r'href=["\'](' + re.escape(page) + r'/arabic/\d+)["\']', html)))
     if not subs:
         allh = re.findall(r'href=["\']([^"\']+)', html)
         ar = [h for h in allh if 'arab' in h.lower()][:4]
         return f"{page}: 0 Arabic; arabic hrefs {ar}; some hrefs {allh[20:26]}; arabic word count {html.lower().count('arabic')}"
     st, b = get(base + subs[0])
     h = b.decode(errors='ignore')
-    m = re.search(r'href="(/subtitles/[^"]+/download)"', h) or re.search(r'href="([^"]*download[^"]*)"', h)
+    m = re.search(r'href=["\'](/subtitles/[^"\']+/download)["\']', h) or re.search(r'href=["\']([^"\']*download[^"\']*)["\']', h)
     if not m: return f'{page}: {len(subs)} Arabic, no download link (HTTP {st})'
     st2, z = get(urllib.parse.urljoin(base, m.group(1)))
     kind = 'zip' if z[:2] == b'PK' else 'rar' if z[:4] == b'Rar!' else 'other'
-    return f'{page}: {len(subs)} Arabic, first file HTTP {st2} {kind} {len(z)} bytes'
+    names = []
+    if kind == 'zip':
+        import zipfile, io
+        try:
+            names = zipfile.ZipFile(io.BytesIO(z)).namelist()[:3]
+        except Exception as e:
+            names = [f'bad zip {e}']
+    return f'{page}: {len(subs)} Arabic, first file HTTP {st2} {kind} {len(z)} bytes {names}'
 
 def podnapisi_home(t):
     st, b = get('https://www.podnapisi.net/', timeout=20)
