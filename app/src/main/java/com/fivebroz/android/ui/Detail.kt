@@ -176,6 +176,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     var resumeProgress by remember { mutableStateOf(0f) }
     var season by remember { mutableIntStateOf(1) }
     var sourcesFor by remember { mutableStateOf<Pair<String, String>?>(null) } // videoId to label
+    var downloadFor by remember { mutableStateOf<Pair<String, String>?>(null) } // videoId to label: the download sheet
     var episodeMenu by remember { mutableStateOf<Episode?>(null) } // a tapped episode: its choices
     var rating by remember { mutableIntStateOf(0) }
     var suggested by remember { mutableStateOf(false) }
@@ -334,10 +335,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 buildList {
                     if (mainVideo != null && canPlay && available != false) add(SheetItem(Icons.Sources, "اختيار المصدر") { openSources() })
                     if (!isTv && mainVideo != null && canPlay && available != false) {
-                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") {
-                            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, mainVideo, mainLabel)
-                            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
-                        })
+                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") { downloadFor = mainVideo to mainLabel })
                         add(SheetItem(Icons.Tv, "افتحه على التلفزيون") {
                             scope.launch {
                                 val tvs = com.fivebroz.android.data.Household.tvs(ctx)
@@ -370,6 +368,13 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
             m, saved, finished, resumeVideo, resumeProgress, season, { season = it }, available,
             ::play, toggleSaved, openSources, onOpen, onBack, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras,
         )
+        downloadFor?.let { (vid, label) ->
+            DownloadSheet(d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
+                downloadFor = null
+                downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
+                scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
+            }
+        }
         sourcesFor?.let { (vid, label) ->
             SourcesSheet(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
                 sourcesFor = null
@@ -390,10 +395,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                     add(SheetItem(Icons.Play, "تشغيل") { play(e.id, epLabel(e), null) })
                     add(SheetItem(Icons.Sources, "اختيار المصدر") { sourcesFor = e.id to epLabel(e) })
                     if (!isTv && !com.fivebroz.android.data.Prefs.profileKids) {
-                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") {
-                            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e))
-                            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
-                        })
+                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") { downloadFor = e.id to epLabel(e) })
                     }
                 }
                 if (!watched) add(SheetItem(Icons.Check, "علّمها مشاهدة") {
@@ -1011,68 +1013,36 @@ private fun rememberSources(type: String, videoId: String): SourcesState {
     return SourcesState(list, failed) { attempt++ }
 }
 
+/** Download: pick the file and the subtitle languages; the button says the size (phones). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SourceRow(s: StreamInfo, best: Boolean, fr: FocusRequester?, onPick: (Stream) -> Unit) {
-    Focusable({ onPick(s.stream) }, Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), lift = 1.02f, focusRequester = fr, ring = false) { f ->
-        Column(Modifier.fillMaxWidth().background(if (f) C.Ink600 else C.Ink800).padding(horizontal = 14.dp, vertical = 11.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(s.quality, color = C.Paper, style = MaterialTheme.typography.labelLarge)
-                if (s.hdr) Text("HDR", color = C.Paper, style = MaterialTheme.typography.labelMedium)
-                if (s.size != null) Text(s.size, color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                // how it plays, in words (as Stremio/Nuvio show it)
-                val (kind, kc) = when {
-                    s.cached -> "فوري · ديبريد" to C.Gold
-                    s.isTorrent -> "تورنت مباشر · ${s.seeders ?: 0} مشارك" to C.Paper.copy(alpha = 0.8f)
-                    s.uncached -> "يحتاج تحميل في ديبريد" to C.Muted
-                    else -> "رابط مباشر" to C.Paper.copy(alpha = 0.8f)
-                }
-                Text(kind, color = kc, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                if (best) Text("الأنسب", color = C.Ink950, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.background(C.Paper, RoundedCornerShape(50)).padding(horizontal = 8.dp))
-            }
-            Text(
-                s.stream.filename ?: s.stream.title.lineSequence().firstOrNull() ?: s.stream.name,
-                color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            if (s.stream.source.isNotBlank()) Text(s.stream.source, color = C.Gold.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        }
+private fun DownloadSheet(type: String, videoId: String, title: String, onClose: () -> Unit, onDownload: (Stream, List<String>) -> Unit) {
+    val src = rememberSources(type, videoId)
+    val list = src.list
+    // the languages there are subtitles in, Arabic and English first, then by how many
+    var langs by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(videoId) {
+        val subs = runCatching { Api.subtitles(type, videoId) }.getOrDefault(emptyList())
+        val norm = subs.map { s -> if (s.isArabic) "ara" else if (s.isEnglish) "eng" else s.lang.lowercase() }
+        langs = norm.groupingBy { it }.eachCount().entries
+            .sortedWith(compareBy<Map.Entry<String, Int>>({ if (it.key == "ara") 0 else if (it.key == "eng") 1 else 2 }, { -it.value }))
+            .map { it.key }
     }
-}
-
-/** The sources, with a row of addon chips on top to show one addon's only (as Stremio and Nuvio). */
-@Composable
-private fun SourceList(list: List<StreamInfo>, tv: Boolean, fr: FocusRequester?, onPick: (Stream) -> Unit) {
-    val addons = remember(list) { list.map { it.stream.source.ifBlank { "أخرى" } }.distinct() }
-    var only by remember(list) { mutableStateOf<String?>(null) }
-    val shown = if (only == null) list else list.filter { it.stream.source.ifBlank { "أخرى" } == only }
-    Column {
-        if (addons.size > 1) {
-            LazyRow(contentPadding = PaddingValues(horizontal = if (tv) 18.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { SourceChip("الكل · ${list.size}", only == null) { only = null } }
-                items(addons.size) { i ->
-                    val a = addons[i]
-                    SourceChip("$a · ${list.count { it.stream.source.ifBlank { "أخرى" } == a }}", only == a) { only = a }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Ink900) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            VSpace(12.dp)
+            when {
+                src.failed -> Column {
+                    Text("ما قدرنا نجيب المصادر. تأكد من الاتصال.", color = C.Muted)
+                    VSpace(12.dp)
+                    GoldButton("حاول مرة ثانية", src.retry)
                 }
+                list == null -> repeat(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp).padding(bottom = 8.dp)) }
+                list.isEmpty() -> Text("ما فيه مصادر الحين.", color = C.Muted)
+                else -> SourcePicker(list, tv = false, fr = null, onPlay = null, subLangs = langs, onDownload = onDownload)
             }
-            VSpace(10.dp)
         }
-        LazyColumn(contentPadding = PaddingValues(horizontal = if (tv) 18.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shown.size) { i -> SourceRow(shown[i], only == null && i == 0, if (i == 0) fr else null, onPick) }
-        }
-    }
-}
-
-@Composable
-private fun SourceChip(label: String, on: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier, RoundedCornerShape(50), lift = 1.03f) {
-        Text(
-            label,
-            Modifier.background(if (on) C.Gold.copy(alpha = 0.18f) else C.Ink800, RoundedCornerShape(50))
-                .border(1.dp, if (on) C.Gold.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            color = if (on) C.Gold else C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-        )
     }
 }
 
@@ -1093,7 +1063,7 @@ private fun SourcesSheet(type: String, videoId: String, onClose: () -> Unit, onP
                 }
                 list == null -> repeat(4) { Skeleton(Modifier.fillMaxWidth().height(58.dp).padding(bottom = 8.dp)) }
                 list.isEmpty() -> Text("لا توجد مصادر الآن.", color = C.Muted)
-                else -> SourceList(list, tv = false, fr = null, onPick = onPick)
+                else -> SourcePicker(list, tv = false, fr = null, onPlay = onPick)
             }
         }
     }
@@ -1122,7 +1092,7 @@ private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit,
                 }
                 list == null -> Text("جارٍ البحث…", color = C.Muted, modifier = Modifier.padding(24.dp))
                 list.isEmpty() -> Text("لا توجد مصادر الآن.", color = C.Muted, modifier = Modifier.padding(24.dp))
-                else -> SourceList(list, tv = true, fr = fr, onPick = onPick)
+                else -> SourcePicker(list, tv = true, fr = fr, onPlay = onPick)
             }
         }
     }

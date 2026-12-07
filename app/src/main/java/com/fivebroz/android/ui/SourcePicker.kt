@@ -1,0 +1,219 @@
+package com.fivebroz.android.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.fivebroz.android.data.Stream
+import com.fivebroz.android.player.StreamInfo
+
+/**
+ * The sources of a film or an episode, laid out to be read at a glance:
+ *  - a quality bar on top (with how many of each),
+ *  - «الأنسب لك» first: the one the app would play,
+ *  - then each addon under its own heading,
+ *  - every file with a coloured badge saying how it plays (ready now, a direct torrent and its
+ *    sharers, a direct link, or Debrid has to fetch it first), its size and its file name.
+ * To play: a tap plays. To download: a tap selects, the subtitle languages are picked under the
+ * list, and the button says the size.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SourcePicker(
+    list: List<StreamInfo>,
+    tv: Boolean,
+    fr: FocusRequester?,
+    onPlay: ((Stream) -> Unit)?,
+    // download mode
+    subLangs: List<String> = emptyList(),
+    onDownload: ((Stream, List<String>) -> Unit)? = null,
+) {
+    val qualities = remember(list) { listOf("4K", "1080p", "720p", "SD").filter { q -> list.any { qBucket(it) == q } } }
+    var q by remember(list) { mutableStateOf<String?>(null) }
+    var picked by remember(list) { mutableStateOf(list.firstOrNull()) }
+    var langs by remember(subLangs) { mutableStateOf(setOfNotNull(subLangs.firstOrNull { it == "ara" } ?: subLangs.firstOrNull())) }
+    val shown = if (q == null) list else list.filter { qBucket(it) == q }
+    val best = shown.firstOrNull()
+    val groups = remember(shown) { shown.drop(1).groupBy { it.stream.source.ifBlank { "مصادر أخرى" } }.toList() }
+    val pad = if (tv) 18.dp else 0.dp
+
+    Column {
+        // the quality bar
+        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
+            Text("الجودة", color = C.Paper.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text("${list.size} مصدر", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.padding(horizontal = pad).fillMaxWidth().background(C.Ink800, RoundedCornerShape(14.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Segment("الكل", list.size, q == null, Modifier.weight(1f)) { q = null }
+            qualities.forEach { x -> Segment(if (x == "SD") "أقل" else x, list.count { qBucket(it) == x }, q == x, Modifier.weight(1f)) { q = x } }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        LazyColumn(
+            Modifier.weight(1f, fill = false),
+            contentPadding = PaddingValues(start = pad, end = pad, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (best != null) {
+                item("h-best") { Heading("الأنسب لك", null) }
+                item("best") {
+                    SourceCard(best, top = true, fr = fr, chosen = onDownload != null && picked == best, select = onDownload != null) {
+                        if (onDownload != null) picked = best else onPlay?.invoke(best.stream)
+                    }
+                }
+            }
+            groups.forEach { (name, items) ->
+                item("h-$name") { Heading(name, items.size) }
+                items.forEach { s ->
+                    item("${name}-${s.stream.url ?: s.stream.infoHash}-${s.stream.fileIdx}-${s.stream.filename}") {
+                        SourceCard(s, top = false, fr = null, chosen = onDownload != null && picked == s, select = onDownload != null) {
+                            if (onDownload != null) picked = s else onPlay?.invoke(s.stream)
+                        }
+                    }
+                }
+            }
+            if (shown.isEmpty()) item("none") { Text("ما فيه مصادر بهالجودة.", color = C.Muted, modifier = Modifier.padding(vertical = 12.dp)) }
+        }
+
+        // download: which subtitles go with it, and the button with the size
+        if (onDownload != null) {
+            Spacer(Modifier.height(10.dp))
+            if (subLangs.isNotEmpty()) {
+                Text("الترجمة (تنزل مع الملف)", color = C.Paper.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = pad))
+                Spacer(Modifier.height(8.dp))
+                FlowRow(Modifier.padding(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    subLangs.take(12).forEach { l ->
+                        val on = l in langs
+                        Focusable({ langs = if (on) langs - l else langs + l }, Modifier, RoundedCornerShape(50), lift = 1.03f) {
+                            Text(
+                                (if (on) "✓ " else "") + langName(l),
+                                Modifier.background(if (on) C.Paper else C.Ink800, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
+                                color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            val size = picked?.size
+            GoldButton(
+                if (size != null) "تنزيل · $size" else "تنزيل",
+                { picked?.let { onDownload(it.stream, langs.toList()) } },
+                Modifier.padding(horizontal = pad).fillMaxWidth(), fill = true,
+            )
+        }
+    }
+}
+
+/** "4K" / "1080p" / "720p" / "SD" */
+private fun qBucket(s: StreamInfo): String = when {
+    s.quality.contains("4K", true) || s.quality.contains("2160") -> "4K"
+    s.quality.contains("1080") -> "1080p"
+    s.quality.contains("720") -> "720p"
+    else -> "SD"
+}
+
+@Composable
+private fun Segment(label: String, n: Int, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Focusable(onClick, modifier, RoundedCornerShape(11.dp), lift = 1f, ring = false) { f ->
+        Column(
+            Modifier.fillMaxWidth().background(if (on) C.Paper else if (f) C.Ink600 else Color.Transparent, RoundedCornerShape(11.dp)).padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(label, color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+            Text("$n", color = if (on) C.Ink950.copy(alpha = 0.6f) else C.Muted, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String, n: Int?) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = C.Paper, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (n != null) Text("  ·  $n", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** How a file plays, as a coloured badge: words first, the colour only backs them up. */
+private data class Badge(val text: String, val fg: Color, val bg: Color)
+
+private fun badgeFor(s: StreamInfo): Badge = when {
+    s.cached -> Badge("⚡ جاهز", Color(0xFF7BE39B), Color(0xFF7BE39B).copy(alpha = 0.14f))
+    s.isTorrent && (s.seeders ?: 0) >= 10 -> Badge("تورنت · ${s.seeders} مشارك", Color(0xFF8CC8FF), Color(0xFF8CC8FF).copy(alpha = 0.14f))
+    s.isTorrent -> Badge("تورنت بطيء · ${s.seeders ?: 0}", Color(0xFFF2C46B), Color(0xFFF2C46B).copy(alpha = 0.14f))
+    s.uncached -> Badge("⏳ يتجهّز أول", Color(0xFFF2C46B), Color(0xFFF2C46B).copy(alpha = 0.14f))
+    else -> Badge("رابط مباشر", C.Paper.copy(alpha = 0.85f), Color.White.copy(alpha = 0.08f))
+}
+
+@Composable
+private fun SourceCard(s: StreamInfo, top: Boolean, fr: FocusRequester?, chosen: Boolean, select: Boolean, onClick: () -> Unit) {
+    val b = badgeFor(s)
+    val shape = RoundedCornerShape(16.dp)
+    Focusable(onClick, Modifier.fillMaxWidth(), shape, lift = 1.015f, focusRequester = fr, ring = false) { f ->
+        Row(
+            Modifier.fillMaxWidth()
+                .background(if (f) C.Ink600 else C.Ink800, shape)
+                .border(if (chosen || top) 1.5.dp else 1.dp, if (chosen) C.Paper else if (top) C.Gold.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // download: the pick, as a filled circle
+            if (select) {
+                Box(
+                    Modifier.size(20.dp).border(2.dp, if (chosen) C.Paper else Color.White.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { if (chosen) Box(Modifier.size(10.dp).background(C.Paper, CircleShape)) }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.quality, color = C.Paper, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (s.hdr) Text("  HDR", color = C.Gold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    if (s.size != null) Text("  ·  ${s.size}", color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+                }
+                Text(
+                    s.stream.filename ?: s.stream.title.lineSequence().firstOrNull() ?: s.stream.name,
+                    color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (top && s.stream.source.isNotBlank()) Text(s.stream.source, color = C.Gold.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                b.text, Modifier.background(b.bg, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+                color = b.fg, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            )
+        }
+    }
+}

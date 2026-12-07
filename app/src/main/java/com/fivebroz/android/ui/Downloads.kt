@@ -121,7 +121,15 @@ private fun size(b: Long): String = when {
 }
 
 /** Starts keeping a film or episode on the device (asks nothing: picks a phone-sized copy). */
-fun downloadForOffline(ctx: android.content.Context, type: String, metaId: String, name: String, poster: String?, videoId: String, label: String) {
+fun downloadForOffline(ctx: android.content.Context, type: String, metaId: String, name: String, poster: String?, videoId: String, label: String, pick: com.fivebroz.android.data.Stream? = null, subLangs: List<String> = listOf("ara")) {
     com.fivebroz.android.Notify.askWhenUseful(ctx)
-    DownloadService.enqueue(ctx, OfflineItem(videoId = videoId, metaId = metaId, type = type, name = name, label = label, poster = poster, status = "waiting"))
+    DownloadService.enqueue(
+        ctx,
+        OfflineItem(
+            videoId = videoId, metaId = metaId, type = type, name = name, label = label, poster = poster, status = "waiting",
+            // a file picked by hand (the download sheet), else the service picks the best
+            url = pick?.url, infoHash = pick?.takeIf { it.url == null }?.infoHash, fileIdx = pick?.fileIdx,
+            subLangs = subLangs, filename = pick?.filename,
+        ),
+    )
 }

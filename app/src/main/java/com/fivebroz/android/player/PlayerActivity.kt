@@ -2127,6 +2127,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 .build()
         }
         fun release(sb: Subtitle) = sb.file?.substringBeforeLast('.')?.take(30)?.let { " · $it" } ?: ""
+        // a downloaded file's own subtitles (kept with it): they work with no network, Arabic first
+        val local = com.fivebroz.android.data.Offline.fileFor(this, args.videoId)?.let { com.fivebroz.android.data.Offline.subsFor(it) }.orEmpty()
+            .sortedBy { if (it.name.endsWith(".ara.vtt")) 0 else 1 }
+        local.forEachIndexed { i, f ->
+            val code = f.name.removeSuffix(".vtt").substringAfterLast('.')
+            add(Uri.fromFile(f).toString(), if (code == "ara") "ar" else code.take(2), "${com.fivebroz.android.ui.langName(code)} · على الجهاز", i == 0)
+        }
         val testSub = intent.getStringExtra("testSub")?.takeIf { com.fivebroz.android.BuildConfig.DEBUG }
         if (testSub != null) {
             add(testSub, "ar", "العربية", true)
@@ -2136,7 +2143,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ref != null -> " — مضبوطة تلقائياً"
                 else -> ""
             }
-            add(Api.subtitleProxy(primary.url, 0f, ref.takeIf { !primary.hash }, second), "ar", "العربية$how", true)
+            add(Api.subtitleProxy(primary.url, 0f, ref.takeIf { !primary.hash }, second), "ar", "العربية$how", local.isEmpty())
         } else if (translateOk && english != null) {
             // No Arabic subtitle exists: translate the best English one.
             add(Api.subtitleProxy(english.url, 0f, ref.takeIf { !english.hash }, translate = true), "ar", "العربية (ترجمة آلية)", true)

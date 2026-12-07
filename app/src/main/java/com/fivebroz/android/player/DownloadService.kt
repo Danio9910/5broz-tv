@@ -91,6 +91,7 @@ class DownloadService : Service() {
 
     private suspend fun fetch(item: OfflineItem) {
         var it = item
+        // a file picked by hand comes with its own link or torrent; otherwise the best one is chosen here
         if (it.url == null && it.infoHash == null) {
             Offline.update(this, it.videoId) { x -> x.copy(status = "finding") }
             show(it.name, "نختار أفضل نسخة…", 0, true)
@@ -111,6 +112,24 @@ class DownloadService : Service() {
     }
 
     private val magnets = HashMap<String, String>()
+
+    /** The chosen subtitle languages, saved next to the file so they work with no network. Best match to
+     *  the file's name per language; a missing one is simply skipped. */
+    private suspend fun keepSubs(item: OfflineItem, video: java.io.File) {
+        if (item.subLangs.isEmpty()) return
+        runCatching {
+            show(item.name, "نجهّز الترجمة…", 100, true)
+            val subs = Api.subtitles(item.type, item.videoId, filename = item.filename ?: video.name)
+            for (lang in item.subLangs) {
+                val best = SubSync.best(subs, item.filename ?: video.name) { s -> s.lang == lang || (lang == "ara" && s.isArabic) || (lang == "eng" && s.isEnglish) } ?: continue
+                val req = okhttp3.Request.Builder().url(Api.subtitleProxy(best.url)).build()
+                Net.client.newCall(req).execute().use { r ->
+                    val body = r.body?.string()
+                    if (r.isSuccessful && body != null && "-->" in body) java.io.File(video.parentFile, "${video.name}.$lang.vtt").writeText(body)
+                }
+            }
+        }.onFailure { e -> Log.w("5broz", "offline subtitles ${item.videoId}", e) }
+    }
 
     private suspend fun direct(item: OfflineItem) {
         val dir = Offline.dir(this)
@@ -146,6 +165,7 @@ class DownloadService : Service() {
             }
         }
         tmp.renameTo(f)
+        keepSubs(item, f)
         Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath) }
         show(item.name, "جاهز للمشاهدة بدون نت ✓", 100, false, done = true)
     }
@@ -153,7 +173,7 @@ class DownloadService : Service() {
     private suspend fun torrent(item: OfflineItem) {
         val engine = Torrents.get(this)
         val hash = item.infoHash ?: throw IllegalStateException("no hash")
-        val magnet = magnets[item.videoId] ?: TorrentEngine.magnet(hash, emptyList())
+        val magnet = magnets[item.videoId] ?: TorrentEngine.magnet(hash, TorrentEngine.trackersFrom(emptyList()))
         engine.startDownload(magnet, File(Offline.dir(this), "t"))
         var stalled = 0
         while (true) {
@@ -171,6 +191,7 @@ class DownloadService : Service() {
             if (info.finished) {
                 // keep the file, let go of the torrent
                 engine.stopDownload(hash, false)
+                info.path?.let { p -> keepSubs(item, p) }
                 Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath) }
                 show(item.name, "جاهز للمشاهدة بدون نت ✓", 100, false, done = true)
                 return

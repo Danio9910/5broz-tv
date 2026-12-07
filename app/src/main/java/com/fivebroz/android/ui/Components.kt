@@ -1067,3 +1067,13 @@ fun Modifier.freshOkOnly(): Modifier {
         }
     }
 }
+
+/** A subtitle language's name, as people say it (the common ones), else its code. */
+fun langName(code: String): String = when (code.lowercase()) {
+    "ara", "ar" -> "العربية"; "eng", "en" -> "English"; "fre", "fra", "fr" -> "Français"; "spa", "es" -> "Español"
+    "ger", "deu", "de" -> "Deutsch"; "ita", "it" -> "Italiano"; "por", "pt" -> "Português"; "pob" -> "Português (BR)"
+    "tur", "tr" -> "Türkçe"; "rus", "ru" -> "Русский"; "per", "fas", "fa" -> "فارسی"; "urd", "ur" -> "اردو"
+    "hin", "hi" -> "हिन्दी"; "jpn", "ja" -> "日本語"; "kor", "ko" -> "한국어"; "chi", "zho", "zh" -> "中文"
+    "ind", "id" -> "Indonesia"; "may", "msa", "ms" -> "Melayu"; "dut", "nld", "nl" -> "Nederlands"
+    else -> code.uppercase()
+}

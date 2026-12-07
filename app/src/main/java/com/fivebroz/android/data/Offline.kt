@@ -23,6 +23,10 @@ data class OfflineItem(
     val fileIdx: Int? = null,
     val url: String? = null,
     val error: String? = null,
+    /** subtitle languages to keep with it ("ara", "eng"…), saved next to the file as .vtt */
+    val subLangs: List<String> = listOf("ara"),
+    /** the chosen file's name (subtitles are matched to it) */
+    val filename: String? = null,
 )
 
 /** The list of downloads, kept in this device's settings (downloads are per device, not per profile). */
@@ -51,6 +55,8 @@ object Offline {
                 fileIdx = o.int("fileIdx"),
                 url = o.str("url"),
                 error = o.str("error"),
+                subLangs = o.optJSONArray("subLangs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: listOf("ara"),
+                filename = o.str("filename"),
             )
         }
     }
@@ -65,7 +71,8 @@ object Offline {
                     .put("progress", i.progress.toDouble()).put("bytes", i.bytes).put("total", i.total)
                     .put("path", i.path ?: JSONObject.NULL).put("infoHash", i.infoHash ?: JSONObject.NULL)
                     .put("fileIdx", i.fileIdx ?: JSONObject.NULL).put("url", i.url ?: JSONObject.NULL)
-                    .put("error", i.error ?: JSONObject.NULL),
+                    .put("error", i.error ?: JSONObject.NULL)
+                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL),
             )
         }
         ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
@@ -85,9 +92,13 @@ object Offline {
     @Synchronized
     fun remove(ctx: Context, videoId: String) {
         val it = all(ctx).firstOrNull { x -> x.videoId == videoId }
-        it?.path?.let { p -> runCatching { File(p).delete() } }
+        it?.path?.let { p -> runCatching { File(p).delete(); subsFor(File(p)).forEach { s -> s.delete() } } }
         save(ctx, all(ctx).filter { x -> x.videoId != videoId })
     }
+
+    /** The subtitles kept next to a downloaded file: "<file>.<lang>.vtt". */
+    fun subsFor(file: File): List<File> =
+        file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".") && f.name.endsWith(".vtt") }?.toList().orEmpty()
 
     /** The finished file for this video, if it's on the device. */
     fun fileFor(ctx: Context, videoId: String): File? =
