@@ -28,6 +28,15 @@ shot() { adb exec-out screencap -p > $OUT/$1.png; }
 key() { adb shell input keyevent $1; sleep ${2:-1}; }
 
 adb logcat -c
+# «كمّل» on the TV home (a test-only history), and a long OK on its card: the menu must stay open
+adb shell "echo 1 > /data/local/tmp/5broz-fake-resume; chmod 644 /data/local/tmp/5broz-fake-resume"
+adb shell am start -n $PKG/.MainActivity
+sleep 25; shot tv0-home-continue
+adb shell input keyevent --longpress DPAD_CENTER; sleep 3; shot tv0b-longpress-menu
+adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -2 || true
+key BACK 2
+adb shell rm -f /data/local/tmp/5broz-fake-resume
+adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity
 sleep 25; shot tv1-home
 # Up from the first row reaches the top bar straight away (never the side rail); down comes back.

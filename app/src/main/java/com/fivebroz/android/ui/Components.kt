@@ -1047,3 +1047,23 @@ fun Modifier.scrollFade(scroll: androidx.compose.foundation.ScrollState, fade: a
             size = androidx.compose.ui.geometry.Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/**
+ * For a menu that a held OK opens: that same press (its auto-repeats while still held, and its
+ * release) must not pick anything in it — only a fresh press does. Without this the menu's first
+ * line («عرض التفاصيل») was chosen by the long press itself.
+ */
+@Composable
+fun Modifier.freshOkOnly(): Modifier {
+    val fresh = remember { booleanArrayOf(false) }
+    return this.onPreviewKeyEvent { e ->
+        val k = e.nativeKeyEvent.keyCode
+        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+        when {
+            !ok -> false
+            e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0 -> { fresh[0] = true; false }
+            e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown -> !fresh[0] // a held key's repeats: ignored until a fresh press
+            else -> !fresh[0] // a release with no fresh press in here: the long press that opened the menu
+        }
+    }
+}

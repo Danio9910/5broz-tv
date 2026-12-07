@@ -93,7 +93,7 @@ private fun ItemMenu(item: Preview, onOpen: (Preview) -> Unit, onDismiss: () -> 
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
 
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+        Column(Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(C.Ink800)) {
                     Img(item.poster, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -187,7 +187,7 @@ data class SheetItem(val icon: androidx.compose.ui.graphics.vector.ImageVector, 
 @Composable
 fun ActionSheet(title: String, items: List<SheetItem>, onDismiss: () -> Unit) {
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+        Column(Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
             val first = remember { FocusRequester() }
@@ -226,7 +226,7 @@ fun EpisodeSheet(title: String, overview: String?, watched: Boolean, items: List
     var showDesc by remember { mutableStateOf(watched) }
     val body: @Composable () -> Unit = {
         androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp),
+            Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!overview.isNullOrBlank()) {
