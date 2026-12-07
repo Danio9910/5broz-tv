@@ -29,6 +29,8 @@ data class StreamInfo(
     val score: Int,
 ) {
     val isTorrent get() = stream.url == null
+    /** a Debrid link to a file Debrid doesn't have yet (it fetches it first) */
+    val uncached get() = !cached && stream.url != null && "rd download" in stream.name.lowercase()
 }
 
 private val SEEDS = Regex("""👤\s*(\d+)""")

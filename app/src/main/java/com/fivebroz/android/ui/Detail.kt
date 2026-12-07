@@ -519,6 +519,8 @@ private fun PhoneDetail(
                             when (x.rating) { 2 -> "رهيب"; 1 -> "أعجبني"; -1 -> "ليس لي"; else -> "تقييم" },
                             { x.openSheet("rate") }, on = x.rating != 0, modifier = w, cheer = x.rating.takeIf { it >= 1 },
                         )
+                        // the sources, in sight (as Stremio and Nuvio): every addon's files to pick from
+                        if (d.base.type == "movie" && m.mainText != null) ActionIcon(Icons.Sources, "المصادر", openSources, modifier = w)
                         x.onTrailer?.let { ActionIcon(Icons.Trailer, "الإعلان", it, modifier = w) }
                         ActionIcon(Icons.More, "المزيد", { x.openSheet("more") }, modifier = w)
                     }
@@ -872,6 +874,7 @@ private fun TvDetail(
                                 if (saved) Icons.Check else Icons.Plus, if (saved) "في قائمتي" else "قائمتي", toggleSaved,
                                 on = saved, focusRequester = if (m.mainText == null) playFr else null,
                             )
+                            if (m.d.base.type == "movie" && m.mainText != null) CircleAction(Icons.Sources, "المصادر", openSources)
                             x.onTrailer?.let { CircleAction(Icons.Trailer, "الإعلان", it) }
                             CircleAction(
                                 when { x.rating == 2 -> Icons.Heart; x.rating == 1 -> Icons.ThumbUp; x.rating == -1 -> Icons.ThumbDown; else -> Icons.Star },
@@ -1016,8 +1019,14 @@ private fun SourceRow(s: StreamInfo, best: Boolean, fr: FocusRequester?, onPick:
                 Text(s.quality, color = C.Paper, style = MaterialTheme.typography.labelLarge)
                 if (s.hdr) Text("HDR", color = C.Paper, style = MaterialTheme.typography.labelMedium)
                 if (s.size != null) Text(s.size, color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                if (s.cached) Text("فوري", color = C.Paper.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-                if (s.isTorrent) Text("${s.seeders ?: 0} مشارك", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                // how it plays, in words (as Stremio/Nuvio show it)
+                val (kind, kc) = when {
+                    s.cached -> "فوري · ديبريد" to C.Gold
+                    s.isTorrent -> "تورنت مباشر · ${s.seeders ?: 0} مشارك" to C.Paper.copy(alpha = 0.8f)
+                    s.uncached -> "يحتاج تحميل في ديبريد" to C.Muted
+                    else -> "رابط مباشر" to C.Paper.copy(alpha = 0.8f)
+                }
+                Text(kind, color = kc, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 if (best) Text("الأنسب", color = C.Ink950, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.background(C.Paper, RoundedCornerShape(50)).padding(horizontal = 8.dp))
@@ -1026,7 +1035,44 @@ private fun SourceRow(s: StreamInfo, best: Boolean, fr: FocusRequester?, onPick:
                 s.stream.filename ?: s.stream.title.lineSequence().firstOrNull() ?: s.stream.name,
                 color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            if (s.stream.source.isNotBlank()) Text(s.stream.source, color = C.Gold.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
+    }
+}
+
+/** The sources, with a row of addon chips on top to show one addon's only (as Stremio and Nuvio). */
+@Composable
+private fun SourceList(list: List<StreamInfo>, tv: Boolean, fr: FocusRequester?, onPick: (Stream) -> Unit) {
+    val addons = remember(list) { list.map { it.stream.source.ifBlank { "أخرى" } }.distinct() }
+    var only by remember(list) { mutableStateOf<String?>(null) }
+    val shown = if (only == null) list else list.filter { it.stream.source.ifBlank { "أخرى" } == only }
+    Column {
+        if (addons.size > 1) {
+            LazyRow(contentPadding = PaddingValues(horizontal = if (tv) 18.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { SourceChip("الكل · ${list.size}", only == null) { only = null } }
+                items(addons.size) { i ->
+                    val a = addons[i]
+                    SourceChip("$a · ${list.count { it.stream.source.ifBlank { "أخرى" } == a }}", only == a) { only = a }
+                }
+            }
+            VSpace(10.dp)
+        }
+        LazyColumn(contentPadding = PaddingValues(horizontal = if (tv) 18.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown.size) { i -> SourceRow(shown[i], only == null && i == 0, if (i == 0) fr else null, onPick) }
+        }
+    }
+}
+
+@Composable
+private fun SourceChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, Modifier, RoundedCornerShape(50), lift = 1.03f) {
+        Text(
+            label,
+            Modifier.background(if (on) C.Gold.copy(alpha = 0.18f) else C.Ink800, RoundedCornerShape(50))
+                .border(1.dp, if (on) C.Gold.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            color = if (on) C.Gold else C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+        )
     }
 }
 
@@ -1047,9 +1093,7 @@ private fun SourcesSheet(type: String, videoId: String, onClose: () -> Unit, onP
                 }
                 list == null -> repeat(4) { Skeleton(Modifier.fillMaxWidth().height(58.dp).padding(bottom = 8.dp)) }
                 list.isEmpty() -> Text("لا توجد مصادر الآن.", color = C.Muted)
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list.size) { i -> SourceRow(list[i], i == 0, null, onPick) }
-                }
+                else -> SourceList(list, tv = false, fr = null, onPick = onPick)
             }
         }
     }
@@ -1078,9 +1122,7 @@ private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit,
                 }
                 list == null -> Text("جارٍ البحث…", color = C.Muted, modifier = Modifier.padding(24.dp))
                 list.isEmpty() -> Text("لا توجد مصادر الآن.", color = C.Muted, modifier = Modifier.padding(24.dp))
-                else -> LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list.size) { i -> SourceRow(list[i], i == 0, if (i == 0) fr else null, onPick) }
-                }
+                else -> SourceList(list, tv = true, fr = fr, onPick = onPick)
             }
         }
     }
