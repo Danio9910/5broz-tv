@@ -110,7 +110,8 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
     var tab by remember { mutableStateOf(if (family || Prefs.homeTab in Prefs.hiddenTabs) "" else Prefs.homeTab) }
     var home by remember { mutableStateOf<Home?>(Api.cachedHome(family, tab)) }
     var failed by remember { mutableStateOf(false) }
-    var resume by remember { mutableStateOf<List<ResumeItem>>(emptyList()) }
+    // starts from the last list read (this run of the app), never blank while it's being read again
+    var resume by remember { mutableStateOf(LastResume.items) }
     var attempt by remember { mutableStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
 
@@ -126,7 +127,11 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val tvDevice = LocalIsTv.current
     LaunchedEffect(attempt, ItemEvents.resumeVersion, com.fivebroz.android.data.Connectivity.back) {
-        resume = Db.continueWatching()
+        // a failed or slow read keeps the row as it was (it used to empty «كمّل» until the app was reopened),
+        // and tries again a little later
+        var got = Db.continueWatchingOrNull()
+        if (got == null) { kotlinx.coroutines.delay(4000); got = Db.continueWatchingOrNull() }
+        if (got != null) { resume = got; LastResume.items = got }
         // the TV's own "Continue watching" row follows this profile's
         if (tvDevice) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.fivebroz.android.player.WatchNext.sync(ctx.applicationContext, resume) }
     }
@@ -846,6 +851,16 @@ internal val TabNames = listOf("" to "الكل", "movies" to "أفلام", "seri
 private fun shownTabs() = TabNames.filter { it.first.isBlank() || it.first !in Prefs.hiddenTabs }
 
 /** New episodes of series this profile follows (its list or what it's watching): the avatar's dot. */
+/** The last «كمّل» read, kept for the app's run: the home shows it at once when it comes back. */
+object LastResume {
+    private var owner: String? = null
+    private var list: List<ResumeItem> = emptyList()
+    /** this profile's only (another profile's list never shows) */
+    var items: List<ResumeItem>
+        get() = if (owner == com.fivebroz.android.data.Prefs.profileId) list else emptyList()
+        set(v) { owner = com.fivebroz.android.data.Prefs.profileId; list = v }
+}
+
 object NewEpisodes {
     var items by mutableStateOf<List<Preview>>(emptyList())
 }

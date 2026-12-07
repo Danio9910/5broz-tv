@@ -367,7 +367,10 @@ object Db {
         }
     }
 
-    suspend fun continueWatching(): List<ResumeItem> {
+    suspend fun continueWatching(): List<ResumeItem> = continueWatchingOrNull() ?: emptyList()
+
+    /** «كمّل», or null when it couldn't be read (a slow or failed request): the caller keeps what it had. */
+    suspend fun continueWatchingOrNull(): List<ResumeItem>? {
         // test builds only: the emulator run has no history, so it can ask for one to see "كمّل"
         if (com.fivebroz.android.BuildConfig.DEBUG && java.io.File("/data/local/tmp/5broz-fake-resume").exists()) {
             return listOf(
@@ -402,7 +405,7 @@ object Db {
                 )
             }.distinctBy { it.item.id } // one card per title: its newest episode (rows come newest first)
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
