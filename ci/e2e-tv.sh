@@ -48,6 +48,17 @@ adb logcat -d -s 5broz:I | grep -i "downloads ready" > $OUT/tv-ready.txt; echo e
 key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv1o2-rail-ready
 key DPAD_LEFT 2
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testclear"; sleep 2
+# A downloaded film starts at once: a file on the device (with its picture kept next to it), no waiting on the network
+OFF=/sdcard/Android/data/$PKG/files/offline
+adb shell mkdir -p $OFF
+adb push $(dirname "$0")/assets/ref.mkv $OFF/test-offline.mkv > /dev/null
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testdone?video=tt0111161&path=$OFF/test-offline.mkv'"; sleep 3
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt0111161&videoId=tt0111161&name=x'"
+sleep 0.6; shot tv1p-offline-0s6; sleep 1; shot tv1p-offline-1s6
+sleep 4; adb logcat -d -s 5broz:I | grep -E "TIMING|PLAYER READY|resume" > $OUT/tv-offline-timing.txt; echo end >> $OUT/tv-offline-timing.txt
+key BACK 2; key BACK 1
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testclear?video=tt0111161'"; sleep 2
 { echo "notifications of $PKG:"; adb shell dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -20; } > $OUT/tv-notify.txt || true
 # Up from the first row reaches the top bar straight away (never the side rail); down comes back.
 key DPAD_UP 2; shot tv1b-up-topbar

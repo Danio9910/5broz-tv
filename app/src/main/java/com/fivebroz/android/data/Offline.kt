@@ -101,7 +101,7 @@ object Offline {
     @Synchronized
     fun remove(ctx: Context, videoId: String) {
         val it = all(ctx).firstOrNull { x -> x.videoId == videoId }
-        it?.path?.let { p -> runCatching { File(p).delete(); subsFor(File(p)).forEach { s -> s.delete() } } }
+        it?.path?.let { p -> runCatching { File(p).delete(); subsFor(File(p)).forEach { s -> s.delete() }; artFor(File(p)).toList().filterNotNull().forEach { a -> a.delete() } } }
         save(ctx, all(ctx).filter { x -> x.videoId != videoId })
     }
 
@@ -119,6 +119,11 @@ object Offline {
     /** The subtitles kept next to a downloaded file: "<file>.<lang>.vtt". */
     fun subsFor(file: File): List<File> =
         file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".") && f.name.endsWith(".vtt") }?.toList().orEmpty()
+
+    /** The film's wide picture and logo, kept next to its file ("<file>.bg.jpg", "<file>.logo.png"). */
+    fun artFor(file: File): Pair<File?, File?> =
+        File(file.parentFile, file.name + ".bg.jpg").takeIf { it.exists() && it.length() > 0 } to
+            File(file.parentFile, file.name + ".logo.png").takeIf { it.exists() && it.length() > 0 }
 
     /** The finished file for this video, if it's on the device. */
     fun fileFor(ctx: Context, videoId: String): File? =

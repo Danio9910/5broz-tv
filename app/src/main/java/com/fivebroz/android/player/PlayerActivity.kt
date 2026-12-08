@@ -1537,7 +1537,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             OkHttpDataSource.Factory(Net.client.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build()).setDefaultRequestProperties(headers),
         )
 
-    private fun buildPlayer(headers: Map<String, String> = emptyMap()): ExoPlayer {
+    private fun buildPlayer(headers: Map<String, String> = emptyMap(), local: Boolean = false): ExoPlayer {
         // Torrent pieces can take a while to arrive, so allow long reads.
         val http = OkHttpDataSource.Factory(
             Net.client.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build(),
@@ -1594,10 +1594,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             )
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setTrackSelector(selector)
-            // Start as soon as one second of video is in (the default waits 2.5 s).
+            // Start as soon as one second of video is in (the default waits 2.5 s); a file on the device
+            // reads at once, so a quarter of a second is plenty.
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 50_000, 1_000, 2_500)
+                    .apply { if (local) setBufferDurationsMs(3_000, 30_000, 250, 500) else setBufferDurationsMs(15_000, 50_000, 1_000, 2_500) }
                     .build(),
             )
             .build()
@@ -1802,6 +1803,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 listOf(Stream(url = testUrl, name = "test", title = "test", source = "offline", filename = testUrl.substringAfterLast('/'), sizeBytes = 1))
             } else if (offline != null) {
                 Log.i("5broz", "TIMING begin offline ${offline.name}")
+                // its picture and logo were kept with the file: the waiting screen shows them at once, no network
+                com.fivebroz.android.data.Offline.artFor(offline).let { (bg, lg) ->
+                    if (bg != null && backdrop == null) backdrop = android.net.Uri.fromFile(bg).toString()
+                    if (lg != null && logo == null) logo = android.net.Uri.fromFile(lg).toString()
+                }
                 listOf(Stream(url = android.net.Uri.fromFile(offline).toString(), name = "على الجهاز", title = offline.name, source = "offline", filename = offline.name, sizeBytes = offline.length()))
             } else try {
                 // Usually already fetched while the title page was open.
@@ -1830,7 +1836,23 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 return@launch
             }
             val start = args.startSec.takeIf { it >= 0 }.also { args = args.copy(startSec = -1) }
-            val info = if (start == null) resumeAsync.await() else (start to 0L)
+            // a downloaded film doesn't wait on the network for where you stopped: the device's own note,
+            // and if the network then knows a later point, it moves there
+            val info = when {
+                start != null -> start to 0L
+                offline != null -> withTimeoutOrNull(250) { resumeAsync.await() }
+                    ?: (com.fivebroz.android.data.Prefs.localResume(args.videoId) ?: (0L to 0L)).also { local ->
+                        lifecycleScope.launch {
+                            val remote = runCatching { resumeAsync.await() }.getOrNull() ?: return@launch
+                            val p = player ?: return@launch
+                            if (remote.first > local.first + 15 && p.currentPosition < 20_000) {
+                                Log.i("5broz", "resume: the network knows a later point ${remote.first}s")
+                                p.seekTo(remote.first * 1000)
+                            }
+                        }
+                    }
+                else -> resumeAsync.await()
+            }
             val at = info.first
             if (start != null) Log.i("5broz", "startSec=$start (asked to start there)")
             // how far into the file playback starts, so the engine fetches those pieces up front
@@ -1843,8 +1865,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         // the in-player picker, and (when started from "continue watching") the autoplay queue.
         lifecycleScope.launch {
             val d = runCatching { Api.detail(args.type, args.metaId) }.getOrNull() ?: return@launch
-            backdrop = d.base.background
-            logo = d.base.logo
+            // a downloaded film already shows the picture kept with it
+            if (backdrop?.startsWith("file:") != true) backdrop = d.base.background
+            if (logo?.startsWith("file:") != true) logo = d.base.logo
             ui.logo = d.base.logo
             ui.art = d.base.background ?: d.base.poster
             pageDetail = d
@@ -2175,7 +2198,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         refPicked = false
         hasReference = false
         if (autoKind != null) { subOffset = com.fivebroz.android.data.Prefs.subDelay(args.videoId); autoKind = null }
-        val p = buildPlayer(headers)
+        val p = buildPlayer(headers, local = url.startsWith("file:"))
         player = p
         playerView.player = p
         p.setPlaybackSpeed(ui.speed)
@@ -2268,6 +2291,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         // the progress belongs to the episode the player holds, never to one still loading
         if (playerVideoId != null && playerVideoId != args.videoId) return
         val a = args
+        com.fivebroz.android.data.Prefs.setLocalResume(a.videoId, if (dur > 0 && pos > dur * 0.95) 0 else pos, dur)
         lifecycleScope.launch {
             Db.saveProgress(a.metaId, a.videoId, a.type, a.name, a.poster, pos, dur)
         }

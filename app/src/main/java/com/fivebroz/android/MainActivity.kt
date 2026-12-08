@@ -147,15 +147,15 @@ class MainActivity : ComponentActivity() {
             com.fivebroz.android.data.Offline.put(
                 this,
                 com.fivebroz.android.data.OfflineItem(
-                    videoId = "test-done", metaId = "tt0111161", type = "movie", name = "الخلاص من شاوشانك", label = "", poster = null,
-                    status = "done", progress = 1f, total = 1_600_000_000L, doneAt = System.currentTimeMillis(),
+                    videoId = d.getQueryParameter("video") ?: "test-done", metaId = "tt0111161", type = "movie", name = "الخلاص من شاوشانك", label = "", poster = null,
+                    status = "done", progress = 1f, total = 1_600_000_000L, doneAt = System.currentTimeMillis(), path = d.getQueryParameter("path"),
                 ),
             )
             i.data = null
             return
         }
         if (com.fivebroz.android.BuildConfig.DEBUG && d.scheme == "fivebroz" && d.host == "testclear") {
-            com.fivebroz.android.data.Offline.remove(this, "test-done")
+            com.fivebroz.android.data.Offline.remove(this, d.getQueryParameter("video") ?: "test-done")
             i.data = null
             return
         }

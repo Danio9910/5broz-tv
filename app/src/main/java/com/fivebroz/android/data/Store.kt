@@ -188,6 +188,11 @@ object Prefs {
         get() = sp.getString(k("streamMode"), "auto") ?: "auto"
         set(v) = sp.edit().putString(k("streamMode"), v).apply()
     /** Try the source that worked last time for this video first. */
+    /** Where this profile stopped in a video, kept on the device too, so a downloaded film starts there without asking the network. */
+    fun localResume(videoId: String): Pair<Long, Long>? =
+        sp.getString(k("resume.$videoId"), null)?.split(',')?.let { (it[0].toLongOrNull() ?: return null) to (it.getOrNull(1)?.toLongOrNull() ?: 0L) }
+    fun setLocalResume(videoId: String, pos: Long, dur: Long) = sp.edit().putString(k("resume.$videoId"), "$pos,$dur").apply()
+
     fun lastSource(videoId: String): String? = sp.getString("last.$videoId", null)
     fun setLastSource(videoId: String, key: String) = sp.edit().putString("last.$videoId", key).apply()
     var trailerBackground: Boolean

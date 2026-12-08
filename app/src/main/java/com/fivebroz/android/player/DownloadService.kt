@@ -294,6 +294,23 @@ class DownloadService : Service() {
 
     /** The chosen subtitle languages, saved next to the file so they work with no network. Best match to
      *  the file's name per language; a missing one is simply skipped. */
+    /** The wide picture and the logo, next to the file, so the player's waiting screen needs no network. */
+    private suspend fun keepArt(item: OfflineItem, video: java.io.File) {
+        runCatching {
+            val d = Api.detail(item.type, item.metaId) ?: return
+            val pairs = listOfNotNull(
+                (d.base.background ?: d.base.poster)?.let { it.replace("/w780/", "/w1280/") to java.io.File(video.parentFile, "${video.name}.bg.jpg") },
+                d.base.logo?.let { it to java.io.File(video.parentFile, "${video.name}.logo.png") },
+            )
+            for ((url, f) in pairs) {
+                Net.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+                    val b = r.body?.bytes()
+                    if (r.isSuccessful && b != null && b.isNotEmpty()) f.writeBytes(b)
+                }
+            }
+        }.onFailure { e -> Log.w("5broz", "offline art ${item.videoId}", e) }
+    }
+
     private suspend fun keepSubs(item: OfflineItem, video: java.io.File) {
         if (item.subLangs.isEmpty()) return
         runCatching {
@@ -356,6 +373,7 @@ class DownloadService : Service() {
         }
         tmp.renameTo(f)
         keepSubs(item, f)
+        keepArt(item, f)
         Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath, speed = 0, doneAt = System.currentTimeMillis()) }
         ready(item)
     }
@@ -384,7 +402,7 @@ class DownloadService : Service() {
             if (info.finished) {
                 // keep the file, let go of the torrent
                 engine.stopDownload(hash, false)
-                info.path?.let { p -> keepSubs(item, p) }
+                info.path?.let { p -> keepSubs(item, p); keepArt(item, p) }
                 Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath, speed = 0, doneAt = System.currentTimeMillis()) }
                 ready(item)
                 return
