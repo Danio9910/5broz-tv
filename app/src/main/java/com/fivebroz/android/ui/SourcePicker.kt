@@ -138,7 +138,7 @@ fun SourcePicker(
                     }
                     if (!allLangs && subLangs.size > 4) Focusable({ allLangs = true }, Modifier, RoundedCornerShape(50), lift = 1.03f) {
                         Text(
-                            "+${subLangs.size - 4} لغة",
+                            "لغات أكثر (${subLangs.size - 4})",
                             Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
                             color = C.Muted, style = MaterialTheme.typography.labelLarge,
                         )
