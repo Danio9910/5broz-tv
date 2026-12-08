@@ -1807,6 +1807,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 com.fivebroz.android.data.Offline.artFor(offline).let { (bg, lg) ->
                     if (bg != null && backdrop == null) backdrop = android.net.Uri.fromFile(bg).toString()
                     if (lg != null && logo == null) logo = android.net.Uri.fromFile(lg).toString()
+                    // a film downloaded before the picture was kept: keep it now, for next time
+                    if (bg == null) launch(Dispatchers.IO) { DownloadService.saveArt(args.type, args.metaId, offline) }
                 }
                 listOf(Stream(url = android.net.Uri.fromFile(offline).toString(), name = "على الجهاز", title = offline.name, source = "offline", filename = offline.name, sizeBytes = offline.length()))
             } else try {

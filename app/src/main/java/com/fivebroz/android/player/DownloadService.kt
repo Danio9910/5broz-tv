@@ -97,6 +97,24 @@ class DownloadService : Service() {
             android.os.Handler(android.os.Looper.getMainLooper()).post { com.fivebroz.android.ui.ItemEvents.toastMs = 7000L; com.fivebroz.android.ui.ItemEvents.toast = "$title — $text" }
         }
 
+        /** The wide picture and the logo, next to the file, so the player's waiting screen needs no network. */
+        suspend fun saveArt(type: String, metaId: String, video: java.io.File) {
+            runCatching {
+                val d = Api.detail(type, metaId) ?: return
+                val pairs = listOfNotNull(
+                    (d.base.background ?: d.base.poster)?.let { it.replace("/w780/", "/w1280/") to java.io.File(video.parentFile, "${video.name}.bg.jpg") },
+                    d.base.logo?.let { it to java.io.File(video.parentFile, "${video.name}.logo.png") },
+                )
+                for ((url, f) in pairs) {
+                    if (f.exists() && f.length() > 0) continue
+                    Net.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+                        val b = r.body?.bytes()
+                        if (r.isSuccessful && b != null && b.isNotEmpty()) f.writeBytes(b)
+                    }
+                }
+            }.onFailure { e -> Log.w("5broz", "offline art $metaId", e) }
+        }
+
         /** «جرّب إشعار» in the settings: see whether this device shows one over what's on screen. */
         fun testNotify(ctx: Context) {
             announce(ctx, NOTE + 99, "إشعار تجربة من 5broz", "لو شفت هذا فوق الشاشة، تنبيهات التنزيل بتوصلك كذا", null)
@@ -294,22 +312,7 @@ class DownloadService : Service() {
 
     /** The chosen subtitle languages, saved next to the file so they work with no network. Best match to
      *  the file's name per language; a missing one is simply skipped. */
-    /** The wide picture and the logo, next to the file, so the player's waiting screen needs no network. */
-    private suspend fun keepArt(item: OfflineItem, video: java.io.File) {
-        runCatching {
-            val d = Api.detail(item.type, item.metaId) ?: return
-            val pairs = listOfNotNull(
-                (d.base.background ?: d.base.poster)?.let { it.replace("/w780/", "/w1280/") to java.io.File(video.parentFile, "${video.name}.bg.jpg") },
-                d.base.logo?.let { it to java.io.File(video.parentFile, "${video.name}.logo.png") },
-            )
-            for ((url, f) in pairs) {
-                Net.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
-                    val b = r.body?.bytes()
-                    if (r.isSuccessful && b != null && b.isNotEmpty()) f.writeBytes(b)
-                }
-            }
-        }.onFailure { e -> Log.w("5broz", "offline art ${item.videoId}", e) }
-    }
+    private suspend fun keepArt(item: OfflineItem, video: java.io.File) = saveArt(item.type, item.metaId, video)
 
     private suspend fun keepSubs(item: OfflineItem, video: java.io.File) {
         if (item.subLangs.isEmpty()) return
