@@ -61,7 +61,7 @@ private fun leftBytes(list: List<OfflineItem>): Long {
 }
 
 @Composable
-fun DownloadsScreen(onBack: () -> Unit) {
+fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val isTv = LocalIsTv.current
     var items by remember { mutableStateOf(Offline.all(ctx)) }
@@ -78,7 +78,7 @@ fun DownloadsScreen(onBack: () -> Unit) {
     val speed = items.firstOrNull { it.status == "downloading" && it.speed > 0 }?.speed ?: com.fivebroz.android.data.Prefs.lastDownloadSpeed
     val open = items.filter { it.status != "done" }
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottom)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Focusable(onBack, shape = CircleShape, lift = 1f, ring = false) {

@@ -181,6 +181,36 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Clips("مقاطع", Icons.Clips),
     Library("قائمتي", Icons.Library),
     Tonight("الليلة", Icons.Tonight),
+    Downloads("التنزيلات", Icons.Download),
+}
+
+/**
+ * The tabs each kind of device shows, in the order that suits how it's held:
+ * - phone (thumb, small screen): clips are a phone thing so they stay near; «التنزيلات» appears only once there is
+ *   something downloaded or downloading (or no internet), so the bar keeps five when there's nothing to show;
+ * - tablet (travel, offline): «التنزيلات» always, right after «قائمتي»;
+ * - TV (lean back, remote): what is watched most first, «التنزيلات» last.
+ */
+fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean): List<Tab> = when {
+    tv -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
+    tablet -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Downloads, Tab.Clips, Tab.Tonight)
+    hasDownloads || !online -> if (!online) listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library, Tab.Clips, Tab.Tonight)
+        else listOf(Tab.Home, Tab.Search, Tab.Clips, Tab.Library, Tab.Downloads, Tab.Tonight)
+    else -> listOf(Tab.Home, Tab.Search, Tab.Clips, Tab.Library, Tab.Tonight)
+}
+
+/** A tab's icon; «التنزيلات» carries a small count while files are coming in. */
+@Composable
+fun TabIcon(t: Tab, tint: Color, size: Dp, active: Int) {
+    Box {
+        Icon(t.icon, t.label, Modifier.size(size), tint = tint)
+        if (t == Tab.Downloads && active > 0) {
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-5).dp).size(15.dp).background(C.Gold, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Text("$active", fontSize = 9.sp, color = C.Ink950, fontWeight = FontWeight.Bold, fontFamily = Cairo) }
+        }
+    }
 }
 
 /** Horizontal page margin. On TV the side rail takes the first 80dp. */
@@ -198,7 +228,7 @@ val BottomBarSpace = 96.dp
 
 /** Tablet side rail: the four destinations and the profile. */
 @Composable
-private fun TabletRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
+private fun TabletRail(tab: Tab, tabs: List<Tab>, active: Int, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
     Column(
         Modifier.fillMaxHeight().width(88.dp).background(C.Ink900).statusBarsPadding().navigationBarsPadding().padding(vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -206,14 +236,14 @@ private fun TabletRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
     ) {
         Text("5", fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, color = C.Gold)
         Spacer(Modifier.height(16.dp))
-        Tab.entries.forEach { t ->
+        tabs.forEach { t ->
             val on = t == tab
             Focusable({ onTab(t) }, shape = RoundedCornerShape(16.dp), lift = 1f, ring = false) { f ->
                 Column(
                     Modifier.width(72.dp).background(if (on) C.Paper.copy(alpha = 0.12f) else if (f) C.Ink700 else Color.Transparent).padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(t.icon, t.label, Modifier.size(24.dp), tint = if (on) C.Paper else C.Muted)
+                    TabIcon(t, if (on) C.Paper else C.Muted, 24.dp, active)
                     Text(t.label, fontSize = 11.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo)
                 }
             }
@@ -227,6 +257,21 @@ private fun TabletRail(tab: Tab, onTab: (Tab) -> Unit, onProfile: () -> Unit) {
 private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
     val isTv = LocalIsTv.current
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    // what's downloaded or coming in, for the «التنزيلات» tab and its count
+    val ctxDl = androidx.compose.ui.platform.LocalContext.current
+    var dl by remember { mutableStateOf(com.fivebroz.android.data.Offline.all(ctxDl)) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { dl = com.fivebroz.android.data.Offline.all(ctxDl); kotlinx.coroutines.delay(2500) }
+    }
+    val online = com.fivebroz.android.data.Connectivity.online
+    val tabs = tabsFor(isTv, LocalIsTablet.current, dl.isNotEmpty(), online)
+    val active = dl.count { it.status in listOf("waiting", "finding", "downloading") }
+    // opened with no internet and something saved: straight to what can be watched
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1500)
+        if (!com.fivebroz.android.data.Connectivity.online && dl.any { it.status == "done" }) tab = Tab.Downloads
+    }
+    if (tab !in tabs) tab = Tab.Home
     var askExitCode by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var join by remember { mutableStateOf(false) }
@@ -270,6 +315,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             Tab.Clips -> ClipsScreen(onOpen, onBack = null)
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
+            Tab.Downloads -> DownloadsScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp) { tab = Tab.Home }
         }
     }
 
@@ -320,7 +366,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
                 AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { pages(it) }
             }
             TvRail(
-                tab, { tab = it }, railOn, { railOn = false }, railFr,
+                tab, tabs, active, { tab = it }, railOn, { railOn = false }, railFr,
                 onSettings = { settings = true },
                 onRemote = { tvCode = true },
             ) { tvMenu = true }
@@ -349,7 +395,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
         if (LocalIsTablet.current) {
             // Tablets: a navigation rail on the side instead of a phone's bottom bar.
             Row(Modifier.fillMaxSize()) {
-                TabletRail(tab, { tab = it }) { menu = true }
+                TabletRail(tab, tabs, active, { tab = it }) { menu = true }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(tab, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "tab") { pages(it) }
                 }
@@ -358,7 +404,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             // Phones: content runs under a floating, frosted bar.
             Box(Modifier.fillMaxSize()) {
                 AnimatedContent(tab, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "tab") { pages(it) }
-                Box(Modifier.align(Alignment.BottomCenter)) { PhoneBottomBar(tab) { tab = it } }
+                Box(Modifier.align(Alignment.BottomCenter)) { PhoneBottomBar(tab, tabs, active) { tab = it } }
             }
         }
     }
@@ -371,7 +417,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             onAddons = { menu = false; addons = true },
             onSettings = { menu = false; settings = true },
             onRemote = { menu = false; remote = "" },
-            onDownloads = { menu = false; downloads = true },
+            onDownloads = { menu = false; if (Tab.Downloads in tabs) tab = Tab.Downloads else downloads = true },
             onImport = { menu = false; importing = true },
             onOpen = onOpen,
         )
@@ -382,7 +428,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) { RemoteScreen(pre.ifBlank { null }) { remote = null } }
     }
-    OfflineBar(isTv) { downloads = true }
+    OfflineBar(isTv) { tab = Tab.Downloads }
     if (importing) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { importing = false },
@@ -446,6 +492,8 @@ fun Wordmark(size: Int = 26) {
 @Composable
 private fun TvRail(
     tab: Tab,
+    tabs: List<Tab>,
+    active: Int,
     onTab: (Tab) -> Unit,
     on: Boolean,
     onLeave: () -> Unit,
@@ -486,9 +534,9 @@ private fun TvRail(
             if (open) Wordmark(26) else Text("5", fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, color = C.Gold)
         }
         Spacer(Modifier.height(12.dp))
-        Tab.entries.forEach { t ->
+        tabs.forEach { t ->
             RailItem(t.label, t == tab, open, { onTab(t) }, on, if (t == tab) entry else null) {
-                Icon(t.icon, null, Modifier.size(22.dp), tint = it)
+                TabIcon(t, it, 22.dp, active)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -627,11 +675,11 @@ fun PhoneHeader(
 }
 
 @Composable
-private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
+private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, onTab: (Tab) -> Unit) {
     val pill = RoundedCornerShape(30.dp)
     var barW by remember { mutableStateOf(0) }
-    val n = Tab.entries.size
-    val idx = Tab.entries.indexOf(tab).coerceAtLeast(0)
+    val n = tabs.size
+    val idx = tabs.indexOf(tab).coerceAtLeast(0)
     // a soft capsule behind the chosen tab that slides to the next one (like the top bar's)
     val at by androidx.compose.animation.core.animateFloatAsState(
         idx.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f), label = "tabPill",
@@ -660,16 +708,16 @@ private fun PhoneBottomBar(tab: Tab, onTab: (Tab) -> Unit) {
             )
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Tab.entries.forEach { t ->
+            tabs.forEach { t ->
                 val on = t == tab
                 Focusable(onClick = { onTab(t) }, lift = 1f, ring = false, modifier = Modifier.weight(1f)) {
                     Column(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(t.icon, t.label, Modifier.size(23.dp), tint = if (on) C.Paper else C.Muted)
+                        TabIcon(t, if (on) C.Paper else C.Muted, 23.dp, active)
                         Spacer(Modifier.height(3.dp))
-                        Text(t.label, fontSize = 10.5.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(t.label, fontSize = if (n > 5) 9.5.sp else 10.5.sp, maxLines = 1, color = if (on) C.Paper else C.Muted, fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }
