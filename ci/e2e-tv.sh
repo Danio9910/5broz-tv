@@ -51,8 +51,8 @@ adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fiveb
 # A downloaded film starts at once: a file on the device (with its picture kept next to it), no waiting on the network
 # (a readable test folder: the app's own storage folder isn't writable from here on this Android)
 OFF=/data/local/tmp
-adb push $(dirname "$0")/assets/ref.mkv $OFF/test-offline.mkv > /dev/null; adb shell chmod 644 $OFF/test-offline.mkv
-adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testdone?video=tt0111161&path=$OFF/test-offline.mkv'"; sleep 3
+adb push $(dirname "$0")/assets/offline720.mp4 $OFF/test-offline.mp4 > /dev/null; adb shell chmod 644 $OFF/test-offline.mp4
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testdone?video=tt0111161&path=$OFF/test-offline.mp4'"; sleep 3
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt0111161&videoId=tt0111161&name=x'"
 sleep 0.6; shot tv1p-offline-0s6; sleep 1; shot tv1p-offline-1s6
