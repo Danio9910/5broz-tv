@@ -37,6 +37,21 @@ import java.io.File
  */
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Stops this download on purpose: paused by hand, waiting for Wi-Fi, or out of storage. */
+    private class Stop(val status: String, val why: String? = null) : Exception(status)
+
+    /** Checked every second or two while a file comes in. */
+    private fun check(item: OfflineItem) {
+        val now = Offline.all(this).firstOrNull { x -> x.videoId == item.videoId } ?: throw Stop("cancelled")
+        if (now.status == "paused") throw Stop("paused")
+        if (Prefs.downloadWifiOnly && metered(this)) throw Stop("nowifi", "ينتظر الواي فاي")
+        if (freeBytes(this) < 250_000_000L) throw Stop("nospace", "المساحة خلصت — وقّفنا التنزيل")
+    }
+
+    private fun progressText(p: Float, speed: Long, left: Long): String =
+        "${(p * 100).toInt()}٪" + (if (speed > 0) " · ${com.fivebroz.android.data.speedText(speed)}" else "") +
+            (if (speed > 0 && left > 0) " · ${com.fivebroz.android.data.leftText(left / speed)}" else "")
     private var running = false
 
     companion object {
@@ -52,6 +67,52 @@ class DownloadService : Service() {
         fun kick(ctx: Context) {
             val i = Intent(ctx, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        }
+
+        fun pause(ctx: Context, videoId: String) {
+            Offline.update(ctx, videoId) { x -> if (x.status == "done") x else x.copy(status = "paused", speed = 0) }
+        }
+
+        fun resume(ctx: Context, videoId: String) {
+            Offline.update(ctx, videoId) { x -> if (x.status == "done") x else x.copy(status = "waiting", error = null) }
+            kick(ctx)
+        }
+
+        fun pauseAll(ctx: Context) = Offline.all(ctx).filter { it.status != "done" }.forEach { pause(ctx, it.videoId) }
+
+        fun resumeAll(ctx: Context) {
+            Offline.all(ctx).filter { it.status in listOf("paused", "failed", "nospace", "nowifi") }.forEach { x ->
+                Offline.update(ctx, x.videoId) { it.copy(status = "waiting", error = null) }
+            }
+            kick(ctx)
+        }
+
+        /** On mobile data (or a metered hotspot) rather than Wi-Fi. */
+        fun metered(ctx: Context): Boolean = runCatching {
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.isActiveNetworkMetered
+        }.getOrDefault(false)
+
+        fun freeBytes(ctx: Context): Long = runCatching { android.os.StatFs(Offline.dir(ctx).path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+
+        private var watching = false
+
+        /** Downloads waiting for Wi-Fi start again by themselves when it's back. */
+        fun watchNetwork(ctx: Context) {
+            if (watching) return
+            watching = true
+            runCatching {
+                val app = ctx.applicationContext
+                val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+                cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onCapabilitiesChanged(n: android.net.Network, c: android.net.NetworkCapabilities) {
+                        if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) && Offline.all(app).any { it.status == "nowifi" }) {
+                            Offline.all(app).filter { it.status == "nowifi" }.forEach { x -> Offline.update(app, x.videoId) { it.copy(status = "waiting") } }
+                            runCatching { kick(app) }
+                        }
+                    }
+                })
+            }
         }
 
         fun cancel(ctx: Context, videoId: String) {
@@ -77,10 +138,28 @@ class DownloadService : Service() {
         while (scope.isActive) {
             val next = Offline.all(this).firstOrNull { it.status == "waiting" || it.status == "finding" || it.status == "downloading" }
                 ?: break
-            runCatching { fetch(next) }.onFailure { e ->
-                Log.w("5broz", "download failed ${next.videoId}", e)
-                Offline.update(this, next.videoId) { it.copy(status = "failed", error = "تعذّر التنزيل") }
+            // on mobile data with «Wi-Fi only» on: everything waits, and starts again by itself on Wi-Fi
+            if (Prefs.downloadWifiOnly && metered(this)) {
+                Offline.all(this).filter { it.status in listOf("waiting", "finding", "downloading") }
+                    .forEach { x -> Offline.update(this, x.videoId) { it.copy(status = "nowifi", speed = 0) } }
+                show("التنزيلات", "تنتظر الواي فاي", 0, false, done = true)
+                break
             }
+            runCatching { fetch(next) }.onFailure { e ->
+                if (e is Stop) {
+                    if (e.status != "cancelled") Offline.update(this, next.videoId) { it.copy(status = e.status, error = e.why, speed = 0) }
+                    if (e.status == "nowifi") {
+                        Offline.all(this).filter { it.status == "waiting" }.forEach { x -> Offline.update(this, x.videoId) { it.copy(status = "nowifi") } }
+                        show("التنزيلات", "تنتظر الواي فاي", 0, false, done = true)
+                    }
+                    if (e.status == "nospace") show(next.name, "المساحة خلصت — وقّفنا التنزيل", 0, false, done = true)
+                } else {
+                    Log.w("5broz", "download failed ${next.videoId}", e)
+                    Offline.update(this, next.videoId) { it.copy(status = "failed", error = "تعذّر التنزيل", speed = 0) }
+                }
+            }
+            // out of room: the rest of the queue waits too, instead of failing one after another
+            if (Offline.all(this).any { it.status == "nospace" }) break
         }
         running = false
         withContext(Dispatchers.Main) {
@@ -145,10 +224,13 @@ class DownloadService : Service() {
             val body = r.body ?: throw IllegalStateException("empty")
             val resumed = r.code == 206
             val total = (if (resumed) tmp.length() else 0L) + body.contentLength().coerceAtLeast(0)
+            if (body.contentLength() > 0 && body.contentLength() + 200_000_000L > freeBytes(this)) throw Stop("nospace", "المساحة ما تكفي لهذا الملف")
             java.io.FileOutputStream(tmp, resumed).use { out ->
                 val buf = ByteArray(256 * 1024)
                 var done = if (resumed) tmp.length() else 0L
                 var last = 0L
+                var lastBytes = done
+                var speed = 0L
                 body.byteStream().use { inp ->
                     while (true) {
                         val n = inp.read(buf)
@@ -157,11 +239,18 @@ class DownloadService : Service() {
                         done += n
                         val now = System.currentTimeMillis()
                         if (now - last > 1500) {
+                            check(item)
+                            // speed: smoothed over the last few seconds
+                            if (last > 0) {
+                                val inst = (done - lastBytes) * 1000 / (now - last).coerceAtLeast(1)
+                                speed = if (speed == 0L) inst else (speed * 7 + inst * 3) / 10
+                                Prefs.lastDownloadSpeed = speed
+                            }
                             last = now
-                            if (Offline.all(this).none { x -> x.videoId == item.videoId }) throw IllegalStateException("cancelled")
+                            lastBytes = done
                             val p = if (total > 0) done.toFloat() / total else 0f
-                            Offline.update(this, item.videoId) { x -> x.copy(status = "downloading", progress = p, bytes = done, total = total) }
-                            show(item.name, "${(p * 100).toInt()}٪", (p * 100).toInt(), total <= 0)
+                            Offline.update(this, item.videoId) { x -> x.copy(status = "downloading", progress = p, bytes = done, total = total, speed = speed) }
+                            show(item.name, progressText(p, speed, total - done), (p * 100).toInt(), total <= 0)
                         }
                     }
                 }
@@ -185,12 +274,14 @@ class DownloadService : Service() {
                 engine.stopDownload(hash, true)
                 return
             }
+            try { check(item) } catch (e: Stop) { engine.stopDownload(hash, false); throw e }
             val info = engine.downloadInfo(hash, item.fileIdx)
             if (info == null) { if (++stalled > 30) throw IllegalStateException("lost"); continue }
             val p = if (info.size > 0) info.done.toFloat() / info.size else 0f
-            Offline.update(this, item.videoId) { x -> x.copy(status = "downloading", progress = p, bytes = info.done, total = info.size, path = info.path?.absolutePath) }
-            val speed = if (info.bytesPerSec > 0) " · ${"%.1f".format(info.bytesPerSec / 1_048_576f)} م.ب/ث" else ""
-            show(item.name, if (info.hasMetadata) "${(p * 100).toInt()}٪$speed" else "نبحث عن مصادر…", (p * 100).toInt(), !info.hasMetadata)
+            val bps = info.bytesPerSec.toLong().coerceAtLeast(0)
+            if (bps > 0) Prefs.lastDownloadSpeed = bps
+            Offline.update(this, item.videoId) { x -> x.copy(status = "downloading", progress = p, bytes = info.done, total = info.size, path = info.path?.absolutePath, speed = bps) }
+            show(item.name, if (info.hasMetadata) progressText(p, bps, info.size - info.done) else "نبحث عن مصادر…", (p * 100).toInt(), !info.hasMetadata)
             if (info.finished) {
                 // keep the file, let go of the torrent
                 engine.stopDownload(hash, false)

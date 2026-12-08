@@ -19,6 +19,15 @@ if q == "@poster":
             print((x1 + x2) // 2, (y1 + y2) // 2)
             break
     sys.exit(0)
+# "last:<text>": the last node with that text (a button under a title that says the same)
+last = q.startswith("last:")
+if last:
+    q = q[5:]
+    hits = [n for n in root.iter("node") if q in (n.get("text") or "") + " " + (n.get("content-desc") or "")]
+    if hits:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", hits[-1].get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+    sys.exit(0)
 for n in root.iter("node"):
     t = (n.get("text") or "") + " " + (n.get("content-desc") or "")
     if q in t:

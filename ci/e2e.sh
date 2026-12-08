@@ -356,6 +356,24 @@ adb shell input keyevent 131; sleep 4; shot 18b-episodes
 adb shell input keyevent 131; sleep 1; adb shell input keyevent 132; sleep 3; shot 18c-chat
 adb shell input keyevent 132; sleep 1; adb shell input keyevent 133; sleep 3; shot 18d-more
 adb shell input keyevent 133; sleep 1
+# A real download in the queue: its speed and time left, then the downloads page and «جهّزني للسفر».
+adb shell am force-stop $PKG; adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 22
+for k in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
+  [ -n "$(python3 ci/find.py /tmp/ui.xml "حلقة الابهام")" ] && break
+  adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/3)) 400; sleep 1
+done
+tap_text "حلقة الابهام"; sleep 2
+tap_text "تنزيل الحلقة"; sleep 12
+tap_text "last:تنزيل ·"; sleep 25
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+tap_avatar; sleep 2; tap_text "التنزيلات"; sleep 6; shot 18k-downloads-moving
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18k2-downloads-row
+tap_text "جهّزني للسفر"; sleep 30; shot 18l-travel
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18l2-travel-bottom
+adb shell input keyevent 4; sleep 1
+for k in 1 2 3; do adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 350; sleep 0.5; done
+tap_text "وقّف الكل"; sleep 3; shot 18m-downloads-paused
 # The internet goes: a calm bar, not broken screens; it comes back: the bar says so.
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
 adb shell svc wifi disable; adb shell svc data disable; sleep 6; shot 19-offline

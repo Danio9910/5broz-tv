@@ -1172,6 +1172,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
             }
         }
         Column(Modifier.padding(horizontal = pad).padding(top = 10.dp)) {
+            TimeHint(need, Modifier.padding(bottom = 8.dp))
             StorageBar(need)
             VSpace(12.dp)
             GoldButton(

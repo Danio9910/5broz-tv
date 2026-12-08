@@ -151,6 +151,7 @@ fun SourcePicker(
             val need = sizeBytesOf(size)
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val fits = need == null || need <= storageOf(ctx).first
+            TimeHint(need, Modifier.padding(horizontal = pad).padding(bottom = 8.dp))
             StorageBar(need, Modifier.padding(horizontal = pad).padding(bottom = 12.dp))
             GoldButton(
                 if (!fits) "المساحة ما تكفي" else if (size != null) "تنزيل · \u2066$size\u2069" else "تنزيل",

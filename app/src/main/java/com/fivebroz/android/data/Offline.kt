@@ -29,6 +29,8 @@ data class OfflineItem(
     val filename: String? = null,
     /** a season download: the quality asked for ("4K", "1080p", "720p", "SD"); the service picks each episode's best file in it */
     val quality: String? = null,
+    /** the current speed in bytes a second (0 when not moving) */
+    val speed: Long = 0,
 )
 
 /** The list of downloads, kept in this device's settings (downloads are per device, not per profile). */
@@ -60,6 +62,7 @@ object Offline {
                 subLangs = o.optJSONArray("subLangs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: listOf("ara"),
                 filename = o.str("filename"),
                 quality = o.str("quality"),
+                speed = o.optLong("speed"),
             )
         }
     }
@@ -75,7 +78,7 @@ object Offline {
                     .put("path", i.path ?: JSONObject.NULL).put("infoHash", i.infoHash ?: JSONObject.NULL)
                     .put("fileIdx", i.fileIdx ?: JSONObject.NULL).put("url", i.url ?: JSONObject.NULL)
                     .put("error", i.error ?: JSONObject.NULL)
-                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL).put("quality", i.quality ?: JSONObject.NULL),
+                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL).put("quality", i.quality ?: JSONObject.NULL).put("speed", i.speed),
             )
         }
         ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
@@ -99,6 +102,17 @@ object Offline {
         save(ctx, all(ctx).filter { x -> x.videoId != videoId })
     }
 
+    /** Moves a download one place up (earlier) or down in the queue. */
+    @Synchronized
+    fun move(ctx: Context, videoId: String, up: Boolean) {
+        val list = all(ctx).toMutableList()
+        val i = list.indexOfFirst { it.videoId == videoId }
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in list.indices) return
+        val x = list[i]; list[i] = list[j]; list[j] = x
+        save(ctx, list)
+    }
+
     /** The subtitles kept next to a downloaded file: "<file>.<lang>.vtt". */
     fun subsFor(file: File): List<File> =
         file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".") && f.name.endsWith(".vtt") }?.toList().orEmpty()
@@ -107,3 +121,20 @@ object Offline {
     fun fileFor(ctx: Context, videoId: String): File? =
         all(ctx).firstOrNull { it.videoId == videoId && it.status == "done" }?.path?.let(::File)?.takeIf { it.exists() && it.length() > 0 }
 }
+
+/** "باقي 12 دقيقة" / "باقي ساعة و20 دقيقة" / "باقي 3 ساعات", for [seconds] left. */
+fun leftText(seconds: Long): String {
+    if (seconds < 60) return "باقي أقل من دقيقة"
+    val m = (seconds + 59) / 60
+    if (m < 60) return "باقي ${minutes(m)}"
+    val h = m / 60
+    val r = m % 60
+    val hs = when (h) { 1L -> "ساعة"; 2L -> "ساعتين"; in 3L..10L -> "$h ساعات"; else -> "$h ساعة" }
+    return if (r < 5 || h >= 5) "باقي $hs" else "باقي $hs و${minutes(r)}"
+}
+
+private fun minutes(m: Long) = when (m) { 1L -> "دقيقة"; 2L -> "دقيقتين"; in 3L..10L -> "$m دقايق"; else -> "$m دقيقة" }
+
+/** "3.2 MB/ث" */
+fun speedText(bytesPerSec: Long): String =
+    "⁦" + (if (bytesPerSec >= 1_000_000L) String.format(java.util.Locale.US, "%.1f MB", bytesPerSec / 1e6) else "${bytesPerSec / 1000} KB") + "⁩/ث"

@@ -1,6 +1,10 @@
 package com.fivebroz.android.ui
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,22 +40,43 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fivebroz.android.data.Offline
 import com.fivebroz.android.data.OfflineItem
+import com.fivebroz.android.data.leftText
+import com.fivebroz.android.data.speedText
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.fivebroz.android.player.DownloadService
 import com.fivebroz.android.player.PlayArgs
 import com.fivebroz.android.player.PlayerActivity
 import kotlinx.coroutines.delay
 
 /** What's kept on this device for watching without internet. */
+/** Season of a series episode id ("tt…:2:5" → 2), or null for a film. */
+private fun seasonOf(videoId: String): Int? = videoId.split(":").takeIf { it.size >= 3 }?.get(1)?.toIntOrNull()
+
+/** Bytes still to come for each unfinished download; unknown sizes take the average of the known ones. */
+private fun leftBytes(list: List<OfflineItem>): Long {
+    val known = list.filter { it.total > 0 }.map { it.total }
+    val avg = if (known.isEmpty()) 0L else known.sum() / known.size
+    return list.filter { it.status != "done" }.sumOf { x -> if (x.total > 0) (x.total - x.bytes).coerceAtLeast(0) else avg }
+}
+
 @Composable
 fun DownloadsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val isTv = LocalIsTv.current
     var items by remember { mutableStateOf(Offline.all(ctx)) }
+    var wifiOnly by remember { mutableStateOf(com.fivebroz.android.data.Prefs.downloadWifiOnly) }
+    var delWatched by remember { mutableStateOf(com.fivebroz.android.data.Prefs.deleteWatched) }
+    var travel by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             items = Offline.all(ctx)
             delay(1500)
         }
     }
+    // the speed now (or the last one seen), for every «باقي»
+    val speed = items.firstOrNull { it.status == "downloading" && it.speed > 0 }?.speed ?: com.fivebroz.android.data.Prefs.lastDownloadSpeed
+    val open = items.filter { it.status != "done" }
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
             item {
@@ -59,12 +84,41 @@ fun DownloadsScreen(onBack: () -> Unit) {
                     Focusable(onBack, shape = CircleShape, lift = 1f, ring = false) {
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Ic(Icons.Back, 22.dp) }
                     }
-                    Text("التنزيلات", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineMedium)
+                    Text("التنزيلات", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.headlineMedium)
+                    GoldButton("جهّزني للسفر", { travel = true }, filled = false, icon = Icons.Download)
                 }
                 VSpace(6.dp)
                 Text("تشوفها بدون نت — في الطيارة أو السفر. من صفحة أي فيلم: «المزيد» ← «تنزيل»، ومن المسلسل تقدر تنزّل الموسم كامل.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
                 VSpace(14.dp)
-                StorageBar(modifier = Modifier.padding(bottom = 16.dp))
+                StorageBar(modifier = Modifier.padding(bottom = 14.dp))
+                // everything still to come: how long, at today's speed
+                if (open.isNotEmpty()) {
+                    val left = leftBytes(open)
+                    Row(
+                        Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${open.size} بالطابور · ${gbText(left)} باقية", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (speed > 0) "${leftText(left / speed)} للكل · ${speedText(speed)}" else "نحسب الوقت لما يبدأ التنزيل",
+                                color = C.Muted, style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        val anyMoving = open.any { it.status in listOf("waiting", "finding", "downloading") }
+                        GoldButton(if (anyMoving) "وقّف الكل" else "كمّل الكل", { if (anyMoving) DownloadService.pauseAll(ctx) else DownloadService.resumeAll(ctx); items = Offline.all(ctx) }, filled = false, icon = if (anyMoving) Icons.Pause else Icons.Play)
+                    }
+                    VSpace(10.dp)
+                }
+                DlToggle("نزّل على الواي فاي بس", "على بيانات الجوال يوقف، ويكمّل لحاله لما ترجع على الواي فاي", wifiOnly) {
+                    wifiOnly = it; com.fivebroz.android.data.Prefs.downloadWifiOnly = it
+                    if (!it) DownloadService.resumeAll(ctx) else DownloadService.kick(ctx)
+                }
+                VSpace(8.dp)
+                DlToggle("احذف اللي خلصت مشاهدته", "الحلقة أو الفيلم ينمسح من الجهاز لما تشوفه للآخر", delWatched) {
+                    delWatched = it; com.fivebroz.android.data.Prefs.deleteWatched = it
+                }
+                VSpace(16.dp)
             }
             if (items.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -73,20 +127,63 @@ fun DownloadsScreen(onBack: () -> Unit) {
                     Text("ما فيه تنزيلات بعد.", style = MaterialTheme.typography.titleMedium)
                 }
             }
-            items(items, key = { it.videoId }) { it -> DownloadRow(it) { items = Offline.all(ctx) } }
+            // a season downloaded together reads as one: how many are in, and how long the rest takes
+            val groups = items.groupBy { x -> seasonOf(x.videoId)?.let { "${x.metaId}:$it" } ?: x.videoId }
+            groups.forEach { (key, list) ->
+                val sn = seasonOf(list.first().videoId)
+                if (sn != null && list.size >= 2) item("g-$key") {
+                    val done = list.count { it.status == "done" }
+                    val left = leftBytes(list)
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+                        Text("${list.first().name} · الموسم $sn", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "$done من ${list.size} حلقة جاهزة" + if (done < list.size && speed > 0) " · ${leftText(left / speed)}" else "",
+                            color = if (done == list.size) C.Gold else C.Muted, style = MaterialTheme.typography.labelLarge,
+                        )
+                        VSpace(6.dp)
+                        ProgressLine(list.sumOf { if (it.status == "done") 1.0 else it.progress.toDouble() }.toFloat() / list.size, Modifier.fillMaxWidth(), C.Gold)
+                    }
+                }
+                items(list, key = { it.videoId }) { d ->
+                    // when this one should be ready: everything before it in the queue, then itself
+                    val before = open.takeWhile { it.videoId != d.videoId }
+                    val eta = if (speed > 0 && d.status != "done") (leftBytes(before + d)) / speed else 0L
+                    DownloadRow(d, eta, isTv, first = open.firstOrNull()?.videoId == d.videoId, last = open.lastOrNull()?.videoId == d.videoId) { items = Offline.all(ctx) }
+                }
+            }
+        }
+    }
+    if (travel) TravelSheet(isTv) { travel = false; items = Offline.all(ctx) }
+}
+
+@Composable
+private fun DlToggle(label: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Focusable({ onChange(!on) }, Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), lift = 1.02f) {
+        Row(
+            Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(hint, color = C.Muted, style = MaterialTheme.typography.labelSmall)
+            }
+            Box(
+                Modifier.size(width = 40.dp, height = 24.dp).background(if (on) C.Paper else C.Ink600, RoundedCornerShape(50)),
+                contentAlignment = if (on) Alignment.CenterStart else Alignment.CenterEnd,
+            ) { Box(Modifier.padding(3.dp).size(18.dp).background(if (on) C.Ink950 else C.Paper, CircleShape)) }
         }
     }
 }
 
 @Composable
-private fun DownloadRow(d: OfflineItem, changed: () -> Unit) {
+private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean, last: Boolean, changed: () -> Unit) {
     val ctx = LocalContext.current
     val done = d.status == "done"
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Focusable(
             {
                 if (done) PlayerActivity.start(ctx, PlayArgs(d.type, d.metaId, d.name, d.poster, d.videoId, d.label))
-                else if (d.status == "failed") DownloadService.enqueue(ctx, d)
+                else if (d.status in listOf("failed", "paused", "nospace", "nowifi")) { DownloadService.resume(ctx, d.videoId); changed() }
             },
             shape = RoundedCornerShape(8.dp), lift = 1.03f, ring = false,
         ) {
@@ -96,31 +193,55 @@ private fun DownloadRow(d: OfflineItem, changed: () -> Unit) {
             Text(d.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (d.label.isNotBlank()) Text(d.label, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             VSpace(6.dp)
+            val red = Color(0xFFFF8A8D)
+            val amber = Color(0xFFF2C46B)
             when (d.status) {
                 "done" -> Text("جاهز بدون نت · ${size(d.total)}", color = C.Gold, style = MaterialTheme.typography.labelLarge)
                 "failed" -> Text("تعذّر — اضغط الصورة لإعادة المحاولة", color = C.Muted, style = MaterialTheme.typography.labelLarge)
-                "waiting" -> Text("في الانتظار…", color = C.Muted, style = MaterialTheme.typography.labelLarge)
+                "paused" -> Text("موقّف" + (if (d.progress > 0) " · ${(d.progress * 100).toInt()}٪" else "") + " — اضغط ▶ يكمّل", color = amber, style = MaterialTheme.typography.labelLarge)
+                "nowifi" -> Text("ينتظر الواي فاي", color = amber, style = MaterialTheme.typography.labelLarge)
+                "nospace" -> Text(d.error ?: "المساحة خلصت", color = red, style = MaterialTheme.typography.labelLarge)
+                "waiting" -> Text("بالدور" + if (eta > 0) " · يخلص تقريباً بعد ${leftText(eta).removePrefix("باقي ")}" else "", color = C.Muted, style = MaterialTheme.typography.labelLarge)
                 "finding" -> Text("نختار أفضل نسخة…", color = C.Muted, style = MaterialTheme.typography.labelLarge)
                 else -> {
                     LinearProgressIndicator(progress = { d.progress }, modifier = Modifier.fillMaxWidth().height(3.dp), color = C.Gold, trackColor = C.Ink700)
                     VSpace(4.dp)
                     Text("${(d.progress * 100).toInt()}٪ · ${size(d.bytes)} من ${size(d.total)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    if (d.speed > 0 && d.total > 0) Text(
+                        "${speedText(d.speed)} · ${leftText((d.total - d.bytes).coerceAtLeast(0) / d.speed)}",
+                        color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }
         if (done) {
             GoldButton("شغّل", { PlayerActivity.start(ctx, PlayArgs(d.type, d.metaId, d.name, d.poster, d.videoId, d.label)) }, icon = Icons.Play)
+        } else {
+            // order in the queue: earlier or later
+            Column {
+                if (!first) RowIcon(Icons.Up, "قدّمه") { Offline.move(ctx, d.videoId, up = true); changed() }
+                if (!last) RowIcon(Icons.Down, "أخّره") { Offline.move(ctx, d.videoId, up = false); changed() }
+            }
+            val moving = d.status in listOf("waiting", "finding", "downloading")
+            RowIcon(if (moving) Icons.Pause else Icons.Play, if (moving) "وقّف" else "كمّل") {
+                if (moving) DownloadService.pause(ctx, d.videoId) else DownloadService.resume(ctx, d.videoId)
+                changed()
+            }
         }
-        Focusable({ DownloadService.cancel(ctx, d.videoId); changed() }, shape = CircleShape, lift = 1.05f, ring = false) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Ic(Icons.Trash, 20.dp, C.Muted) }
-        }
+        RowIcon(Icons.Trash, "احذف") { DownloadService.cancel(ctx, d.videoId); changed() }
+    }
+}
+
+@Composable
+private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Focusable(onClick, shape = CircleShape, lift = 1.08f, ring = true) {
+        Box(Modifier.size(40.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Ic(icon, 20.dp, C.Paper.copy(alpha = 0.8f)) }
     }
 }
 
 private fun size(b: Long): String = when {
     b <= 0 -> "—"
-    b >= 1_000_000_000 -> "%.1f غ.ب".format(b / 1_000_000_000f)
-    else -> "${b / 1_000_000} م.ب"
+    else -> gbText(b)
 }
 
 /** Starts keeping a film or episode on the device (asks nothing: picks a phone-sized copy). */
@@ -213,4 +334,231 @@ private fun Legend(color: Color, text: String) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
         Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = C.Muted)
     }
+}
+
+/** One thing the travel plan would download. */
+private data class TripPick(val item: com.fivebroz.android.data.Preview, val videoId: String, val label: String, val minutes: Int, val bytes: Long?)
+
+/** "45 min" / "1h 50min" / "110" → minutes */
+private fun minutesOf(runtime: String?, fallback: Int): Int {
+    if (runtime.isNullOrBlank()) return fallback
+    val h = Regex("""(\d+)\s*h""").find(runtime)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    val m = Regex("""(\d+)\s*m""").find(runtime)?.groupValues?.get(1)?.toIntOrNull()
+        ?: runtime.trim().toIntOrNull()?.takeIf { h == 0 } ?: 0
+    return (h * 60 + m).takeIf { it in 10..400 } ?: fallback
+}
+
+/**
+ * «جهّزني للسفر»: when you leave and how many hours you want to watch; it picks what you're in the middle of
+ * (the next episodes, the film you started), then films from «قائمتي», in one quality; says what it weighs,
+ * whether it will be down before you leave at this speed, and if it fits on the device.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TravelSheet(isTv: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var leaveIn by remember { mutableStateOf(3) } // hours
+    var watchHours by remember { mutableStateOf(4) }
+    var quality by remember { mutableStateOf("720p") }
+    var plan by remember { mutableStateOf<List<TripPick>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(com.fivebroz.android.data.Prefs.lastDownloadSpeed) }
+
+    // the plan is worked out again whenever an answer changes
+    LaunchedEffect(watchHours, quality) {
+        busy = true
+        plan = null
+        plan = runCatching { tripPlan(ctx, watchHours * 60, quality) }.getOrDefault(emptyList())
+        if (speed <= 0) speed = runCatching { measureSpeed(plan.orEmpty()) }.getOrDefault(0L)
+        busy = false
+    }
+    val p = plan
+    val total = p?.sumOf { it.bytes ?: (it.minutes * 60L * qualityRate(quality)) } ?: 0L
+    val secs = if (speed > 0) total / speed else 0L
+    val inTime = speed > 0 && secs <= leaveIn * 3600L
+    val fits = total <= storageOf(ctx).first
+
+    val body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Text("نختار لك من اللي تتابعه (الحلقات الجاية، والفيلم اللي بديته)، وبعدها أفلام من «قائمتي».", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+            VSpace(14.dp)
+            Text("متى طالع؟", style = MaterialTheme.typography.labelLarge)
+            VSpace(8.dp)
+            Chips(listOf(1 to "بعد ساعة", 2 to "بعد ساعتين", 3 to "بعد 3 ساعات", 6 to "بعد 6 ساعات", 12 to "بكرة الصبح"), leaveIn) { leaveIn = it }
+            VSpace(14.dp)
+            Text("كم ساعة تبي تشاهد؟", style = MaterialTheme.typography.labelLarge)
+            VSpace(8.dp)
+            Chips(listOf(2 to "ساعتين", 4 to "4 ساعات", 6 to "6 ساعات", 10 to "10 ساعات"), watchHours) { watchHours = it }
+            VSpace(14.dp)
+            Text("الجودة", style = MaterialTheme.typography.labelLarge)
+            VSpace(8.dp)
+            Chips(listOf("1080p" to "1080p", "720p" to "720p · أخف", "SD" to "أقل · الأخف"), quality) { quality = it }
+            VSpace(16.dp)
+            when {
+                busy || p == null -> repeat(3) { Skeleton(Modifier.fillMaxWidth().height(48.dp).padding(bottom = 8.dp)) }
+                p.isEmpty() -> Text("ما لقينا شي تتابعه أو في «قائمتي» ينفع ننزّله. نزّل من صفحة أي فيلم أو مسلسل.", color = C.Muted)
+                else -> {
+                    Text("${p.size} · قرابة ${p.sumOf { it.minutes } / 60} ساعات مشاهدة · ${gbText(total)}", style = MaterialTheme.typography.titleSmall)
+                    VSpace(8.dp)
+                    p.forEach { t ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Img(t.item.poster, Modifier.width(36.dp).height(54.dp).clip(RoundedCornerShape(6.dp)))
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(t.item.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (t.label.isNotBlank()) Text(t.label, color = C.Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                            Text(t.bytes?.let { gbText(it) } ?: "~${gbText(t.minutes * 60L * qualityRate(quality))}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+        if (!p.isNullOrEmpty()) {
+            VSpace(10.dp)
+            val good = Color(0xFF7BE39B)
+            val amber = Color(0xFFF2C46B)
+            Text(
+                when {
+                    speed <= 0 -> "ما قدرنا نقيس سرعة النت الحين."
+                    inTime -> "يلحق ينزل قبل موعدك: ${leftText(secs).removePrefix("باقي ")} تقريباً بسرعة ${speedText(speed)}."
+                    else -> "ما يلحق كله قبل موعدك: يبي ${leftText(secs).removePrefix("باقي ")} بسرعة ${speedText(speed)}. اختر جودة أقل أو ساعات أقل."
+                },
+                color = if (speed > 0 && inTime) good else amber, style = MaterialTheme.typography.labelLarge,
+            )
+            VSpace(10.dp)
+            StorageBar(total)
+            VSpace(12.dp)
+            GoldButton(
+                if (!fits) "المساحة ما تكفي" else "نزّلها كلها · ${gbText(total)}",
+                {
+                    if (fits) scope.launch {
+                        p.forEach { t -> downloadForOffline(ctx, t.item.type, t.item.id, t.item.name, t.item.poster, t.videoId, t.label, null, listOf("ara"), quality) }
+                        onClose()
+                    }
+                },
+                Modifier.fillMaxWidth().alpha(if (fits) 1f else 0.45f), fill = true,
+            )
+        }
+    }
+    if (isTv) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
+                Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(560.dp).background(C.Ink900).padding(28.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("جهّزني للسفر", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        GoldButton("إغلاق", onClose, filled = false)
+                    }
+                    VSpace(14.dp)
+                    body()
+                }
+            }
+        }
+    } else {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Ink900) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                Text("جهّزني للسفر", style = MaterialTheme.typography.titleLarge)
+                VSpace(12.dp)
+                body()
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Chips(options: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (v, label) ->
+            val on = v == chosen
+            Focusable({ onPick(v) }, Modifier, RoundedCornerShape(50), lift = 1.04f) {
+                Text(
+                    label,
+                    Modifier.background(if (on) C.Paper else C.Ink800, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
+                    color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+/** Bytes a second of video, roughly, when a file's size isn't known. */
+private fun qualityRate(q: String): Long = when (q) { "4K" -> 2_000_000L; "1080p" -> 450_000L; "720p" -> 220_000L; else -> 120_000L }
+
+private suspend fun tripPlan(ctx: android.content.Context, minutes: Int, quality: String): List<TripPick> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val have = Offline.all(ctx).map { it.videoId }.toSet()
+    val out = mutableListOf<TripPick>()
+    var sum = 0
+    // what's being watched: the next episodes of a series, a film started
+    for (r in com.fivebroz.android.data.Db.continueWatching()) {
+        if (sum >= minutes) break
+        if (r.item.type == "series") {
+            val d = com.fivebroz.android.data.Api.detail("series", r.item.id) ?: continue
+            val today = java.time.LocalDate.now().toString()
+            val eps = d.episodes.filter { it.season > 0 && (it.released?.let { x -> x <= today } ?: true) }.sortedWith(compareBy({ it.season }, { it.episode }))
+            var i = eps.indexOfFirst { it.id == r.videoId }.coerceAtLeast(0)
+            if (r.progress > 0.9f) i++
+            val each = minutesOf(d.runtime, 40)
+            while (i < eps.size && sum < minutes) {
+                val e = eps[i++]
+                if (e.id in have) continue
+                out += TripPick(d.base, e.id, "م${e.season} ح${e.episode}" + if (e.title.isNotBlank()) " — ${e.title}" else "", each, null)
+                sum += each
+            }
+        } else if (r.videoId !in have) {
+            val d = com.fivebroz.android.data.Api.detail("movie", r.item.id)
+            val m = minutesOf(d?.runtime, 110)
+            out += TripPick(d?.base ?: r.item, r.videoId, "", m, null); sum += m
+        }
+    }
+    // then films kept for later
+    if (sum < minutes) for (f in com.fivebroz.android.data.Db.library().filter { it.type == "movie" }) {
+        if (sum >= minutes) break
+        if (f.id in have || out.any { it.videoId == f.id }) continue
+        val d = com.fivebroz.android.data.Api.detail("movie", f.id)
+        val m = minutesOf(d?.runtime, 110)
+        out += TripPick(d?.base ?: f, f.id, "", m, null); sum += m
+    }
+    // each one's real size in that quality, where the sources tell it
+    kotlinx.coroutines.coroutineScope {
+        out.map { t ->
+            async {
+                val ranked = runCatching { com.fivebroz.android.player.rank(com.fivebroz.android.data.Api.streams(t.item.type, t.videoId), isTv = false) }.getOrDefault(emptyList())
+                val pick = ranked.firstOrNull { com.fivebroz.android.player.bucketOf(it.quality) == quality } ?: ranked.firstOrNull()
+                t.copy(bytes = sizeBytesOf(pick?.size))
+            }
+        }.map { it.await() }
+    }
+}
+
+/** A few seconds of one real file, to know this network's speed before promising a time. */
+private suspend fun measureSpeed(plan: List<TripPick>): Long = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val t = plan.firstOrNull() ?: return@withContext 0L
+    val url = com.fivebroz.android.player.rank(com.fivebroz.android.data.Api.streams(t.item.type, t.videoId), isTv = false).firstOrNull { it.stream.url != null }?.stream?.url
+        ?: return@withContext 0L
+    val req = okhttp3.Request.Builder().url(url).header("Range", "bytes=0-40000000").build()
+    com.fivebroz.android.data.Net.client.newCall(req).execute().use { r ->
+        val inp = r.body?.byteStream() ?: return@withContext 0L
+        val buf = ByteArray(256 * 1024)
+        val start = System.currentTimeMillis()
+        var got = 0L
+        while (System.currentTimeMillis() - start < 4000) {
+            val n = inp.read(buf); if (n < 0) break; got += n
+        }
+        val ms = (System.currentTimeMillis() - start).coerceAtLeast(1)
+        (got * 1000 / ms).also { if (it > 0) com.fivebroz.android.data.Prefs.lastDownloadSpeed = it }
+    }
+}
+
+/** Before a download starts: how long it should take at this device's last speed (with what's already queued). */
+@Composable
+fun TimeHint(need: Long?, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val speed = com.fivebroz.android.data.Prefs.lastDownloadSpeed
+    if (need == null || need <= 0 || speed <= 0) return
+    val queued = remember { Offline.all(ctx).filter { it.status != "done" }.sumOf { x -> if (x.total > 0) (x.total - x.bytes).coerceAtLeast(0) else 0L } }
+    Text(
+        "يخلص تقريباً بعد ${leftText((need + queued) / speed).removePrefix("باقي ")} بسرعة نتك (${speedText(speed)})" + if (queued > 0) "، بعد اللي بالطابور" else "",
+        modifier, color = C.Muted, style = MaterialTheme.typography.labelMedium,
+    )
 }

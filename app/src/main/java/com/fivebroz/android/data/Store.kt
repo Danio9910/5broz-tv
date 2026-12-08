@@ -53,6 +53,21 @@ object Prefs {
         get() = sp.getString("pname", "") ?: ""
         set(v) = sp.edit().putString("pname", v).apply()
 
+    /** downloads wait for Wi-Fi instead of using mobile data */
+    var downloadWifiOnly: Boolean
+        get() = sp.getBoolean("dl_wifi", false)
+        set(v) = sp.edit().putBoolean("dl_wifi", v).apply()
+
+    /** a downloaded film or episode is removed from the device once it's watched to the end */
+    var deleteWatched: Boolean
+        get() = sp.getBoolean("dl_delwatched", false)
+        set(v) = sp.edit().putBoolean("dl_delwatched", v).apply()
+
+    /** the last download speed seen on this device (bytes a second), to estimate times before starting */
+    var lastDownloadSpeed: Long
+        get() = sp.getLong("dl_speed", 0L)
+        set(v) = sp.edit().putLong("dl_speed", v).apply()
+
     var profileKids: Boolean
         get() = sp.getBoolean("pkids", false)
         set(v) = sp.edit().putBoolean("pkids", v).apply()

@@ -2319,7 +2319,20 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
     }
 
+    /** «Delete what I've watched»: the downloaded copy of an episode or film watched to the end leaves the device. */
+    private fun dropIfWatched() {
+        val pl = player ?: return
+        val d = pl.duration
+        if (!com.fivebroz.android.data.Prefs.deleteWatched || d <= 0 || pl.currentPosition < d * 0.92) return
+        val id = args.videoId
+        if (com.fivebroz.android.data.Offline.all(this).any { it.videoId == id && it.status == "done" }) {
+            com.fivebroz.android.data.Offline.remove(this, id)
+            Log.i("5broz", "watched to the end, download removed: $id")
+        }
+    }
+
     private fun playNext() {
+        dropIfWatched()
         nextJob?.cancel()
         val ids = args.queueIds
         val labels = args.queueLabels
@@ -2456,6 +2469,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun onDestroy() {
+        runCatching { dropIfWatched() }
         (overlay as? Overlay.Failed)?.let { PlayTiming.finish(this, isTv, "failed", currentKey?.let { !it.contains("://") }, it.text + " | " + raceNote) }
             ?: PlayTiming.finish(this, isTv, "left", currentKey?.let { !it.contains("://") }, runCatching { Torrents.get(this).raceSummary }.getOrNull())
         torrentJob?.cancel()
