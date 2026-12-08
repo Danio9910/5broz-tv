@@ -364,22 +364,6 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
         }
     }
 
-    downloadFor?.let { (vid, label) ->
-        DownloadSheet(isTv, d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
-            downloadFor = null
-            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
-            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
-        }
-    }
-    seasonDownload?.let { sn ->
-        val today = java.time.LocalDate.now().toString()
-        val eps = episodes.filter { e -> e.season == sn && (e.released?.let { it <= today } ?: true) }
-        SeasonDownloadSheet(isTv, sn, eps.map { e -> e.id to epLabel(e) }, onClose = { seasonDownload = null }) { q, langs ->
-            seasonDownload = null
-            eps.forEach { e -> downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e), null, langs, q) }
-            scope.launch { ItemEvents.toast = "بدأ تنزيل ${eps.size} حلقة — تتنزل وحدة بعد وحدة في «التنزيلات»" }
-        }
-    }
     if (isTv) {
         TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras)
         sourcesFor?.let { (vid, label) ->
@@ -398,6 +382,23 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 sourcesFor = null
                 play(vid, label, s)
             }
+        }
+    }
+    // drawn last, so they sit over the page on the TV too
+    downloadFor?.let { (vid, label) ->
+        DownloadSheet(isTv, d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
+            downloadFor = null
+            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
+            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
+        }
+    }
+    seasonDownload?.let { sn ->
+        val today = java.time.LocalDate.now().toString()
+        val eps = episodes.filter { e -> e.season == sn && (e.released?.let { it <= today } ?: true) }
+        SeasonDownloadSheet(isTv, sn, eps.map { e -> e.id to epLabel(e) }, onClose = { seasonDownload = null }) { q, langs ->
+            seasonDownload = null
+            eps.forEach { e -> downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e), null, langs, q) }
+            scope.launch { ItemEvents.toast = "بدأ تنزيل ${eps.size} حلقة — تتنزل وحدة بعد وحدة في «التنزيلات»" }
         }
     }
 
