@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -1181,7 +1182,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
                     else -> "تنزيل ${eps.size} حلقة"
                 },
                 { if (fits) q?.let { onDownload(it, langs.toList()) } },
-                Modifier.fillMaxWidth(), fill = true,
+                Modifier.fillMaxWidth().alpha(if (fits) 1f else 0.45f), fill = true,
             )
         }
     }

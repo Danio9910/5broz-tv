@@ -190,7 +190,7 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
             val parts = listOf(
                 other to Color.White.copy(alpha = 0.28f),
                 mine to C.Paper,
-                n to (if (fits) C.Gold else Color(0xFFE5484D)),
+                n to (if (fits) Color(0xFFF2C46B) else Color(0xFFE5484D)),
                 (free - n).coerceAtLeast(0) to Color.Transparent,
             )
             parts.forEach { (b, c) -> if (b > 0) Box(Modifier.weight(b.toFloat().coerceAtLeast(total / 250f)).fillMaxHeight().background(c)) }
@@ -198,7 +198,7 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
         VSpace(6.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Legend(C.Paper, "تنزيلاتك ${gbText(mine)}")
-            if (need != null && need > 0) Legend(if (fits) C.Gold else Color(0xFFE5484D), "هذا التنزيل ${gbText(need)}")
+            if (need != null && need > 0) Legend(if (fits) Color(0xFFF2C46B) else Color(0xFFE5484D), "هذا التنزيل ${gbText(need)}")
         }
         if (!fits) {
             VSpace(6.dp)

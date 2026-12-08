@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -154,7 +155,7 @@ fun SourcePicker(
             GoldButton(
                 if (!fits) "المساحة ما تكفي" else if (size != null) "تنزيل · \u2066$size\u2069" else "تنزيل",
                 { if (fits) picked?.let { onDownload(it.stream, langs.toList()) } },
-                Modifier.padding(horizontal = pad).fillMaxWidth(), fill = true,
+                Modifier.padding(horizontal = pad).fillMaxWidth().alpha(if (fits) 1f else 0.45f), fill = true,
             )
         }
     }
