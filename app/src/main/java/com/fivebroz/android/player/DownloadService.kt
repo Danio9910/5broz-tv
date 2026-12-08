@@ -97,10 +97,13 @@ class DownloadService : Service() {
             show(it.name, "نختار أفضل نسخة…", 0, true)
             val streams = Api.streams(it.type, it.videoId)
             // Smaller, widely playable files suit a phone better than 4K remuxes.
-            val best = rank(streams, isTv = false).map { s -> s.stream }
-                .sortedBy { s -> if ((s.sizeBytes ?: 0L) in 300_000_000L..4_500_000_000L) 0 else 1 }
+            val ranked = rank(streams, isTv = false)
+            // a season download asks for one quality: that quality first, the nearest other if this episode has none
+            val inQuality = it.quality?.let { q -> ranked.filter { s -> bucketOf(s.quality) == q } }.orEmpty()
+            val best = (inQuality.ifEmpty { ranked }).map { s -> s.stream }
+                .sortedBy { s -> if (it.quality != null || (s.sizeBytes ?: 0L) in 300_000_000L..4_500_000_000L) 0 else 1 }
                 .firstOrNull() ?: throw IllegalStateException("no source")
-            it = it.copy(url = best.url, infoHash = best.infoHash, fileIdx = best.fileIdx)
+            it = it.copy(url = best.url, infoHash = best.infoHash, fileIdx = best.fileIdx, filename = it.filename ?: best.filename)
             Offline.update(this, it.videoId) { _ -> it.copy(status = "downloading") }
             if (best.url == null && best.infoHash != null) {
                 // remember trackers through the magnet only
@@ -234,4 +237,12 @@ class DownloadService : Service() {
         scope.cancel()
         super.onDestroy()
     }
+}
+
+/** "4K" / "1080p" / "720p" / "SD", as the quality bar groups them */
+fun bucketOf(quality: String): String = when {
+    quality.contains("4K", true) || quality.contains("2160") -> "4K"
+    quality.contains("1080") -> "1080p"
+    quality.contains("720") -> "720p"
+    else -> "SD"
 }

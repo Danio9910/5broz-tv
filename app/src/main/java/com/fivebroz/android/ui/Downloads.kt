@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,8 +62,9 @@ fun DownloadsScreen(onBack: () -> Unit) {
                     Text("التنزيلات", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineMedium)
                 }
                 VSpace(6.dp)
-                Text("تشوفها بدون نت — في الطيارة أو السفر. من صفحة أي فيلم: «المزيد» ← «تنزيل».", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+                Text("تشوفها بدون نت — في الطيارة أو السفر. من صفحة أي فيلم: «المزيد» ← «تنزيل»، ومن المسلسل تقدر تنزّل الموسم كامل.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
                 VSpace(14.dp)
+                StorageBar(modifier = Modifier.padding(bottom = 16.dp))
             }
             if (items.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -121,7 +124,7 @@ private fun size(b: Long): String = when {
 }
 
 /** Starts keeping a film or episode on the device (asks nothing: picks a phone-sized copy). */
-fun downloadForOffline(ctx: android.content.Context, type: String, metaId: String, name: String, poster: String?, videoId: String, label: String, pick: com.fivebroz.android.data.Stream? = null, subLangs: List<String> = listOf("ara")) {
+fun downloadForOffline(ctx: android.content.Context, type: String, metaId: String, name: String, poster: String?, videoId: String, label: String, pick: com.fivebroz.android.data.Stream? = null, subLangs: List<String> = listOf("ara"), quality: String? = null) {
     com.fivebroz.android.Notify.askWhenUseful(ctx)
     DownloadService.enqueue(
         ctx,
@@ -129,7 +132,85 @@ fun downloadForOffline(ctx: android.content.Context, type: String, metaId: Strin
             videoId = videoId, metaId = metaId, type = type, name = name, label = label, poster = poster, status = "waiting",
             // a file picked by hand (the download sheet), else the service picks the best
             url = pick?.url, infoHash = pick?.takeIf { it.url == null }?.infoHash, fileIdx = pick?.fileIdx,
-            subLangs = subLangs, filename = pick?.filename,
+            subLangs = subLangs, filename = pick?.filename, quality = quality,
         ),
     )
+}
+
+/** Free and total bytes where downloads are kept (this device's storage). */
+fun storageOf(ctx: android.content.Context): Pair<Long, Long> = runCatching {
+    val f = android.os.StatFs(Offline.dir(ctx).path)
+    f.availableBytes to f.totalBytes
+}.getOrDefault(0L to 0L)
+
+/** Bytes already taken by finished and running downloads. */
+fun usedByDownloads(ctx: android.content.Context): Long =
+    runCatching { Offline.dir(ctx).walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+
+fun gbText(b: Long): String = when {
+    b >= 1_000_000_000L -> "⁦" + String.format(java.util.Locale.US, "%.1f GB", b / 1e9) + "⁩"
+    else -> "⁦" + "${b / 1_000_000L} MB" + "⁩"
+}
+
+/** "2.52 GB" / "870 MB" as shown on a source, in bytes. */
+fun sizeBytesOf(size: String?): Long? {
+    val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE).find(size ?: return null) ?: return null
+    val v = m.groupValues[1].toDoubleOrNull() ?: return null
+    return (v * if (m.groupValues[2].equals("GB", true)) 1e9 else 1e6).toLong()
+}
+
+/**
+ * The device's storage as one bar: what downloads take, what else is used, and what is free;
+ * with [need] (the download about to start) the part it would take is shown in gold, and red when it doesn't fit.
+ */
+@Composable
+fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var st by remember { mutableStateOf(0L to 0L) }
+    var mine by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            st = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { storageOf(ctx) }
+            mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { usedByDownloads(ctx) }
+            delay(4000)
+        }
+    }
+    val (free, total) = st
+    if (total <= 0) return
+    val fits = need == null || need <= free
+    val other = (total - free - mine).coerceAtLeast(0)
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("التخزين", style = MaterialTheme.typography.labelLarge, color = C.Paper.copy(alpha = 0.85f), modifier = Modifier.weight(1f))
+            Text("فاضي ${gbText(free)} من ${gbText(total)}", style = MaterialTheme.typography.labelMedium, color = C.Muted)
+        }
+        VSpace(6.dp)
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f))) {
+            val n = if (need != null && need > 0) minOf(need, free) else 0L
+            val parts = listOf(
+                other to Color.White.copy(alpha = 0.28f),
+                mine to C.Paper,
+                n to (if (fits) C.Gold else Color(0xFFE5484D)),
+                (free - n).coerceAtLeast(0) to Color.Transparent,
+            )
+            parts.forEach { (b, c) -> if (b > 0) Box(Modifier.weight(b.toFloat().coerceAtLeast(total / 250f)).fillMaxHeight().background(c)) }
+        }
+        VSpace(6.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Legend(C.Paper, "تنزيلاتك ${gbText(mine)}")
+            if (need != null && need > 0) Legend(if (fits) C.Gold else Color(0xFFE5484D), "هذا التنزيل ${gbText(need)}")
+        }
+        if (!fits) {
+            VSpace(6.dp)
+            Text("المساحة ما تكفي. احذف شي من «التنزيلات» أو اختر جودة أقل.", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun Legend(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = C.Muted)
+    }
 }

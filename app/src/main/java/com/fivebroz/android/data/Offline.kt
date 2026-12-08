@@ -27,6 +27,8 @@ data class OfflineItem(
     val subLangs: List<String> = listOf("ara"),
     /** the chosen file's name (subtitles are matched to it) */
     val filename: String? = null,
+    /** a season download: the quality asked for ("4K", "1080p", "720p", "SD"); the service picks each episode's best file in it */
+    val quality: String? = null,
 )
 
 /** The list of downloads, kept in this device's settings (downloads are per device, not per profile). */
@@ -57,6 +59,7 @@ object Offline {
                 error = o.str("error"),
                 subLangs = o.optJSONArray("subLangs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: listOf("ara"),
                 filename = o.str("filename"),
+                quality = o.str("quality"),
             )
         }
     }
@@ -72,7 +75,7 @@ object Offline {
                     .put("path", i.path ?: JSONObject.NULL).put("infoHash", i.infoHash ?: JSONObject.NULL)
                     .put("fileIdx", i.fileIdx ?: JSONObject.NULL).put("url", i.url ?: JSONObject.NULL)
                     .put("error", i.error ?: JSONObject.NULL)
-                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL),
+                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL).put("quality", i.quality ?: JSONObject.NULL),
             )
         }
         ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()

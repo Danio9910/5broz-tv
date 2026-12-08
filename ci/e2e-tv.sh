@@ -67,6 +67,11 @@ key BACK 3
 adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 25; shot tv-ep1-detail
 for n in 1 2; do key DPAD_DOWN 1.5; done; key DPAD_CENTER 2; shot tv-ep2-menu
 key DPAD_DOWN; key DPAD_CENTER 8; shot tv-ep3-sources
+key BACK 2
+# Downloads on the TV too: one episode, then the whole season, each with the storage bar.
+key DPAD_CENTER 2; key DPAD_DOWN; key DPAD_DOWN; key DPAD_CENTER 10; shot tv-ep4-download
+key BACK 2
+key DPAD_CENTER 2; key DPAD_DOWN; key DPAD_DOWN; key DPAD_DOWN; key DPAD_CENTER 12; shot tv-ep5-season-download
 key BACK 1; key BACK 2
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 22
 # The rail only through the side arrow; it opens on the current page with the shortcuts at the bottom.

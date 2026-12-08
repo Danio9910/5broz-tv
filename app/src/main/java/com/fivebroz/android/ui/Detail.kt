@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -177,6 +179,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     var season by remember { mutableIntStateOf(1) }
     var sourcesFor by remember { mutableStateOf<Pair<String, String>?>(null) } // videoId to label
     var downloadFor by remember { mutableStateOf<Pair<String, String>?>(null) } // videoId to label: the download sheet
+    var seasonDownload by remember { mutableStateOf<Int?>(null) } // a whole season to download
     var episodeMenu by remember { mutableStateOf<Episode?>(null) } // a tapped episode: its choices
     var rating by remember { mutableIntStateOf(0) }
     var suggested by remember { mutableStateOf(false) }
@@ -334,8 +337,14 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 d.base.name,
                 buildList {
                     if (mainVideo != null && canPlay && available != false) add(SheetItem(Icons.Sources, "اختيار المصدر") { openSources() })
+                    val kids = com.fivebroz.android.data.Prefs.profileKids
+                    if (!kids && mainVideo != null && canPlay && available != false) {
+                        add(SheetItem(Icons.Download, if (d.base.type == "series") "تنزيل الحلقة ($mainLabel)" else "تنزيل للمشاهدة بدون نت") { downloadFor = mainVideo to mainLabel })
+                    }
+                    if (!kids && d.base.type == "series" && canPlay && available != false && aired.isNotEmpty()) {
+                        add(SheetItem(Icons.Download, "تنزيل الموسم $season كامل") { seasonDownload = season })
+                    }
                     if (!isTv && mainVideo != null && canPlay && available != false) {
-                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") { downloadFor = mainVideo to mainLabel })
                         add(SheetItem(Icons.Tv, "افتحه على التلفزيون") {
                             scope.launch {
                                 val tvs = com.fivebroz.android.data.Household.tvs(ctx)
@@ -355,6 +364,22 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
         }
     }
 
+    downloadFor?.let { (vid, label) ->
+        DownloadSheet(isTv, d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
+            downloadFor = null
+            downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
+            scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
+        }
+    }
+    seasonDownload?.let { sn ->
+        val today = java.time.LocalDate.now().toString()
+        val eps = episodes.filter { e -> e.season == sn && (e.released?.let { it <= today } ?: true) }
+        SeasonDownloadSheet(isTv, sn, eps.map { e -> e.id to epLabel(e) }, onClose = { seasonDownload = null }) { q, langs ->
+            seasonDownload = null
+            eps.forEach { e -> downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e), null, langs, q) }
+            scope.launch { ItemEvents.toast = "بدأ تنزيل ${eps.size} حلقة — تتنزل وحدة بعد وحدة في «التنزيلات»" }
+        }
+    }
     if (isTv) {
         TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras)
         sourcesFor?.let { (vid, label) ->
@@ -368,13 +393,6 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
             m, saved, finished, resumeVideo, resumeProgress, season, { season = it }, available,
             ::play, toggleSaved, openSources, onOpen, onBack, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras,
         )
-        downloadFor?.let { (vid, label) ->
-            DownloadSheet(d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
-                downloadFor = null
-                downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
-                scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
-            }
-        }
         sourcesFor?.let { (vid, label) ->
             SourcesSheet(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
                 sourcesFor = null
@@ -394,8 +412,9 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
                 if (canPlay && available != false) {
                     add(SheetItem(Icons.Play, "تشغيل") { play(e.id, epLabel(e), null) })
                     add(SheetItem(Icons.Sources, "اختيار المصدر") { sourcesFor = e.id to epLabel(e) })
-                    if (!isTv && !com.fivebroz.android.data.Prefs.profileKids) {
-                        add(SheetItem(Icons.Download, "تنزيل للمشاهدة بدون نت") { downloadFor = e.id to epLabel(e) })
+                    if (!com.fivebroz.android.data.Prefs.profileKids) {
+                        add(SheetItem(Icons.Download, "تنزيل الحلقة") { downloadFor = e.id to epLabel(e) })
+                        add(SheetItem(Icons.Download, "تنزيل الموسم ${e.season} كامل") { seasonDownload = e.season })
                     }
                 }
                 if (!watched) add(SheetItem(Icons.Check, "علّمها مشاهدة") {
@@ -1014,34 +1033,155 @@ private fun rememberSources(type: String, videoId: String): SourcesState {
 }
 
 /** Download: pick the file and the subtitle languages; the button says the size (phones). */
+/** Phone: a bottom sheet. TV: a panel at the side, like the sources one, that the remote can move in. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DownloadSheet(type: String, videoId: String, title: String, onClose: () -> Unit, onDownload: (Stream, List<String>) -> Unit) {
-    val src = rememberSources(type, videoId)
-    val list = src.list
-    // the languages there are subtitles in, Arabic and English first, then by how many
+private fun DownloadFrame(isTv: Boolean, title: String, onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (isTv) {
+        Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
+            Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(520.dp).background(C.Ink900).padding(vertical = 28.dp)) {
+                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    GoldButton("إغلاق", onClose, filled = false)
+                }
+                VSpace(14.dp)
+                content()
+            }
+        }
+        androidx.activity.compose.BackHandler(onBack = onClose)
+    } else {
+        ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Ink900) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                VSpace(12.dp)
+                content()
+            }
+        }
+    }
+}
+
+/** The languages there are subtitles in for this video, Arabic and English first, then by how many. */
+@Composable
+private fun rememberSubLangs(type: String, videoId: String?): List<String> {
     var langs by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(videoId) {
+        if (videoId == null) return@LaunchedEffect
         val subs = runCatching { Api.subtitles(type, videoId) }.getOrDefault(emptyList())
         val norm = subs.map { s -> if (s.isArabic) "ara" else if (s.isEnglish) "eng" else s.lang.lowercase() }
         langs = norm.groupingBy { it }.eachCount().entries
             .sortedWith(compareBy<Map.Entry<String, Int>>({ if (it.key == "ara") 0 else if (it.key == "eng") 1 else 2 }, { -it.value }))
             .map { it.key }
     }
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Ink900) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            VSpace(12.dp)
-            when {
-                src.failed -> Column {
-                    Text("ما قدرنا نجيب المصادر. تأكد من الاتصال.", color = C.Muted)
-                    VSpace(12.dp)
-                    GoldButton("حاول مرة ثانية", src.retry)
-                }
-                list == null -> repeat(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp).padding(bottom = 8.dp)) }
-                list.isEmpty() -> Text("ما فيه مصادر الحين.", color = C.Muted)
-                else -> SourcePicker(list, tv = false, fr = null, onPlay = null, subLangs = langs, onDownload = onDownload)
+    return langs
+}
+
+@Composable
+private fun DownloadSheet(isTv: Boolean, type: String, videoId: String, title: String, onClose: () -> Unit, onDownload: (Stream, List<String>) -> Unit) {
+    val src = rememberSources(type, videoId)
+    val list = src.list
+    val langs = rememberSubLangs(type, videoId)
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(list) { if (isTv && !list.isNullOrEmpty()) runCatching { fr.requestFocus() } }
+    DownloadFrame(isTv, title, onClose) {
+        when {
+            src.failed -> Column(Modifier.padding(horizontal = if (isTv) 24.dp else 0.dp)) {
+                Text("ما قدرنا نجيب المصادر. تأكد من الاتصال.", color = C.Muted)
+                VSpace(12.dp)
+                GoldButton("حاول مرة ثانية", src.retry)
             }
+            list == null -> repeat(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp).padding(bottom = 8.dp, start = if (isTv) 24.dp else 0.dp, end = if (isTv) 24.dp else 0.dp)) }
+            list.isEmpty() -> Text("ما فيه مصادر الحين.", color = C.Muted, modifier = Modifier.padding(horizontal = if (isTv) 24.dp else 0.dp))
+            else -> SourcePicker(list, tv = isTv, fr = if (isTv) fr else null, onPlay = null, subLangs = langs, onDownload = onDownload)
+        }
+    }
+}
+
+/**
+ * A whole season in one go: pick a quality and the subtitle languages once; each episode then gets its best
+ * file in that quality. The size is estimated from the first episode's files, against the free storage.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<String, String>>, onClose: () -> Unit, onDownload: (String, List<String>) -> Unit) {
+    val first = eps.firstOrNull()?.first
+    val src = rememberSources("series", first ?: "")
+    val list = src.list
+    val subLangs = rememberSubLangs("series", first)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // a typical file of each quality: the middle size of the first episode's files
+    val perEp = remember(list) {
+        (list ?: emptyList()).groupBy { com.fivebroz.android.player.bucketOf(it.quality) }
+            .mapValues { (_, v) -> v.mapNotNull { sizeBytesOf(it.size) }.sorted().let { b -> if (b.isEmpty()) null else b[b.size / 2] } }
+    }
+    val qualities = listOf("4K", "1080p", "720p", "SD").filter { perEp.containsKey(it) }
+    var q by remember(qualities) { mutableStateOf(if ("1080p" in qualities) "1080p" else qualities.firstOrNull()) }
+    var langs by remember(subLangs) { mutableStateOf(if ("ara" in subLangs) setOf("ara") else subLangs.take(1).toSet()) }
+    val need = q?.let { perEp[it] }?.let { it * eps.size }
+    val fits = need == null || need <= storageOf(ctx).first
+    val pad = if (isTv) 24.dp else 0.dp
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(qualities) { if (isTv && qualities.isNotEmpty()) runCatching { fr.requestFocus() } }
+    DownloadFrame(isTv, "تنزيل الموسم $season كامل", onClose) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = pad)) {
+            Text("${eps.size} حلقة، تتنزل وحدة بعد وحدة. كل حلقة نختار لها أفضل ملف بالجودة اللي تختارها.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+            VSpace(16.dp)
+            when {
+                src.failed -> GoldButton("ما قدرنا نجيب المصادر · حاول مرة ثانية", src.retry)
+                list == null -> repeat(2) { Skeleton(Modifier.fillMaxWidth().height(56.dp).padding(bottom = 8.dp)) }
+                qualities.isEmpty() -> Text("ما فيه مصادر لهالموسم الحين.", color = C.Muted)
+                else -> {
+                    Text("الجودة", style = MaterialTheme.typography.labelLarge, color = C.Paper.copy(alpha = 0.85f))
+                    VSpace(8.dp)
+                    qualities.forEachIndexed { i, x ->
+                        val on = q == x
+                        val each = perEp[x]
+                        Focusable({ q = x }, Modifier.fillMaxWidth().padding(bottom = 8.dp), RoundedCornerShape(16.dp), lift = 1.02f, focusRequester = if (i == 0) fr else null) {
+                            Row(
+                                Modifier.fillMaxWidth().background(if (on) Color.White.copy(alpha = 0.1f) else C.Ink800, RoundedCornerShape(16.dp))
+                                    .border(1.dp, if (on) C.Paper else Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(20.dp).border(2.dp, if (on) C.Paper else Color.White.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
+                                    if (on) Box(Modifier.size(10.dp).background(C.Paper, CircleShape))
+                                }
+                                Text(if (x == "SD") "جودة أقل" else x, Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.titleMedium)
+                                if (each != null) Text("الحلقة ~${gbText(each)} · الموسم ~${gbText(each * eps.size)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    if (subLangs.isNotEmpty()) {
+                        VSpace(10.dp)
+                        Text("الترجمة اللي تنزل مع كل حلقة", style = MaterialTheme.typography.labelLarge, color = C.Paper.copy(alpha = 0.85f))
+                        VSpace(8.dp)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            subLangs.take(6).forEach { l ->
+                                val on = l in langs
+                                Focusable({ langs = if (on) langs - l else langs + l }, Modifier, RoundedCornerShape(50), lift = 1.03f) {
+                                    Text(
+                                        (if (on) "✓ " else "") + langName(l),
+                                        Modifier.background(if (on) C.Paper else C.Ink800, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
+                                        color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = pad).padding(top = 10.dp)) {
+            StorageBar(need)
+            VSpace(12.dp)
+            GoldButton(
+                when {
+                    q == null -> "تنزيل"
+                    !fits -> "المساحة ما تكفي"
+                    need != null -> "تنزيل ${eps.size} حلقة · ~${gbText(need)}"
+                    else -> "تنزيل ${eps.size} حلقة"
+                },
+                { if (fits) q?.let { onDownload(it, langs.toList()) } },
+                Modifier.fillMaxWidth(), fill = true,
+            )
         }
     }
 }
