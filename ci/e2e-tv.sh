@@ -42,6 +42,9 @@ sleep 25; shot tv1-home
 # Up from the first row reaches the top bar straight away (never the side rail); down comes back.
 key DPAD_UP 2; shot tv1b-up-topbar
 key DPAD_DOWN 2; shot tv1c-down-back
+# Along «أفضل 10» to its end: each numeral whole beside its poster, «10» too.
+for n in 1 2 3 4 5 6 7 8 9; do key DPAD_LEFT 0.7; done; sleep 1; shot tv1d-top10-end
+for n in 1 2 3 4 5 6 7 8 9; do key DPAD_RIGHT 0.4; done
 # Smoothness: frames while the remote walks down the rows and back.
 adb shell dumpsys gfxinfo $PKG reset > /dev/null
 for n in 1 2 3 4 5 6; do key DPAD_DOWN 0.6; done
