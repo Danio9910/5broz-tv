@@ -130,11 +130,11 @@ tap_text "شغّل من اللقطة"; sleep 30; shot 2r-quote-play
 adb logcat -d -s 5broz:V | grep -E "startSec|resume at|seek" | tail -5 > $OUT/quote.txt || true
 adb shell input keyevent 4; sleep 3
 tap_text "@edit"; sleep 1
-for k in $(seq 1 30); do adb shell input keyevent 67; done
+adb shell input keyevent 123; for k in $(seq 1 45); do adb shell input keyevent 67; done
 # nothing found: the popcorn pops (one shot mid-pop, one at rest)
 adb shell input text "zqxwvkjhg"; sleep 5.2; adb shell input keyevent 111; sleep 0.3; shot 2n-search-none-pop; sleep 3; shot 2n2-search-none
 tap_text "@edit"; sleep 1
-for k in $(seq 1 30); do adb shell input keyevent 67; done
+adb shell input keyevent 123; for k in $(seq 1 45); do adb shell input keyevent 67; done
 adb shell input text "Shawshank"
 sleep 8; shot 2-search
 adb shell input keyevent 111   # hide keyboard
@@ -247,7 +247,7 @@ adb shell input keyevent 4; sleep 2
 adb shell am force-stop $PKG; sleep 1
 adb shell "cat /data/local/tmp/5broz.xml | run-as $PKG sh -c 'cat > shared_prefs/5broz.xml'"
 adb shell am start -n $PKG/.MainActivity; sleep 12
-tap_text "الليلة"
+tap_text "last:الليلة"
 sleep 6; shot 10-tonight
 tap_text "الرئيسية"; sleep 3
 tap_avatar; sleep 2
