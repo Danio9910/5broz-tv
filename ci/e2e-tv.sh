@@ -49,9 +49,9 @@ key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv1o2-rail-ready
 key DPAD_LEFT 2
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testclear"; sleep 2
 # A downloaded film starts at once: a file on the device (with its picture kept next to it), no waiting on the network
-OFF=/sdcard/Android/data/$PKG/files/offline
-adb shell mkdir -p $OFF
-adb push $(dirname "$0")/assets/ref.mkv $OFF/test-offline.mkv > /dev/null
+# (a readable test folder: the app's own storage folder isn't writable from here on this Android)
+OFF=/data/local/tmp
+adb push $(dirname "$0")/assets/ref.mkv $OFF/test-offline.mkv > /dev/null; adb shell chmod 644 $OFF/test-offline.mkv
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testdone?video=tt0111161&path=$OFF/test-offline.mkv'"; sleep 3
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt0111161&videoId=tt0111161&name=x'"
