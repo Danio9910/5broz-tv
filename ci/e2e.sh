@@ -365,14 +365,20 @@ for k in 1 2 3 4 5 6; do
 done
 tap_text "حلقة الابهام"; sleep 2
 tap_text "تنزيل الحلقة"; sleep 12
+# the sheet opens half way: up, so its download button is on screen
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18j2-before-download
 tap_text "last:تنزيل ·"; sleep 25
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
 tap_avatar; sleep 2; tap_text "التنزيلات"; sleep 6; shot 18k-downloads-moving
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18k2-downloads-row
-tap_text "جهّزني للسفر"; sleep 30; shot 18l-travel
+# something being watched (test builds read this file), so the travel plan has what to pick
+adb shell touch /data/local/tmp/5broz-fake-resume
+tap_text "جهّزني للسفر"; sleep 40; shot 18l-travel
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18l2-travel-bottom
 adb shell input keyevent 4; sleep 1
 for k in 1 2 3; do adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 350; sleep 0.5; done
+adb shell rm -f /data/local/tmp/5broz-fake-resume
 tap_text "وقّف الكل"; sleep 3; shot 18m-downloads-paused
 # The internet goes: a calm bar, not broken screens; it comes back: the bar says so.
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
