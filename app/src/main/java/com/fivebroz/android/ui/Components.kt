@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
@@ -502,15 +503,21 @@ fun WideCard(
 @Composable
 fun RankedPoster(rank: Int, item: Preview, width: Dp, onClick: () -> Unit, onFocus: (() -> Unit)? = null) {
     // Fixed to the poster's height so the numeral never pushes the row taller.
-    Box(Modifier.width(width * 1.55f).height(width * 1.5f)) {
+    // «10» has two digits: a little more room and a smaller numeral, so it shows whole beside its poster
+    val two = rank >= 10
+    Box(Modifier.width(width * (if (two) 1.62f else 1.48f)).height(width * 1.5f)) {
         // Hollow numerals: a fine gold outline over a faint dark fill, fading toward the bottom.
-        val numStyle = TextStyle(fontFamily = Cairo, fontWeight = FontWeight.Black, fontSize = (width.value * 1.05f).sp)
+        val numStyle = TextStyle(
+            fontFamily = Cairo, fontWeight = FontWeight.Black,
+            fontSize = (width.value * (if (two) 0.6f else 0.78f)).sp,
+            letterSpacing = if (two) (-0.04).em else 0.em,
+        )
         Text(
-            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
+            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 8.dp),
             style = numStyle.copy(color = Color.Black.copy(alpha = 0.35f)),
         )
         Text(
-            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 14.dp),
+            "$rank", Modifier.align(Alignment.BottomStart).offset(y = 8.dp),
             style = numStyle.copy(
                 brush = Brush.verticalGradient(listOf(C.Gold, C.Gold.copy(alpha = 0.25f))),
                 drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = with(LocalDensity.current) { 2.dp.toPx() }),
