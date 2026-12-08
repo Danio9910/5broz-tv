@@ -131,6 +131,10 @@ adb logcat -d -s 5broz:V | grep -E "startSec|resume at|seek" | tail -5 > $OUT/qu
 adb shell input keyevent 4; sleep 3
 tap_text "@edit"; sleep 1
 for k in $(seq 1 30); do adb shell input keyevent 67; done
+# nothing found: the popcorn pops (one shot mid-pop, one at rest)
+adb shell input text "zqxwvkjhg"; sleep 5.2; adb shell input keyevent 111; sleep 0.3; shot 2n-search-none-pop; sleep 3; shot 2n2-search-none
+tap_text "@edit"; sleep 1
+for k in $(seq 1 30); do adb shell input keyevent 67; done
 adb shell input text "Shawshank"
 sleep 8; shot 2-search
 adb shell input keyevent 111   # hide keyboard

@@ -121,11 +121,7 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
                 VSpace(16.dp)
             }
             if (items.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Ic(Icons.Download, 40.dp, C.Muted)
-                    VSpace(10.dp)
-                    Text("ما فيه تنزيلات بعد.", style = MaterialTheme.typography.titleMedium)
-                }
+                EmptyArt("ما فيه تنزيلات بعد", "نزّل فيلم أو حلقة أو موسم كامل من صفحته، وتشوفه بعدين بدون نت.", Modifier.padding(top = 16.dp))
             }
             // a season downloaded together reads as one: how many are in, and how long the rest takes
             val groups = items.groupBy { x -> seasonOf(x.videoId)?.let { "${x.metaId}:$it" } ?: x.videoId }

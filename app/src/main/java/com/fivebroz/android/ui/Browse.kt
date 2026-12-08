@@ -375,7 +375,10 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 typing && understood != null -> "فهمتها: $understood"
                 else -> null
             }
-            if (msg != null && quote == null) {
+            if (typing && !searching && !failed && results.isEmpty() && quote == null) {
+                // nothing found: the popcorn, and what to try
+                EmptyArt("ما لقينا «${q.trim()}»", if (filters.count > 0) "جرّب تشيل واحد من الفلاتر." else "جرّب اسم ثاني، أو اوصف اللي تبيه بكلامك.")
+            } else if (msg != null && quote == null) {
                 Text(msg, color = C.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
             }
             if (typing) quote?.let { QuoteCard(it, 0.dp, open) }
@@ -481,7 +484,10 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
     val s = saved
     if (s == null) return Centered("…")
     if (s.isEmpty() && resume.isEmpty()) {
-        return Centered("قائمتك فارغة. اضغط «+ قائمتي» في صفحة أي عنوان ليظهر هنا.")
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyArt("قائمتك فاضية", "اضغط «+ قائمتي» في صفحة أي فيلم أو مسلسل، ويطلع هنا.")
+        }
+        return
     }
     val prog = remember(resume) { resume.associate { it.item.id to it.progress } }
     val base = if (tab == "saved") s else resume.map { it.item }
@@ -626,10 +632,13 @@ fun TonightScreen(onOpen: (Preview) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item("title") {
-            Column {
-                PageTitle("نشاهد الليلة")
-                Text("اقترحوا وصوّتوا — الأعلى صوتاً يفوز.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-                VSpace(14.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    PageTitle("نشاهد الليلة")
+                    Text("اقترحوا وصوّتوا — الأعلى صوتاً يفوز.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+                    VSpace(14.dp)
+                }
+                TonightArt(if (LocalIsTv.current) 150.dp else 96.dp, Modifier.padding(start = 8.dp))
             }
         }
         val l = list
