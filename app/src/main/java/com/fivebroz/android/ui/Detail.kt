@@ -1147,7 +1147,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
                                     if (on) Box(Modifier.size(10.dp).background(C.Paper, CircleShape))
                                 }
                                 Text(if (x == "SD") "جودة أقل" else x, Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.titleMedium)
-                                if (each != null) Text("الحلقة ~${gbText(each)} · الموسم ~${gbText(each * eps.size)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                if (each != null) Text("الحلقة ${gbText(each).replace("\u2066", "\u2066~")} · الموسم ${gbText(each * eps.size).replace("\u2066", "\u2066~")}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -1178,7 +1178,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
                 when {
                     q == null -> "تنزيل"
                     !fits -> "المساحة ما تكفي"
-                    need != null -> "تنزيل ${eps.size} حلقة · ~${gbText(need)}"
+                    need != null -> "تنزيل ${eps.size} حلقة · ${gbText(need).replace("\u2066", "\u2066~")}"
                     else -> "تنزيل ${eps.size} حلقة"
                 },
                 { if (fits) q?.let { onDownload(it, langs.toList()) } },
