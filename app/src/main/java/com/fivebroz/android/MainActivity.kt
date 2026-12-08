@@ -142,6 +142,23 @@ class MainActivity : ComponentActivity() {
             i.data = null
             return
         }
+        // test builds: a film that «just finished downloading», to see the ✓ on the tab and the note on screen
+        if (com.fivebroz.android.BuildConfig.DEBUG && d.scheme == "fivebroz" && d.host == "testdone") {
+            com.fivebroz.android.data.Offline.put(
+                this,
+                com.fivebroz.android.data.OfflineItem(
+                    videoId = "test-done", metaId = "tt0111161", type = "movie", name = "الخلاص من شاوشانك", label = "", poster = null,
+                    status = "done", progress = 1f, total = 1_600_000_000L, doneAt = System.currentTimeMillis(),
+                ),
+            )
+            i.data = null
+            return
+        }
+        if (com.fivebroz.android.BuildConfig.DEBUG && d.scheme == "fivebroz" && d.host == "testclear") {
+            com.fivebroz.android.data.Offline.remove(this, "test-done")
+            i.data = null
+            return
+        }
         if (d.scheme == "fivebroz" && d.host == "remote") {
             com.fivebroz.android.ui.PendingRemote.tv = d.pathSegments.firstOrNull()
             i.data = null

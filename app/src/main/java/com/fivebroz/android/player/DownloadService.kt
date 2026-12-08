@@ -356,7 +356,7 @@ class DownloadService : Service() {
         }
         tmp.renameTo(f)
         keepSubs(item, f)
-        Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath, speed = 0) }
+        Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath, speed = 0, doneAt = System.currentTimeMillis()) }
         ready(item)
     }
 
@@ -385,7 +385,7 @@ class DownloadService : Service() {
                 // keep the file, let go of the torrent
                 engine.stopDownload(hash, false)
                 info.path?.let { p -> keepSubs(item, p) }
-                Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath, speed = 0) }
+                Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath, speed = 0, doneAt = System.currentTimeMillis()) }
                 ready(item)
                 return
             }

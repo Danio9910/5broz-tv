@@ -31,6 +31,8 @@ data class OfflineItem(
     val quality: String? = null,
     /** the current speed in bytes a second (0 when not moving) */
     val speed: Long = 0,
+    /** when it finished (epoch ms), for «جاهز» since you last looked */
+    val doneAt: Long = 0,
 )
 
 /** The list of downloads, kept in this device's settings (downloads are per device, not per profile). */
@@ -63,6 +65,7 @@ object Offline {
                 filename = o.str("filename"),
                 quality = o.str("quality"),
                 speed = o.optLong("speed"),
+                doneAt = o.optLong("doneAt"),
             )
         }
     }
@@ -78,7 +81,7 @@ object Offline {
                     .put("path", i.path ?: JSONObject.NULL).put("infoHash", i.infoHash ?: JSONObject.NULL)
                     .put("fileIdx", i.fileIdx ?: JSONObject.NULL).put("url", i.url ?: JSONObject.NULL)
                     .put("error", i.error ?: JSONObject.NULL)
-                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL).put("quality", i.quality ?: JSONObject.NULL).put("speed", i.speed),
+                    .put("subLangs", JSONArray(i.subLangs)).put("filename", i.filename ?: JSONObject.NULL).put("quality", i.quality ?: JSONObject.NULL).put("speed", i.speed).put("doneAt", i.doneAt),
             )
         }
         ctx.getSharedPreferences("5broz", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()

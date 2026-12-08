@@ -69,6 +69,16 @@ object Prefs {
         get() = sp.getLong("dl_deadline", 0L)
         set(v) = sp.edit().putLong("dl_deadline", v).apply()
 
+    /** the last time the downloads page was looked at: what finished after it is «جديد» */
+    var downloadsSeenAt: Long
+        get() = sp.getLong("dl_seen", 0L)
+        set(v) = sp.edit().putLong("dl_seen", v).apply()
+
+    /** the newest finish already announced on screen (so each is said once, when the app is in front) */
+    var downloadsToldAt: Long
+        get() = sp.getLong("dl_told", 0L)
+        set(v) = sp.edit().putLong("dl_told", v).apply()
+
     var lastDownloadSpeed: Long
         get() = sp.getLong("dl_speed", 0L)
         set(v) = sp.edit().putLong("dl_speed", v).apply()

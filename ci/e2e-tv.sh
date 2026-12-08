@@ -42,6 +42,11 @@ sleep 25; shot tv1-home
 # Does this TV show a notification over the picture? The «جرّب إشعار» banner, then what the system holds.
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testnotify"; sleep 1.5; shot tv1n-notify; sleep 3; shot tv1n2-notify-after
+# A film finishes while the app is open: a note on screen, and a green ✓ on «التنزيلات» in the rail
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testdone"; sleep 4; shot tv1o-download-done
+key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv1o2-rail-ready
+key DPAD_LEFT 2
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testclear"; sleep 2
 { echo "notifications of $PKG:"; adb shell dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -20; } > $OUT/tv-notify.txt || true
 # Up from the first row reaches the top bar straight away (never the side rail); down comes back.
 key DPAD_UP 2; shot tv1b-up-topbar
