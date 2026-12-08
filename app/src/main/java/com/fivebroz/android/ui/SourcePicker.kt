@@ -148,7 +148,7 @@ fun SourcePicker(
             }
             val size = picked?.size
             GoldButton(
-                if (size != null) "تنزيل · $size" else "تنزيل",
+                if (size != null) "تنزيل · \u2066$size\u2069" else "تنزيل",
                 { picked?.let { onDownload(it.stream, langs.toList()) } },
                 Modifier.padding(horizontal = pad).fillMaxWidth(), fill = true,
             )
@@ -220,7 +220,7 @@ private fun SourceCard(s: StreamInfo, top: Boolean, fr: FocusRequester?, chosen:
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(s.quality, color = C.Paper, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     if (s.hdr) Text("  HDR", color = C.Gold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    if (s.size != null) Text("  ·  ${s.size}", color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+                    if (s.size != null) Text("  ·  \u2066${s.size}\u2069", color = C.Paper.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
                 }
                 Text(
                     s.stream.filename ?: s.stream.title.lineSequence().firstOrNull() ?: s.stream.name,

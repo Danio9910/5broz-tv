@@ -332,7 +332,7 @@ adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0
 for k in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 0.8; done
 sleep 1; shot 18e-episode-list
 adb shell input tap $((W/2)) $((H*45/100)); sleep 2; shot 18f-episode-menu
-tap_text "اختيار المصدر"; sleep 8; shot 18g-episode-sources
+tap_text "اختيار المصدر"; sleep 16; shot 18g-episode-sources
 adb shell input keyevent 4; sleep 1
 # The download sheet: pick a file and the subtitles, the button says the size.
 adb shell input tap $((W/2)) $((H*45/100)); sleep 2
