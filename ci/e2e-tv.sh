@@ -41,8 +41,8 @@ adb shell am start -n $PKG/.MainActivity
 sleep 25; shot tv1-home
 # Does this TV show a notification over the picture? The «جرّب إشعار» banner, then what the system holds.
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-adb shell am start -a android.intent.action.VIEW -d "fivebroz://testnotify" $PKG; sleep 1.5; shot tv1n-notify; sleep 3; shot tv1n2-notify-after
-adb shell dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -20 > $OUT/tv-notify.txt || true
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testnotify"; sleep 1.5; shot tv1n-notify; sleep 3; shot tv1n2-notify-after
+{ echo "notifications of $PKG:"; adb shell dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -20; } > $OUT/tv-notify.txt || true
 # Up from the first row reaches the top bar straight away (never the side rail); down comes back.
 key DPAD_UP 2; shot tv1b-up-topbar
 key DPAD_DOWN 2; shot tv1c-down-back
