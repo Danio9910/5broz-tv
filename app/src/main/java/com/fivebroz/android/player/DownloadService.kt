@@ -56,7 +56,51 @@ class DownloadService : Service() {
 
     companion object {
         private const val CHANNEL = "downloads"
+        /** «جاهز»: a sound and a banner (the progress stays quiet on [CHANNEL]) */
+        private const val READY = "downloads_ready"
         private const val NOTE = 7311
+        const val ACT_PAUSE = "com.fivebroz.dl.PAUSE_ALL"
+        const val ACT_RESUME = "com.fivebroz.dl.RESUME_ALL"
+
+        private fun readyChannel(ctx: Context) {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                if (nm.getNotificationChannel(READY) == null) nm.createNotificationChannel(
+                    NotificationChannel(READY, "تنزيل جاهز", NotificationManager.IMPORTANCE_HIGH).apply { description = "لما يخلص فيلم أو حلقة أو موسم" },
+                )
+            }
+        }
+
+        /** Opens the player straight on a downloaded film or episode. */
+        private fun playIntent(ctx: Context, i: OfflineItem): PendingIntent {
+            val u = android.net.Uri.Builder().scheme("fivebroz").authority("play")
+                .appendQueryParameter("type", i.type).appendQueryParameter("metaId", i.metaId).appendQueryParameter("videoId", i.videoId)
+                .appendQueryParameter("name", i.name).appendQueryParameter("label", i.label).apply { i.poster?.let { appendQueryParameter("poster", it) } }.build()
+            val it = Intent(Intent.ACTION_VIEW, u, ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return PendingIntent.getActivity(ctx, i.videoId.hashCode(), it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        /** A banner with a sound: the film is ready, or the season is complete; «شغّل» opens it. */
+        fun announce(ctx: Context, id: Int, title: String, text: String, play: OfflineItem?) {
+            readyChannel(ctx)
+            val b = NotificationCompat.Builder(ctx, READY)
+                .setSmallIcon(R.drawable.ic_stat_5)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true)
+                .setContentIntent(play?.let { playIntent(ctx, it) } ?: PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            if (play != null) b.addAction(0, "شغّل", playIntent(ctx, play))
+            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(id, b.build()) }
+            // the TV (most don't show notifications over the picture) and an open app: a note at the bottom of the screen too
+            android.os.Handler(android.os.Looper.getMainLooper()).post { com.fivebroz.android.ui.ItemEvents.toast = "$title — $text" }
+        }
+
+        /** «جرّب إشعار» in the settings: see whether this device shows one over what's on screen. */
+        fun testNotify(ctx: Context) {
+            announce(ctx, NOTE + 99, "إشعار تجربة من 5broz", "لو شفت هذا فوق الشاشة، تنبيهات التنزيل بتوصلك كذا", null)
+        }
 
         /** Queue a film/episode and make sure the service is working on the list. */
         fun enqueue(ctx: Context, item: OfflineItem) {
@@ -126,6 +170,11 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Prefs.init(applicationContext)
+        when (intent?.action) {
+            ACT_PAUSE -> pauseAll(this)
+            ACT_RESUME -> Offline.all(this).filter { it.status in listOf("paused", "failed", "nospace", "nowifi") }
+                .forEach { x -> Offline.update(this, x.videoId) { it.copy(status = "waiting", error = null) } }
+        }
         startForegroundCompat(note("نجهّز التنزيل…", 0, true))
         if (!running) {
             running = true
@@ -162,8 +211,20 @@ class DownloadService : Service() {
             if (Offline.all(this).any { it.status == "nospace" }) break
         }
         running = false
+        // paused by hand: a quiet line that keeps «كمّل» one tap away
+        val paused = Offline.all(this).count { it.status == "paused" }
+        if (paused > 0) runCatching {
+            val resume = PendingIntent.getService(this, ACT_RESUME.hashCode(), Intent(this, DownloadService::class.java).setAction(ACT_RESUME), PendingIntent.FLAG_IMMUTABLE)
+            getSystemService(NotificationManager::class.java).notify(
+                NOTE,
+                NotificationCompat.Builder(this, CHANNEL.also { channel() }).setSmallIcon(R.drawable.ic_stat_5)
+                    .setContentTitle("التنزيلات موقّفة").setContentText("$paused موقّف — كمّلها متى ما تبي")
+                    .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+                    .addAction(0, "كمّل", resume).build(),
+            )
+        }
         withContext(Dispatchers.Main) {
-            ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_DETACH)
+            ServiceCompat.stopForeground(this@DownloadService, if (paused > 0) ServiceCompat.STOP_FOREGROUND_DETACH else ServiceCompat.STOP_FOREGROUND_DETACH)
             stopSelf()
         }
     }
@@ -194,6 +255,42 @@ class DownloadService : Service() {
     }
 
     private val magnets = HashMap<String, String>()
+
+    /**
+     * One finished: a film or a lone episode gets its own banner; episodes of a season downloaded together share one
+     * quiet line («3 من 24 جاهزة») until the last, which says the season is complete.
+     */
+    private fun ready(item: OfflineItem) {
+        val sn = item.videoId.split(":").takeIf { it.size >= 3 }?.get(1)?.toIntOrNull()
+        val group = if (sn == null) emptyList() else Offline.all(this).filter { x -> x.metaId == item.metaId && x.videoId.split(":").getOrNull(1)?.toIntOrNull() == sn }
+        val id = NOTE + 1 + (if (group.size >= 2) "${item.metaId}:$sn" else item.videoId).hashCode().and(0xffff)
+        if (group.size < 2) {
+            announce(this, id, item.name, (if (item.label.isNotBlank()) "${item.label} — " else "") + "جاهز للمشاهدة بدون نت ✓", Offline.all(this).firstOrNull { it.videoId == item.videoId })
+            return
+        }
+        val done = group.count { it.status == "done" }
+        if (done == group.size) {
+            val first = group.sortedBy { it.videoId.split(":").getOrNull(2)?.toIntOrNull() ?: 0 }.first()
+            announce(this, id, item.name, "الموسم $sn جاهز كامل · ${group.size} حلقة ✓", first)
+        } else {
+            show("${item.name} · الموسم $sn", "$done من ${group.size} حلقة جاهزة", done * 100 / group.size, false, done = true)
+        }
+    }
+
+    /** «جهّزني للسفر» set a time to leave: ten minutes before it, if the downloads aren't finished, say so once. */
+    private var lastDeadlineCheck = 0L
+    private fun deadline() {
+        val now = System.currentTimeMillis()
+        if (now - lastDeadlineCheck < 60_000) return
+        lastDeadlineCheck = now
+        val at = Prefs.travelDeadline
+        if (at <= 0 || now < at - 10 * 60_000L) return
+        Prefs.travelDeadline = 0
+        val left = Offline.all(this).filter { it.status != "done" }
+        if (left.isEmpty()) return
+        val bytes = left.sumOf { x -> if (x.total > 0) (x.total - x.bytes).coerceAtLeast(0) else 0L }
+        announce(this, NOTE + 50, "موعدك قرب والتنزيل ما خلص", "باقي ${left.size} · ${com.fivebroz.android.data.leftText(bytes / Prefs.lastDownloadSpeed.coerceAtLeast(1)).removePrefix("باقي ")} تقريباً", null)
+    }
 
     /** The chosen subtitle languages, saved next to the file so they work with no network. Best match to
      *  the file's name per language; a missing one is simply skipped. */
@@ -240,6 +337,7 @@ class DownloadService : Service() {
                         val now = System.currentTimeMillis()
                         if (now - last > 1500) {
                             check(item)
+                            deadline()
                             // speed: smoothed over the last few seconds
                             if (last > 0) {
                                 val inst = (done - lastBytes) * 1000 / (now - last).coerceAtLeast(1)
@@ -258,8 +356,8 @@ class DownloadService : Service() {
         }
         tmp.renameTo(f)
         keepSubs(item, f)
-        Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath) }
-        show(item.name, "جاهز للمشاهدة بدون نت ✓", 100, false, done = true)
+        Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = f.absolutePath, speed = 0) }
+        ready(item)
     }
 
     private suspend fun torrent(item: OfflineItem) {
@@ -275,6 +373,7 @@ class DownloadService : Service() {
                 return
             }
             try { check(item) } catch (e: Stop) { engine.stopDownload(hash, false); throw e }
+            deadline()
             val info = engine.downloadInfo(hash, item.fileIdx)
             if (info == null) { if (++stalled > 30) throw IllegalStateException("lost"); continue }
             val p = if (info.size > 0) info.done.toFloat() / info.size else 0f
@@ -286,8 +385,8 @@ class DownloadService : Service() {
                 // keep the file, let go of the torrent
                 engine.stopDownload(hash, false)
                 info.path?.let { p -> keepSubs(item, p) }
-                Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath) }
-                show(item.name, "جاهز للمشاهدة بدون نت ✓", 100, false, done = true)
+                Offline.update(this, item.videoId) { x -> x.copy(status = "done", progress = 1f, path = info.path?.absolutePath, speed = 0) }
+                ready(item)
                 return
             }
         }
@@ -309,6 +408,12 @@ class DownloadService : Service() {
             .setOngoing(!done)
             .setProgress(if (done) 0 else 100, pct, indeterminate && !done)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .apply {
+                if (!done) {
+                    val act = { a: String -> PendingIntent.getService(this@DownloadService, a.hashCode(), Intent(this@DownloadService, DownloadService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE) }
+                    addAction(0, "وقّف", act(ACT_PAUSE))
+                }
+            }
             .build()
 
     private fun show(title: String, text: String, pct: Int, indeterminate: Boolean, done: Boolean = false) {

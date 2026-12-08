@@ -136,6 +136,12 @@ class MainActivity : ComponentActivity() {
             i.data = null
             return
         }
+        // test builds: fivebroz://testnotify posts the «جرّب إشعار» banner (the TV run checks whether it shows)
+        if (d.scheme == "fivebroz" && d.host == "testnotify") {
+            com.fivebroz.android.player.DownloadService.testNotify(this)
+            i.data = null
+            return
+        }
         if (d.scheme == "fivebroz" && d.host == "remote") {
             com.fivebroz.android.ui.PendingRemote.tv = d.pathSegments.firstOrNull()
             i.data = null

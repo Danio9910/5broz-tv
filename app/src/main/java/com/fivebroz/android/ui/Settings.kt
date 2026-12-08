@@ -192,6 +192,13 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
+            Section("الإشعارات", "تنبيه لما يخلص التنزيل. اضغط وشوف هل يطلع فوق الشاشة في جهازك.") {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                GoldButton("جرّب إشعار", {
+                    com.fivebroz.android.Notify.askWhenUseful(ctx)
+                    com.fivebroz.android.player.DownloadService.testNotify(ctx)
+                }, filled = false)
+            }
             Section("عن التطبيق") {
                 Text("5broz — الإصدار ${com.fivebroz.android.BuildConfig.VERSION_NAME}", color = C.Muted)
                 VSpace(10.dp)

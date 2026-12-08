@@ -433,6 +433,7 @@ fun TravelSheet(isTv: Boolean, onClose: () -> Unit) {
                 if (!fits) "المساحة ما تكفي" else "نزّلها كلها · ${gbText(total)}",
                 {
                     if (fits) scope.launch {
+                        com.fivebroz.android.data.Prefs.travelDeadline = System.currentTimeMillis() + leaveIn * 3_600_000L
                         p.forEach { t -> downloadForOffline(ctx, t.item.type, t.item.id, t.item.name, t.item.poster, t.videoId, t.label, null, listOf("ara"), quality) }
                         onClose()
                     }

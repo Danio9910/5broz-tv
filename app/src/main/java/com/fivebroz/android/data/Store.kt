@@ -64,6 +64,11 @@ object Prefs {
         set(v) = sp.edit().putBoolean("dl_delwatched", v).apply()
 
     /** the last download speed seen on this device (bytes a second), to estimate times before starting */
+    /** «جهّزني للسفر»: when the person leaves (epoch ms), 0 when none */
+    var travelDeadline: Long
+        get() = sp.getLong("dl_deadline", 0L)
+        set(v) = sp.edit().putLong("dl_deadline", v).apply()
+
     var lastDownloadSpeed: Long
         get() = sp.getLong("dl_speed", 0L)
         set(v) = sp.edit().putLong("dl_speed", v).apply()

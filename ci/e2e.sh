@@ -370,6 +370,10 @@ adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18j2-before-download
 tap_text "last:تنزيل ·"; sleep 25
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+adb shell am start -a android.intent.action.VIEW -d "fivebroz://testnotify" $PKG; sleep 1.5; shot 18j3-notify-banner
+adb shell cmd statusbar expand-notifications; sleep 2; shot 18j4-notification-shade
+adb shell cmd statusbar collapse; sleep 1
 tap_avatar; sleep 2; tap_text "التنزيلات"; sleep 6; shot 18k-downloads-moving
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18k2-downloads-row
 # something being watched (test builds read this file), so the travel plan has what to pick
