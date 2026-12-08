@@ -43,7 +43,8 @@ sleep 25; shot tv1-home
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testnotify"; sleep 1.5; shot tv1n-notify; sleep 3; shot tv1n2-notify-after
 # A film finishes while the app is open: a note on screen, and a green ✓ on «التنزيلات» in the rail
-adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testdone"; sleep 4; shot tv1o-download-done
+adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testdone"; sleep 2.5; shot tv1o0-download-done; sleep 2.5; shot tv1o-download-done
+adb logcat -d -s 5broz:I | grep -i "downloads ready" > $OUT/tv-ready.txt; echo end >> $OUT/tv-ready.txt
 key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv1o2-rail-ready
 key DPAD_LEFT 2
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fivebroz://testclear"; sleep 2

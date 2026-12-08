@@ -282,6 +282,8 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
         val fresh = dl.filter { it.status == "done" && it.doneAt > told && it.doneAt > com.fivebroz.android.data.Prefs.downloadsSeenAt }
         if (fresh.isEmpty()) return@LaunchedEffect
         com.fivebroz.android.data.Prefs.downloadsToldAt = fresh.maxOf { it.doneAt }
+        android.util.Log.i("5broz", "downloads ready, said on screen: ${fresh.size}")
+        ItemEvents.toastMs = 7000L
         ItemEvents.toast = if (fresh.size == 1) "جاهز بدون نت ✓ ${fresh[0].name}" + (if (fresh[0].label.isNotBlank()) " · ${fresh[0].label}" else "") + " — في «التنزيلات»"
             else "${fresh.size} تنزيلات جاهزة بدون نت ✓ — في «التنزيلات»"
     }

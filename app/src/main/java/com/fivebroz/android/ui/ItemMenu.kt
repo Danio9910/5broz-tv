@@ -47,6 +47,8 @@ object ItemEvents {
     var libraryVersion by mutableIntStateOf(0)
     /** A short confirmation shown at the bottom of the screen ("بدأ التنزيل"). */
     var toast by mutableStateOf<String?>(null)
+    /** how long the next toast stays (a finished download stays longer than «بدأ التنزيل») */
+    var toastMs = 2600L
 }
 
 /** The one place short confirmations appear: bottom centre, gone after a moment. */
@@ -54,7 +56,7 @@ object ItemEvents {
 fun ToastHost(modifier: Modifier = Modifier) {
     val msg = ItemEvents.toast
     androidx.compose.runtime.LaunchedEffect(msg) {
-        if (msg != null) { kotlinx.coroutines.delay(2600); ItemEvents.toast = null }
+        if (msg != null) { kotlinx.coroutines.delay(ItemEvents.toastMs); ItemEvents.toast = null; ItemEvents.toastMs = 2600L }
     }
     androidx.compose.animation.AnimatedVisibility(
         msg != null, modifier,

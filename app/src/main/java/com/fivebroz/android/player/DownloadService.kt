@@ -94,7 +94,7 @@ class DownloadService : Service() {
             if (play != null) b.addAction(0, "شغّل", playIntent(ctx, play))
             runCatching { ctx.getSystemService(NotificationManager::class.java).notify(id, b.build()) }
             // the TV (most don't show notifications over the picture) and an open app: a note at the bottom of the screen too
-            android.os.Handler(android.os.Looper.getMainLooper()).post { com.fivebroz.android.ui.ItemEvents.toast = "$title — $text" }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { com.fivebroz.android.ui.ItemEvents.toastMs = 7000L; com.fivebroz.android.ui.ItemEvents.toast = "$title — $text" }
         }
 
         /** «جرّب إشعار» in the settings: see whether this device shows one over what's on screen. */
