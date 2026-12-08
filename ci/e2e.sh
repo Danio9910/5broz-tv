@@ -340,7 +340,7 @@ tap_text "تنزيل الحلقة"; sleep 10; shot 18h-download-sheet
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18i-download-sheet-bottom
 adb shell input keyevent 4; sleep 1
 # A whole season: one quality and the subtitles once, the size of the season against the free storage.
-adb shell input tap $((W/2)) $((H*45/100)); sleep 2
+tap_text "حلقة الابهام"; sleep 2; shot 18j0-episode-menu
 tap_text "تنزيل الموسم 1 كامل"; sleep 12; shot 18j-season-download
 adb shell input keyevent 4; sleep 1
 for k in 1 2 3 4; do adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 350; sleep 0.6; done
