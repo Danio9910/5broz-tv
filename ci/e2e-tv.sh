@@ -56,7 +56,7 @@ adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'five
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://play?type=movie&metaId=tt0111161&videoId=tt0111161&name=x'"
 sleep 0.6; shot tv1p-offline-0s6; sleep 1; shot tv1p-offline-1s6
-sleep 4; adb logcat -d -s 5broz:I | grep -E "TIMING|PLAYER READY|resume" > $OUT/tv-offline-timing.txt; echo end >> $OUT/tv-offline-timing.txt
+sleep 7; adb logcat -d -s 5broz:I | grep -E "TIMING|PLAYER READY|PLAYURL|resume|player error" > $OUT/tv-offline-timing.txt; echo end >> $OUT/tv-offline-timing.txt
 key BACK 2; key BACK 1
 adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "'fivebroz://testclear?video=tt0111161'"; sleep 2
 { echo "notifications of $PKG:"; adb shell dumpsys notification --noredact | grep -A3 "pkg=$PKG" | head -20; } > $OUT/tv-notify.txt || true

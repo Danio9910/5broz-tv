@@ -1934,7 +1934,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 val ok = if (args.type == "series" && "/api/streams?r=" in direct) {
                     async { withTimeoutOrNull(14_000) { StreamPrefetch.verify(direct, args.videoId) } ?: true }
                 } else null
-                awaitSubs(1500)
+                // a file on the device has its subtitles next to it: no waiting on the network for them
+                if (!direct.startsWith("file:")) awaitSubs(1500)
                 if (ok?.await() == false) {
                     Log.w("5broz", "source lands on another episode, skipping it")
                     tryNext()
