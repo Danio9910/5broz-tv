@@ -130,7 +130,7 @@ fun leftText(seconds: Long): String {
     val h = m / 60
     val r = m % 60
     val hs = when (h) { 1L -> "ساعة"; 2L -> "ساعتين"; in 3L..10L -> "$h ساعات"; else -> "$h ساعة" }
-    return if (r < 5 || h >= 5) "باقي $hs" else "باقي $hs و${minutes(r)}"
+    return if (r < 5 || h >= 5) "باقي $hs" else "باقي $hs و ${minutes(r)}"
 }
 
 private fun minutes(m: Long) = when (m) { 1L -> "دقيقة"; 2L -> "دقيقتين"; in 3L..10L -> "$m دقايق"; else -> "$m دقيقة" }
