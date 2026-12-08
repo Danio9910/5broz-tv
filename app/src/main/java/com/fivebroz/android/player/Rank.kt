@@ -34,6 +34,8 @@ data class StreamInfo(
 }
 
 private val SEEDS = Regex("""👤\s*(\d+)""")
+/** the addon's own size field (Torrentio: "💾 2.7 GB") before any number in the title */
+private val DISK = Regex("""💾\s*(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE)
 private val SIZE = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB)""", RegexOption.IGNORE_CASE)
 
 fun describe(s: Stream, isTv: Boolean): StreamInfo {
@@ -49,7 +51,7 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     val uncached = "rd download" in low || "[rd download]" in low
     val hdr = Regex("""\b(hdr|hdr10|dv|dolby ?vision)\b""").containsMatchIn(low)
     val dv = Regex("""\b(dv|dolby ?vision)\b""").containsMatchIn(low)
-    val m = SIZE.find(text)
+    val m = DISK.find(text) ?: SIZE.find(text)
     val gb = m?.let {
         val v = it.groupValues[1].toDoubleOrNull() ?: 0.0
         if (it.groupValues[2].equals("MB", true)) v / 1024 else v

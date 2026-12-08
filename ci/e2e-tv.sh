@@ -65,7 +65,7 @@ key DPAD_UP 2; key DPAD_UP 2; shot tv4f-film-back-up
 key BACK 3
 # A series: a normal OK on an episode opens its choices, including picking its source.
 adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 25; shot tv-ep1-detail
-for n in 1 2 3; do key DPAD_DOWN 1.5; done; key DPAD_CENTER 2; shot tv-ep2-menu
+for n in 1 2; do key DPAD_DOWN 1.5; done; key DPAD_CENTER 2; shot tv-ep2-menu
 key DPAD_DOWN; key DPAD_CENTER 8; shot tv-ep3-sources
 key BACK 1; key BACK 2
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 22

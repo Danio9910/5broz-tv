@@ -62,6 +62,8 @@ fun SourcePicker(
     var langs by remember(subLangs) { mutableStateOf(setOfNotNull(subLangs.firstOrNull { it == "ara" } ?: subLangs.firstOrNull())) }
     val shown = if (q == null) list else list.filter { qBucket(it) == q }
     val best = shown.firstOrNull()
+    var opened by remember { mutableStateOf(setOf<String>()) }
+    var allLangs by remember { mutableStateOf(false) }
     val groups = remember(shown) { shown.drop(1).groupBy { it.stream.source.ifBlank { "مصادر أخرى" } }.toList() }
     val pad = if (tv) 18.dp else 0.dp
 
@@ -96,11 +98,21 @@ fun SourcePicker(
             }
             groups.forEach { (name, items) ->
                 item("h-$name") { Heading(name, items.size) }
-                items.forEach { s ->
+                val all = name in opened
+                (if (all) items else items.take(6)).forEach { s ->
                     item("${name}-${s.stream.url ?: s.stream.infoHash}-${s.stream.fileIdx}-${s.stream.filename}") {
                         SourceCard(s, top = false, fr = null, chosen = onDownload != null && picked == s, select = onDownload != null) {
                             if (onDownload != null) picked = s else onPlay?.invoke(s.stream)
                         }
+                    }
+                }
+                if (!all && items.size > 6) item("more-$name") {
+                    Focusable({ opened = opened + name }, Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), lift = 1.02f) {
+                        Text(
+                            "اعرض الكل (${items.size})",
+                            Modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp)).padding(vertical = 10.dp),
+                            color = C.Paper.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
                     }
                 }
             }
@@ -114,7 +126,7 @@ fun SourcePicker(
                 Text("الترجمة (تنزل مع الملف)", color = C.Paper.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = pad))
                 Spacer(Modifier.height(8.dp))
                 FlowRow(Modifier.padding(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    subLangs.take(12).forEach { l ->
+                    (if (allLangs) subLangs else subLangs.take(4)).forEach { l ->
                         val on = l in langs
                         Focusable({ langs = if (on) langs - l else langs + l }, Modifier, RoundedCornerShape(50), lift = 1.03f) {
                             Text(
@@ -123,6 +135,13 @@ fun SourcePicker(
                                 color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge,
                             )
                         }
+                    }
+                    if (!allLangs && subLangs.size > 4) Focusable({ allLangs = true }, Modifier, RoundedCornerShape(50), lift = 1.03f) {
+                        Text(
+                            "+${subLangs.size - 4} لغة",
+                            Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = C.Muted, style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))

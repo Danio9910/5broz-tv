@@ -1070,10 +1070,14 @@ fun Modifier.freshOkOnly(): Modifier {
 
 /** A subtitle language's name, as people say it (the common ones), else its code. */
 fun langName(code: String): String = when (code.lowercase()) {
-    "ara", "ar" -> "العربية"; "eng", "en" -> "English"; "fre", "fra", "fr" -> "Français"; "spa", "es" -> "Español"
-    "ger", "deu", "de" -> "Deutsch"; "ita", "it" -> "Italiano"; "por", "pt" -> "Português"; "pob" -> "Português (BR)"
-    "tur", "tr" -> "Türkçe"; "rus", "ru" -> "Русский"; "per", "fas", "fa" -> "فارسی"; "urd", "ur" -> "اردو"
-    "hin", "hi" -> "हिन्दी"; "jpn", "ja" -> "日本語"; "kor", "ko" -> "한국어"; "chi", "zho", "zh" -> "中文"
-    "ind", "id" -> "Indonesia"; "may", "msa", "ms" -> "Melayu"; "dut", "nld", "nl" -> "Nederlands"
+    "ara", "ar" -> "العربية"; "eng", "en" -> "الإنجليزية"; "fre", "fra", "fr" -> "الفرنسية"; "spa", "es" -> "الإسبانية"
+    "ger", "deu", "de" -> "الألمانية"; "ita", "it" -> "الإيطالية"; "por", "pt" -> "البرتغالية"; "pob" -> "البرتغالية (البرازيل)"
+    "tur", "tr" -> "التركية"; "rus", "ru" -> "الروسية"; "per", "fas", "fa" -> "الفارسية"; "urd", "ur" -> "الأردية"
+    "hin", "hi" -> "الهندية"; "jpn", "ja" -> "اليابانية"; "kor", "ko" -> "الكورية"; "chi", "zho", "zh" -> "الصينية"
+    "ind", "id" -> "الإندونيسية"; "may", "msa", "ms" -> "الماليزية"; "dut", "nld", "nl" -> "الهولندية"
+    "ell", "gre", "el" -> "اليونانية"; "slv", "sl" -> "السلوفينية"; "nor", "no", "nb" -> "النرويجية"; "fin", "fi" -> "الفنلندية"
+    "dan", "da" -> "الدنماركية"; "swe", "sv" -> "السويدية"; "pol", "pl" -> "البولندية"; "heb", "he" -> "العبرية"
+    "cze", "ces", "cs" -> "التشيكية"; "hun", "hu" -> "المجرية"; "rum", "ron", "ro" -> "الرومانية"; "bul", "bg" -> "البلغارية"
+    "hrv", "hr" -> "الكرواتية"; "srp", "sr" -> "الصربية"; "vie", "vi" -> "الفيتنامية"; "tha", "th" -> "التايلاندية"; "ukr", "uk" -> "الأوكرانية"
     else -> code.uppercase()
 }
