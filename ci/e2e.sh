@@ -340,7 +340,7 @@ tap_text "تنزيل الحلقة"; sleep 10; shot 18h-download-sheet
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18i-download-sheet-bottom
 adb shell input keyevent 4; sleep 1
 # A whole season: one quality and the subtitles once, the size of the season against the free storage.
-adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 20
+adb shell am force-stop $PKG; adb shell am start -a android.intent.action.VIEW -d "fivebroz://title/series/tt0108778" $PKG; sleep 22
 for k in 1 2 3 4 5 6; do
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
   [ -n "$(python3 ci/find.py /tmp/ui.xml "حلقة الابهام")" ] && break
