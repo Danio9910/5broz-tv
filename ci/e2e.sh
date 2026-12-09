@@ -379,6 +379,8 @@ adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "fiveb
 adb shell cmd statusbar expand-notifications; sleep 2; shot 18j4-notification-shade
 adb shell cmd statusbar collapse; sleep 1
 tap_avatar; sleep 2; tap_text "التنزيلات"; sleep 6; shot 18k-downloads-moving
+# little room on this device: «فضّي مساحة» opens the device's own screen for it
+tap_text "فضّي مساحة"; sleep 4; shot 18k3-free-space; adb shell input keyevent 4; sleep 2
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350; sleep 1; shot 18k2-downloads-row
 # something being watched (test builds read this file), so the travel plan has what to pick
 adb shell touch /data/local/tmp/5broz-fake-resume
