@@ -638,7 +638,7 @@ fun TonightScreen(onOpen: (Preview) -> Unit) {
                     Text("اقترحوا وصوّتوا — الأعلى صوتاً يفوز.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
                     VSpace(14.dp)
                 }
-                TonightArt(if (LocalIsTv.current) 150.dp else 96.dp, Modifier.padding(start = 8.dp))
+                TonightArt(if (LocalIsTv.current) 96.dp else 64.dp, Modifier.padding(start = 8.dp))
             }
         }
         val l = list

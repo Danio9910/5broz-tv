@@ -87,8 +87,11 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
                     Text("التنزيلات", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.headlineMedium)
                     GoldButton("جهّزني للسفر", { travel = true }, filled = false, icon = Icons.Download)
                 }
-                VSpace(6.dp)
-                Text("تشوفها بدون نت — في الطيارة أو السفر. من صفحة أي فيلم: «المزيد» ← «تنزيل»، ومن المسلسل تقدر تنزّل الموسم كامل.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+                // the how-to line only once there's something here: an empty page says it once, under the popcorn
+                if (items.isNotEmpty()) {
+                    VSpace(6.dp)
+                    Text("تشوفها بدون نت — في الطيارة أو السفر. من صفحة أي فيلم: «المزيد» ← «تنزيل»، ومن المسلسل تقدر تنزّل الموسم كامل.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+                }
                 VSpace(14.dp)
                 StorageBar(modifier = Modifier.padding(bottom = 14.dp))
                 // everything still to come: how long, at today's speed
@@ -121,7 +124,7 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
                 VSpace(16.dp)
             }
             if (items.isEmpty()) item {
-                EmptyArt("ما فيه تنزيلات بعد", "نزّل فيلم أو حلقة أو موسم كامل من صفحته، وتشوفه بعدين بدون نت.", Modifier.padding(top = 16.dp))
+                EmptyArt("ما فيه تنزيلات بعد", "نزّل فيلم أو حلقة أو موسم كامل من صفحته، وشوفه بدون نت.", Modifier.padding(top = 8.dp))
             }
             // a season downloaded together reads as one: how many are in, and how long the rest takes
             val groups = items.groupBy { x -> seasonOf(x.videoId)?.let { "${x.metaId}:$it" } ?: x.videoId }
@@ -295,17 +298,19 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
     val (free, total) = st
     if (total <= 0) return
     val fits = need == null || need <= free
+    // under 5 GB free the device is nearly full: say so before anyone tries
+    val low = free < 5_000_000_000L
     val other = (total - free - mine).coerceAtLeast(0)
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("التخزين", style = MaterialTheme.typography.labelLarge, color = C.Paper.copy(alpha = 0.85f), modifier = Modifier.weight(1f))
-            Text("فاضي ${gbText(free)} من ${gbText(total)}", style = MaterialTheme.typography.labelMedium, color = C.Muted)
+            Text("فاضي ${gbText(free)} من ${gbText(total)}", style = MaterialTheme.typography.labelMedium, color = if (low) Color(0xFFF2C46B) else C.Muted)
         }
         VSpace(6.dp)
         Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f))) {
             val n = if (need != null && need > 0) minOf(need, free) else 0L
             val parts = listOf(
-                other to Color.White.copy(alpha = 0.28f),
+                other to (if (low) Color(0xFFF2C46B).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.28f)),
                 mine to C.Paper,
                 n to (if (fits) Color(0xFFF2C46B) else Color(0xFFE5484D)),
                 (free - n).coerceAtLeast(0) to Color.Transparent,
@@ -314,8 +319,12 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
         }
         VSpace(6.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Legend(C.Paper, "تنزيلاتك ${gbText(mine)}")
+            if (mine > 0) Legend(C.Paper, "تنزيلاتك ${gbText(mine)}")
             if (need != null && need > 0) Legend(if (fits) Color(0xFFF2C46B) else Color(0xFFE5484D), "هذا التنزيل ${gbText(need)}")
+        }
+        if (fits && low) {
+            VSpace(6.dp)
+            Text("جهازك قرب يمتلي: ${gbText(free)} تكفي حلقة أو حلقتين بالكثير. فضّي مساحة قبل تنزّل موسم.", color = Color(0xFFF2C46B), style = MaterialTheme.typography.labelMedium)
         }
         if (!fits) {
             VSpace(6.dp)
