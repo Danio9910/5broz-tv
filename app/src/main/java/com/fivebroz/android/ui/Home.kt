@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -322,7 +324,7 @@ private fun PhoneHome(
         // scrolled: only a thin shade behind the clock and battery, never a bar
         val tintNow by androidx.compose.runtime.rememberUpdatedState(if (kids) Color(0xFF1E2448) else amb)
         Box(
-            Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+            Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
                 .drawBehind { val v = solid; if (v > 0f) drawRect(Brush.verticalGradient(listOf(tintNow.copy(alpha = 0.92f * v), tintNow.copy(alpha = 0.55f * v)))) },
         )
         if (picking && home != null) WhatToWatch(home, resume, onOpen) { picking = false }
