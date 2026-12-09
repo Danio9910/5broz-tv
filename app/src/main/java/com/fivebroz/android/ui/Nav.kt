@@ -619,7 +619,8 @@ fun PhoneHeader(
     onLogoLong: (() -> Unit)? = null,
     newDot: Boolean = false,
 ) {
-    val fade = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
+    // gone before it reaches the clock and battery: it never slides under them
+    val fade = with(androidx.compose.ui.platform.LocalDensity.current) { 34.dp.toPx() }
     Box(
         Modifier
             .fillMaxWidth()
