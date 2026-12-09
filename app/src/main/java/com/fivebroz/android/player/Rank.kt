@@ -231,6 +231,7 @@ fun facts(s: Stream): Facts {
     }
     val first = s.title.lineSequence().firstOrNull()?.lowercase() ?: ""
     val pack = Regex("""\b(complete|collection|season\s*\d+|seasons?)\b|\bs\d{2}\b(?!\s*e\d)|\bs\d{1,2}\s*-\s*s?\d{1,2}\b""").containsMatchIn(first) &&
-        !Regex("""\bs\d{1,2}\s*e\d{1,3}\b""").containsMatchIn(first)
+        // the file you get is one episode (a pack torrent still plays just that one): not a pack to you
+        !Regex("""\bs\d{1,2}\s*e\d{1,3}\b|\b\d{1,2}x\d{2}\b""").containsMatchIn(low)
     return Facts(audio.toList(), arabicDub, multi, subs, origin, cam, sound, codec, pack, raw)
 }
