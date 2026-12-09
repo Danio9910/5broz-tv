@@ -775,7 +775,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val out = mutableListOf(
             SubOption("بدون ترجمة", off && userSubId == null) {
                 leaveUserSub()
-                com.fivebroz.android.data.Prefs.subLang = "off"
+                sessionLang = "off"
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, true).build()
             },
@@ -785,7 +785,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             val label = f.label ?: f.language?.let { if (it.startsWith("ar")) "العربية" else it } ?: "ترجمة ${i + 1}"
             out += SubOption(label, !off && userSubId == null && g.isSelected && g.mediaTrackGroup != refGroup) {
                 leaveUserSub()
-                com.fivebroz.android.data.Prefs.subLang = if (f.language?.startsWith("en") == true) "en" else "ar"
+                sessionLang = if (f.language?.startsWith("en") == true) "en" else "ar"
                 if (!chooseText(p, g.mediaTrackGroup)) {
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false)
@@ -884,14 +884,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun chooseSubtitle(f: SubFile?) {
         val p = player ?: return
         if (f != null && p.trackSelectionParameters.disabledTrackTypes.contains(MC.TRACK_TYPE_TEXT)) {
-            com.fivebroz.android.data.Prefs.subLang = "ar"
+            sessionLang = "ar"
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false).build()
         }
         if (f == null) {
             leaveUserSub()
             choiceKey = null
             primaryFile = null
-            com.fivebroz.android.data.Prefs.subLang = "off"
+            sessionLang = "off"
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, true).build()
             subClock.set(null, null)
             return
@@ -1547,7 +1547,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             Net.client.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build(),
         ).setDefaultRequestProperties(headers)
         // Start with the subtitle choice this profile made last time.
-        val lang = com.fivebroz.android.data.Prefs.subLang
+        val lang = sessionLang
         val selector = DefaultTrackSelector(this).apply {
             setParameters(
                 buildUponParameters()
@@ -1672,6 +1672,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private var subs: List<Subtitle> = emptyList()
+    /** The subtitle language for this video: the one set in Settings, until changed while watching (this video only). */
+    private var sessionLang: String = com.fivebroz.android.data.Prefs.subLang
+    /** Said once per video when the chosen language isn't there. */
+    private var subToldFor: String? = null
 
     // ---- subtitle AutoSync ----
     private var subPrimary: Subtitle? = null
@@ -1703,7 +1707,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             if (list.isEmpty() || currentUrl != url) return@launch
             val matched = list.filter { it.hash }
             val merged = (list + subs).distinctBy { it.url }
-            val primary = SubSync.best(merged, file) { it.isArabic }
+            val en = sessionLang == "en"
+            val primary = SubSync.best(merged, file) { if (en) it.isEnglish else it.isArabic }
             val ref = (matched.firstOrNull { it.isEnglish } ?: matched.firstOrNull())?.url
             Log.i("5broz", "autosync matched=${matched.size} primary=${primary?.url?.takeLast(12)} hashMatched=${primary?.hash} ref=${ref != null}")
             val changed = primary?.url != subPrimary?.url || (ref != subRef && primary?.hash != true)
@@ -1715,12 +1720,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             // used to black the screen for up to a minute on a torrent).
             val pickedByHand = choiceKey != null && primaryFile?.url != subPrimary?.url
             if (primary == null || pickedByHand || userSubId == "hear" || (userSubId != null && userSubId != "ext")) return@launch
-            if (com.fivebroz.android.data.Prefs.subLang == "off") return@launch
+            if (sessionLang == "off") return@launch
             val how = if (primary.hash) " — مطابقة لهذا الملف" else if (subRef != null) " — مضبوطة تلقائياً" else ""
             val before = Triple(primaryFile, choiceKey, userSubId)
-            primaryFile = SubFile("u:" + primary.url, "العربية$how", emptyList(), url = primary.url)
+            primaryFile = SubFile("u:" + primary.url, (if (en) "English" else "العربية") + how, emptyList(), url = primary.url)
             choiceKey = primaryFile!!.key
-            if (com.fivebroz.android.data.Prefs.subSecond && secondFile == null) {
+            if (!en && com.fivebroz.android.data.Prefs.subSecond && secondFile == null) {
                 SubSync.best(merged, file) { it.isEnglish }?.let { secondFile = SubFile("u:" + it.url, "English", emptyList(), url = it.url) }
             }
             // the words already on screen stay until the new file is in; if it won't come, they simply stay
@@ -1729,6 +1734,33 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
         }
     }
+
+    /** The language set in Settings isn't there for this video: one short notice on screen, with a way to change. */
+    private fun tellSubs(list: List<Subtitle>) {
+        val lang = sessionLang
+        if (lang == "off" || subToldFor == args.videoId || userSubId != null || intent.getStringExtra("testSub") != null) return
+        subToldFor = args.videoId
+        val auto = list.filter { it.source != "SubDL" }
+        val p = player
+        fun inFile(code: String) = p?.currentTracks?.groups?.any { g -> g.type == MC.TRACK_TYPE_TEXT && g.getTrackFormat(0).language?.startsWith(code) == true && subUrlByLabel[g.getTrackFormat(0).label] == null } == true
+        val local = com.fivebroz.android.data.Offline.fileFor(this, args.videoId)?.let { com.fivebroz.android.data.Offline.subsFor(it) }.orEmpty()
+        val hasAr = auto.any { it.isArabic } || inFile("ar") || local.any { it.name.endsWith(".ara.vtt") }
+        val hasEn = auto.any { it.isEnglish } || inFile("en") || local.any { it.name.endsWith(".eng.vtt") }
+        val what = if (args.type == "series") "لهالحلقة" else "لهالفيلم"
+        val text = when {
+            lang == "ar" && hasAr -> return
+            lang == "en" && hasEn -> return
+            lang == "ar" && hasEn && translateOk -> "ما فيه ترجمة عربية $what، شغّلنا ترجمة آلية من الإنجليزي"
+            lang == "ar" && hasEn -> "ما فيه ترجمة عربية $what، شغّلنا الإنجليزي"
+            lang == "en" && hasAr -> "No English subtitles here, Arabic is on"
+            else -> "ما فيه ترجمة $what"
+        }
+        Log.i("5broz", "subnotice lang=$lang ar=$hasAr en=$hasEn")
+        ui.subNotice = text
+        subNoticeJob?.cancel()
+        subNoticeJob = lifecycleScope.launch { delay(if (isTv) 6000 else 4500); ui.subNotice = null }
+    }
+    private var subNoticeJob: Job? = null
 
     private var noteJob: Job? = null
     /** Says quietly, in a corner, that something was done for you. */
@@ -1784,6 +1816,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             Log.i("5broz", "introdb $vid intro=${s?.intro} recap=${s?.recap} outro=${s?.outro}")
         }
         lifecycleScope.launch { Api.health()?.let { translateOk = it.translate; transcribeOk = it.transcribe } }
+        sessionLang = com.fivebroz.android.data.Prefs.subLang
         userSubId = null
         choiceKey = null
         primaryFile = null
@@ -1801,6 +1834,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         if (com.fivebroz.android.BuildConfig.DEBUG && intent.getBooleanExtra("testHear", false)) {
             lifecycleScope.launch { delay(7000); transcribeOk = true; startHearing() }
+        }
+        val tellVid = args.videoId
+        lifecycleScope.launch {
+            // once the film is on screen: say if the language set in Settings isn't there
+            while (subsAsync == null) delay(200)
+            val list = runCatching { subsAsync?.await() }.getOrNull().orEmpty()
+            var waited = 0
+            while ((player?.isPlaying != true) && waited < 90_000) { delay(500); waited += 500 }
+            if (args.videoId == tellVid) tellSubs(list)
         }
         beginJob = lifecycleScope.launch {
             subsAsync = async { runCatching { Api.subtitles(args.type, args.videoId) }.getOrDefault(emptyList()) }
@@ -2185,7 +2227,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             add(Api.subtitleProxy(english.url, 0f, ref.takeIf { !english.hash }, translate = true), "ar", "العربية (ترجمة آلية)", true)
         }
         subs.filter { it.isArabic && it.url != primary?.url }.take(3).forEachIndexed { i, sb ->
-            add(Api.subtitleProxy(sb.url, 0f, ref.takeIf { !sb.hash }), "ar", "العربية ${i + 2}${if (sb.hash) " ✓" else release(sb)}", false)
+            // SubDL only by hand: its files often fail, so the player never picks them on its own
+            val byHand = sb.source == "SubDL"
+            add(Api.subtitleProxy(sb.url, 0f, ref.takeIf { !sb.hash }), if (byHand) "und" else "ar", "العربية ${i + 2}${if (byHand) " · SubDL" else if (sb.hash) " ✓" else release(sb)}", false)
         }
         subs.filter { it.isEnglish }.sortedByDescending { it.hash }.take(2).forEachIndexed { i, sb ->
             add(Api.subtitleProxy(sb.url, 0f, ref.takeIf { !sb.hash }), "en", "English${if (sb.hash) " ✓" else release(sb)}", primary == null && !translateOk && i == 0)
@@ -2258,8 +2302,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     /** Subtitles from the waiting screen: Arabic, English, none, in turn; applied right away. */
     private fun cycleSubLang() {
-        val next = when (com.fivebroz.android.data.Prefs.subLang) { "ar" -> "en"; "en" -> "off"; else -> "ar" }
-        com.fivebroz.android.data.Prefs.subLang = next
+        val next = when (sessionLang) { "ar" -> "en"; "en" -> "off"; else -> "ar" }
+        sessionLang = next
         player?.let { p ->
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, next == "off")
@@ -2609,7 +2653,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)),
                 ) {
                     // re-read when one changes
-                    val sub = remember(loadPrefs) { when (com.fivebroz.android.data.Prefs.subLang) { "en" -> "الإنجليزية"; "off" -> "بدون"; else -> "العربية" } }
+                    val sub = remember(loadPrefs) { when (sessionLang) { "en" -> "الإنجليزية"; "off" -> "بدون"; else -> "العربية" } }
                     val audio = remember(loadPrefs) { if (com.fivebroz.android.data.Prefs.audioLang(args.metaId) == "ar") "العربي" else "الأصلي" }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         WaitChoice("الترجمة: $sub") { cycleSubLang() }

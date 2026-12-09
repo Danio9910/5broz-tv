@@ -2,6 +2,7 @@ package com.fivebroz.android.player
 
 import com.fivebroz.android.ui.glass
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
@@ -97,6 +98,8 @@ class PlayerUi {
     var flash by mutableStateOf<String?>(null)
     /** A small, quiet line in the corner (things done for you, not asking anything). */
     var note by mutableStateOf<String?>(null)
+    /** The subtitle language set in Settings isn't there for this video (a few seconds, with «غيّر»). */
+    var subNotice by mutableStateOf<String?>(null)
     var subsOpen by mutableStateOf(false)
     /** Picking the line being said, to fix the subtitle timing by ear. */
     var syncOpen by mutableStateOf(false)
@@ -278,6 +281,28 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             ) {
                 com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Check, 14.dp, C.Gold)
                 Text(ui.note ?: "", color = C.Paper.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        AnimatedVisibility(
+            ui.subNotice != null,
+            Modifier.align(Alignment.TopCenter).padding(top = if (isTv) 40.dp else 24.dp, start = 16.dp, end = 16.dp),
+            enter = fadeIn(tween(220)), exit = fadeOut(tween(400)),
+        ) {
+            val tv = isTv
+            Row(
+                Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(50))
+                    .padding(start = 18.dp, end = if (tv) 18.dp else 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                com.fivebroz.android.ui.Ic(com.fivebroz.android.ui.Icons.Subtitles, if (tv) 22.dp else 16.dp, C.Paper.copy(alpha = 0.85f))
+                Text(ui.subNotice ?: "", color = C.Paper, style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge)
+                if (!tv) Text(
+                    "غيّر",
+                    Modifier.clip(RoundedCornerShape(50)).clickable { ui.subNotice = null; ui.subsOpen = true }
+                        .background(C.Paper.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 7.dp),
+                    color = C.Paper, style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
         ui.flash?.let { f ->

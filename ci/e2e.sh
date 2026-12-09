@@ -326,6 +326,12 @@ for f in ref.mkv noref.mp4; do
   sleep 140; shot 15-autosync-${f%%.*}
   { echo "=== $f (expected about -2.5 s)"; adb logcat -d -s 5broz:V | grep -iE "autosync|subclock|TIMING begin|player error"; } >> $OUT/autosync.txt
 done
+# A film with no subtitles at all: a short notice on screen once it plays, with «غيّر».
+adb shell am force-stop $PKG; adb logcat -c
+adb shell "am start -a android.intent.action.VIEW -d 'fivebroz://test-play?id=nosubs&url=file%3A%2F%2F%2Fdata%2Flocal%2Ftmp%2Fnoref.mp4' $PKG"
+for k in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 2; adb logcat -d -s 5broz:V | grep -q subnotice && break; done
+sleep 1; shot 15c-no-subs-notice
+{ echo "=== no subtitles (expected a notice)"; adb logcat -d -s 5broz:V | grep -iE "subnotice|player error"; } >> $OUT/autosync.txt
 # A subtitle file added from the device: old Arabic Windows encoding, 2.5 s late.
 adb push $A/ar1256.srt /data/local/tmp/ > /dev/null; adb shell chmod 644 /data/local/tmp/ar1256.srt
 adb shell am force-stop $PKG; adb logcat -c

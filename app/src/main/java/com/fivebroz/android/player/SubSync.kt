@@ -64,5 +64,6 @@ object SubSync {
 
     /** The subtitle to show in a language: one made for this file, else the closest release name. */
     fun best(list: List<Subtitle>, filename: String?, pick: (Subtitle) -> Boolean): Subtitle? =
-        list.filter(pick).maxWithOrNull(compareBy<Subtitle>({ it.hash }, { nameScore(it, filename) }))
+        // SubDL is never picked by itself (most failing subtitles came from it); it stays in the list to choose by hand
+        list.filter { it.source != "SubDL" && pick(it) }.maxWithOrNull(compareBy<Subtitle>({ it.hash }, { nameScore(it, filename) }))
 }

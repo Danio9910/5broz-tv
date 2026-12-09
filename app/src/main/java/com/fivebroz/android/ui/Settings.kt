@@ -152,7 +152,13 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
-            Section("الترجمة", "تُطبّق في كل الأفلام. التوقيت يُضبط تلقائياً، ويُحفظ أي تعديل يدوي لكل فيديو.") {
+            Section("الترجمة", "اللغة اللي تختارها تشتغل مع كل فيلم ومسلسل. لو غيّرتها وقت المشاهدة تتغيّر لهالفيلم بس. وإذا ما توفرت، تطلع لك رسالة على الشاشة.") {
+                FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
+                    listOf("عربي" to "ar", "إنجليزي" to "en", "بدون ترجمة" to "off").forEach { (l, v) ->
+                        Choice(l, Prefs.subLang == v) { Prefs.subLang = v; changed() }
+                    }
+                }
+                VSpace(14.dp)
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
                     Choice("أبيض", Prefs.subColor == "white") { Prefs.subColor = "white"; changed() }
                     Choice("أصفر", Prefs.subColor == "yellow") { Prefs.subColor = "yellow"; changed() }
