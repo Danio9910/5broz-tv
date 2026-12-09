@@ -62,8 +62,43 @@ object StreamPrefetch {
             com.fivebroz.android.Problems.report("wrong_episode", videoId, "", "${r.file ?: "?"} for $videoId")
             return false
         }
-        r.url?.let { resolved[url] = it to System.currentTimeMillis() }
+        r.url?.let { resolved[url] = it to System.currentTimeMillis(); warmSpot(url, it, videoId) }
         return true
+    }
+
+    private val warmed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun warmedFor(url: String) = url in warmed || resolvedFor(url)?.let { it in warmed } == true
+
+    /**
+     * Carrying on from the middle: fetch now the bits a resume needs — the end of the file (where an
+     * MKV keeps its index) and the place you stopped — so the server has them at hand and the
+     * connection is already open when play is pressed.
+     */
+    private val hints = java.util.concurrent.ConcurrentHashMap<String, Float>()
+    /** Where you stopped in a video, as a share of it (the title page knows it, from any device). */
+    fun hint(videoId: String, fraction: Float) { if (fraction in 0.01f..0.95f) hints[videoId] = fraction }
+
+    private fun warmSpot(hidden: String, file: String, videoId: String) {
+        val local = com.fivebroz.android.data.Prefs.localResume(videoId)
+        val frac = hints[videoId]?.toDouble() ?: local?.let { (p, d) -> if (d > 0 && p >= 30 && p < d * 0.95) p.toDouble() / d else null } ?: return
+        val pos = (frac * 1000).toLong(); val dur = 1000L
+        scope.launch {
+            runCatching {
+                val c = com.fivebroz.android.data.Net.client
+                fun get(range: String, keep: Int): Long? =
+                    c.newCall(okhttp3.Request.Builder().url(file).header("Range", "bytes=$range").build()).execute().use { r ->
+                        val total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                        r.body?.byteStream()?.let { inp -> val buf = ByteArray(64 * 1024); var got = 0; while (got < keep) { val n = inp.read(buf); if (n < 0) break; got += n } }
+                        total
+                    }
+                val total = get("0-1", 2) ?: return@launch
+                if (file.substringAfterLast('.').lowercase().startsWith("mkv")) get("${(total - 2_000_000).coerceAtLeast(0)}-", 2_000_000)
+                val at = (total * (pos.toDouble() / dur)).toLong()
+                get("${(at - 1_500_000).coerceAtLeast(0)}-", 3_000_000)
+                warmed += hidden; warmed += file
+                Log.i("5broz", "resume spot fetched ahead for $videoId (${pos}s of ${dur}s)")
+            }
+        }
     }
 
     /** [warmList] once the remote has rested on it (scrolling past episodes asks for nothing). */

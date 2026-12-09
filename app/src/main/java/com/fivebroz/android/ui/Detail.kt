@@ -207,6 +207,8 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
             val r = Db.continueWatching().firstOrNull { it.item.id == d.base.id }
             resumeVideo = r?.videoId
             resumeProgress = r?.progress ?: 0f
+            // where you stopped (from any device): the player's file is fetched there ahead
+            r?.videoId?.let { v -> com.fivebroz.android.player.StreamPrefetch.hint(v, r.progress) }
         }
     }
     LaunchedEffect(detail) { detail?.let { refresh(it) } }

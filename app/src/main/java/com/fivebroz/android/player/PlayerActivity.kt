@@ -346,9 +346,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         StreamPrefetch.warm(this@PlayerActivity, args.type, args.queueIds[0])
                     }
                     // a minute into an episode, the next one gets ready at Real-Debrid
-                    if (!nextPrepared && args.queueIds.isNotEmpty() && ui.position > 60_000) {
+                    if (!nextPrepared && args.queueIds.isNotEmpty() && ui.position > 20_000) {
                         nextPrepared = true
-                        lifecycleScope.launch { Api.prepare(args.type, args.queueIds[0]) }
+                        lifecycleScope.launch {
+                            // this one came from a torrent (Debrid didn't have it): ask Debrid for it (its season pack, usually)
+                            if (currentKey?.contains("://") == false) Api.prepare(args.type, args.videoId)
+                            args.queueIds.take(2).forEach { Api.prepare(args.type, it) }
+                        }
                     }
                     if (autoPipFor != ui.playing) {
                         autoPipFor = ui.playing
@@ -1642,7 +1646,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         if (p !== player) return
                         if (state == Player.STATE_READY) {
                             Log.i("5broz", "PLAYER READY pos=${p.currentPosition} TIMING tap-to-picture ${System.currentTimeMillis() - launchedAt} ms")
-                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + (traceNote ?: (Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary())) })
+                            // a direct link: note the kind of file and whether its spot was fetched ahead, to see what keeps a resume slow
+                            val directNote = currentKey?.takeIf { it.contains("://") }?.let {
+                                val ext = (currentFile ?: "").substringAfterLast('.', "").lowercase().take(5)
+                                "direct $ext" + (if (p.currentPosition > 30_000) " resume" else "") + (if (StreamPrefetch.warmedFor(it)) " warmed" else "")
+                            }
+                            PlayTiming.finish(this@PlayerActivity, isTv, "ok", currentKey?.let { !it.contains("://") }, currentKey?.takeIf { !it.contains("://") }?.let { "${currentTitle.take(70)} | " + (traceNote ?: (Torrents.get(this@PlayerActivity).raceSummary + " | " + Torrents.get(this@PlayerActivity).playSummary())) } ?: directNote)
+                            p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
                         }
                         // the waiting screen melts into the first frame (onRenderedFirstFrame);
                         // this is only the fallback if that frame never reports
@@ -2225,7 +2235,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         usedResolved = if (direct != null) url else null
         if (direct != null) Log.i("5broz", "TIMING opening a link resolved ahead")
         p.setMediaItem(buildItem(direct ?: url))
-        if (positionSec > 30) p.seekTo(positionSec * 1000)
+        // carrying on from the middle: start at the nearest frame the file can begin from just before
+        // that point (a second or two earlier), instead of decoding up to the exact spot first
+        if (positionSec > 30) {
+            p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.PREVIOUS_SYNC)
+            p.seekTo(positionSec * 1000)
+        }
         p.playWhenReady = true
         p.prepare()
         startedAt = System.currentTimeMillis()
