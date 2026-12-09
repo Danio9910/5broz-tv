@@ -142,3 +142,95 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
 
 fun rank(list: List<Stream>, isTv: Boolean): List<StreamInfo> =
     list.map { describe(it, isTv) }.sortedByDescending { it.score }
+
+/** What a source's own text says about the file, read once for the picker. */
+data class Facts(
+    /** audio languages, as codes, in the order they show (ara, eng, fre…) */
+    val audio: List<String>,
+    val arabicDub: Boolean,
+    val multiAudio: Boolean,
+    /** subtitles inside the file: "eng", "multi" or null */
+    val subs: String?,
+    /** "بلوراي" / "ويب" / "تلفزيون" / "ريمكس" / "كام" */
+    val origin: String?,
+    val cam: Boolean,
+    /** "أتموس" / "7.1" / "5.1" / "ستيريو" */
+    val sound: String?,
+    /** "HEVC" / "AV1" / "H.264" */
+    val codec: String?,
+    val pack: Boolean,
+    /** the addon's whole text, for «التفاصيل» */
+    val raw: String,
+)
+
+private val FLAG_LANG = mapOf(
+    "🇸🇦" to "ara", "🇪🇬" to "ara", "🇦🇪" to "ara", "🇰🇼" to "ara", "🇯🇴" to "ara", "🇱🇧" to "ara", "🇸🇾" to "ara", "🇲🇦" to "ara",
+    "🇩🇿" to "ara", "🇹🇳" to "ara", "🇶🇦" to "ara", "🇧🇭" to "ara", "🇴🇲" to "ara", "🇮🇶" to "ara",
+    "🇬🇧" to "eng", "🇺🇸" to "eng", "🇫🇷" to "fre", "🇪🇸" to "spa", "🇲🇽" to "spa", "🇮🇹" to "ita", "🇩🇪" to "ger",
+    "🇷🇺" to "rus", "🇵🇹" to "por", "🇧🇷" to "por", "🇯🇵" to "jpn", "🇰🇷" to "kor", "🇨🇳" to "chi", "🇹🇼" to "chi",
+    "🇮🇳" to "hin", "🇹🇷" to "tur", "🇵🇱" to "pol", "🇳🇱" to "dut", "🇺🇦" to "ukr", "🇮🇷" to "per", "🇬🇷" to "ell",
+    "🇸🇪" to "swe", "🇩🇰" to "dan", "🇳🇴" to "nor", "🇫🇮" to "fin", "🇨🇿" to "cze", "🇭🇺" to "hun", "🇷🇴" to "rum", "🇮🇱" to "heb",
+    "🇹🇭" to "tha", "🇻🇳" to "vie", "🇮🇩" to "ind",
+)
+private val WORD_LANG = listOf(
+    Regex("""\b(arabic|arab)\b|عربي|مدبلج""") to "ara",
+    Regex("""\b(french|vff|vfq|vf|truefrench)\b""") to "fre",
+    Regex("""\b(ita|italian)\b""") to "ita",
+    Regex("""\b(spanish|castellano|latino|esp)\b""") to "spa",
+    Regex("""\b(german|ger|deutsch)\b""") to "ger",
+    Regex("""\b(rus|russian)\b""") to "rus",
+    Regex("""\b(hindi|hin)\b""") to "hin",
+    Regex("""\b(tamil|telugu)\b""") to "hin",
+    Regex("""\b(turkish|tur)\b""") to "tur",
+    Regex("""\b(pol|polish|lektor)\b""") to "pol",
+    Regex("""\b(japanese|jap)\b""") to "jpn",
+    Regex("""\b(korean|kor)\b""") to "kor",
+    Regex("""\b(portuguese|dublado)\b""") to "por",
+)
+
+fun facts(s: Stream): Facts {
+    val raw = listOf(s.name, s.title, s.filename ?: "").filter { it.isNotBlank() }.joinToString("\n")
+    val low = raw.lowercase()
+    val audio = LinkedHashSet<String>()
+    Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}").findAll(raw).forEach { m -> FLAG_LANG[m.value]?.let { audio += it } }
+    WORD_LANG.forEach { (re, code) -> if (re.containsMatchIn(low)) audio += code }
+    val english = Regex("""\b(eng|english)\b""").containsMatchIn(low)
+    // "EN-SUB"/"ESub" are English subtitles, not English sound
+    val engSubsOnly = Regex("""\b(en-?subs?|esubs?|eng[ .-]?subs?)\b""").containsMatchIn(low)
+    if (english && !engSubsOnly) audio += "eng"
+    val multi = Regex("""\b(dual|multi|multi[ .-]?audio|dual[ .-]?audio)\b""").containsMatchIn(low) || audio.size >= 2
+    // dubbed into Arabic only when the text says so; Arabic sound alone may be an Arabic original
+    val arabicDub = "ara" in audio && Regex("""\b(dub|dubbed|dubs)\b|مدبلج""").containsMatchIn(low)
+    val subs = when {
+        Regex("""\b(multi[ .-]?subs?|msubs?|subs?[ .-]?multi)\b""").containsMatchIn(low) -> "multi"
+        engSubsOnly || Regex("""\b(subbed|hardsub|softsub|subs)\b""").containsMatchIn(low) -> "eng"
+        else -> null
+    }
+    val cam = Regex("""\b(cam|camrip|hdcam|ts|hdts|telesync|tc|telecine)\b""").containsMatchIn(low)
+    val origin = when {
+        cam -> "كام"
+        "remux" in low -> "ريمكس"
+        Regex("""\b(blu-?ray|bdrip|brrip|bd)\b""").containsMatchIn(low) -> "بلوراي"
+        Regex("""\b(web-?dl|webrip|web|amzn|nf|dsnp|hmax|atvp)\b""").containsMatchIn(low) -> "ويب"
+        Regex("""\b(hdtv|pdtv|dvb)\b""").containsMatchIn(low) -> "تلفزيون"
+        Regex("""\b(dvdrip|dvd)\b""").containsMatchIn(low) -> "DVD"
+        else -> null
+    }
+    val sound = when {
+        "atmos" in low -> "أتموس"
+        Regex("""\b7[ .]1\b""").containsMatchIn(low) -> "7.1"
+        Regex("""\b5[ .]1\b|\bddp?5|\bac3\b|\beac3\b|\bdts\b""").containsMatchIn(low) -> "5.1"
+        Regex("""\b2[ .]0\b|\baac\b|\bstereo\b""").containsMatchIn(low) -> "ستيريو"
+        else -> null
+    }
+    val codec = when {
+        Regex("""\b(x265|h\.?265|hevc)\b""").containsMatchIn(low) -> "HEVC"
+        Regex("""\bav1\b""").containsMatchIn(low) -> "AV1"
+        Regex("""\b(x264|h\.?264|avc)\b""").containsMatchIn(low) -> "H.264"
+        else -> null
+    }
+    val first = s.title.lineSequence().firstOrNull()?.lowercase() ?: ""
+    val pack = Regex("""\b(complete|collection|season\s*\d+|seasons?)\b|\bs\d{2}\b(?!\s*e\d)|\bs\d{1,2}\s*-\s*s?\d{1,2}\b""").containsMatchIn(first) &&
+        !Regex("""\bs\d{1,2}\s*e\d{1,3}\b""").containsMatchIn(first)
+    return Facts(audio.toList(), arabicDub, multi, subs, origin, cam, sound, codec, pack, raw)
+}

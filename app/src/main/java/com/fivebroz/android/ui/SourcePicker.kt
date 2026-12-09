@@ -61,7 +61,15 @@ fun SourcePicker(
     var q by remember(list) { mutableStateOf<String?>(null) }
     var picked by remember(list) { mutableStateOf(list.firstOrNull()) }
     var langs by remember(subLangs) { mutableStateOf(setOfNotNull(subLangs.firstOrNull { it == "ara" } ?: subLangs.firstOrNull())) }
-    val shown = if (q == null) list else list.filter { qBucket(it) == q }
+    val facts = remember(list) { list.associateWith { com.fivebroz.android.player.facts(it.stream) } }
+    // the sound languages present, most common first (Arabic always first when there)
+    val audioLangs = remember(list) {
+        facts.values.flatMap { it.audio }.groupingBy { it }.eachCount().entries
+            .sortedWith(compareBy<Map.Entry<String, Int>>({ if (it.key == "ara") 0 else 1 }, { -it.value })).map { it.key }.take(5)
+    }
+    var lang by remember(list) { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf<StreamInfo?>(null) }
+    val shown = list.filter { (q == null || qBucket(it) == q) && (lang == null || lang in facts[it]!!.audio) }
     val best = shown.firstOrNull()
     var opened by remember { mutableStateOf(setOf<String>()) }
     var allLangs by remember { mutableStateOf(false) }
@@ -82,6 +90,19 @@ fun SourcePicker(
             Segment("الكل", list.size, q == null, Modifier.weight(1f)) { q = null }
             qualities.forEach { x -> Segment(if (x == "SD") "أقل" else x, list.count { qBucket(it) == x }, q == x, Modifier.weight(1f)) { q = x } }
         }
+        // the sound: which languages the files say they carry
+        if (audioLangs.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = pad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item("all") { LangChip("كل اللغات", lang == null) { lang = null } }
+                audioLangs.forEach { l ->
+                    item(l) { LangChip("${flagOf(l)} ${langName(l)} · ${list.count { l in facts[it]!!.audio }}", lang == l) { lang = if (lang == l) null else l } }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         LazyColumn(
@@ -92,7 +113,7 @@ fun SourcePicker(
             if (best != null) {
                 item("h-best") { Heading("الأنسب لك", null) }
                 item("best") {
-                    SourceCard(best, top = true, fr = fr, chosen = onDownload != null && picked == best, select = onDownload != null) {
+                    SourceCard(best, facts[best]!!, top = true, fr = fr, chosen = onDownload != null && picked == best, select = onDownload != null, onDetails = { details = best }) {
                         if (onDownload != null) picked = best else onPlay?.invoke(best.stream)
                     }
                 }
@@ -102,7 +123,7 @@ fun SourcePicker(
                 val all = name in opened
                 (if (all) items else items.take(6)).forEach { s ->
                     item("${name}-${s.stream.url ?: s.stream.infoHash}-${s.stream.fileIdx}-${s.stream.filename}") {
-                        SourceCard(s, top = false, fr = null, chosen = onDownload != null && picked == s, select = onDownload != null) {
+                        SourceCard(s, facts[s]!!, top = false, fr = null, chosen = onDownload != null && picked == s, select = onDownload != null, onDetails = { details = s }) {
                             if (onDownload != null) picked = s else onPlay?.invoke(s.stream)
                         }
                     }
@@ -117,7 +138,7 @@ fun SourcePicker(
                     }
                 }
             }
-            if (shown.isEmpty()) item("none") { Text("ما فيه مصادر بهالجودة.", color = C.Muted, modifier = Modifier.padding(vertical = 12.dp)) }
+            if (shown.isEmpty()) item("none") { Text("ما فيه مصادر بهالاختيار.", color = C.Muted, modifier = Modifier.padding(vertical = 12.dp)) }
         }
 
         // download: which subtitles go with it, and the button with the size
@@ -159,7 +180,65 @@ fun SourcePicker(
                 Modifier.padding(horizontal = pad).fillMaxWidth().alpha(if (fits) 1f else 0.45f), fill = true,
             )
         }
+        details?.let { d -> SourceDetails(d, facts[d]!!) { details = null } }
     }
+}
+
+/** A long press on a file: everything its addon says about it, as it says it. */
+@Composable
+private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp)) {
+            Text("تفاصيل الملف", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            fun line(k: String, v: String?) = v?.let { k to it }
+            val rows = listOfNotNull(
+                line("الإضافة", s.stream.source.ifBlank { null }),
+                line("الجودة", s.quality + if (s.hdr) " · HDR" else ""),
+                line("الحجم", s.size?.let { "\u2066$it\u2069" }),
+                line("الصوت", if (f.audio.isEmpty()) "غير مذكور" else f.audio.joinToString("، ") { "${flagOf(it)} ${langName(it)}" } + if (f.arabicDub) " · مدبلج" else ""),
+                line("الترجمة داخل الملف", when (f.subs) { "multi" -> "بأكثر من لغة"; "eng" -> "إنجليزية"; else -> "غير مذكورة" }),
+                line("المصدر", f.origin),
+                line("الصوت المحيطي", f.sound),
+                line("الترميز", f.codec),
+                line("حزمة", if (f.pack) "الموسم أو المسلسل كامل في ملف واحد" else null),
+                line("المشاركون", s.seeders?.toString()),
+            )
+            rows.forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text(k, color = C.Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(120.dp))
+                    Text(v, color = C.Paper, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("النص كما كتبته الإضافة", color = C.Muted, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                f.raw, Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(12.dp)).padding(10.dp),
+                color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall,
+                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+            )
+            Spacer(Modifier.height(14.dp))
+            GoldButton("إغلاق", onClose, filled = false)
+        }
+    }
+}
+
+@Composable
+private fun LangChip(text: String, on: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, Modifier, RoundedCornerShape(50), lift = 1.03f) {
+        Text(
+            text, Modifier.background(if (on) C.Paper else C.Ink800, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
+            color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+        )
+    }
+}
+
+fun flagOf(code: String): String = when (code) {
+    "ara" -> "🇸🇦"; "eng" -> "🇬🇧"; "fre" -> "🇫🇷"; "spa" -> "🇪🇸"; "ita" -> "🇮🇹"; "ger" -> "🇩🇪"; "rus" -> "🇷🇺"; "por" -> "🇧🇷"
+    "jpn" -> "🇯🇵"; "kor" -> "🇰🇷"; "chi" -> "🇨🇳"; "hin" -> "🇮🇳"; "tur" -> "🇹🇷"; "pol" -> "🇵🇱"; "dut" -> "🇳🇱"; "ukr" -> "🇺🇦"
+    "per" -> "🇮🇷"; "ell" -> "🇬🇷"; "swe" -> "🇸🇪"; "dan" -> "🇩🇰"; "nor" -> "🇳🇴"; "fin" -> "🇫🇮"; "cze" -> "🇨🇿"; "hun" -> "🇭🇺"
+    "rum" -> "🇷🇴"; "heb" -> "🇮🇱"; "tha" -> "🇹🇭"; "vie" -> "🇻🇳"; "ind" -> "🇮🇩"; else -> "🏳️"
 }
 
 /** "4K" / "1080p" / "720p" / "SD" */
@@ -203,10 +282,10 @@ private fun badgeFor(s: StreamInfo): Badge = when {
 }
 
 @Composable
-private fun SourceCard(s: StreamInfo, top: Boolean, fr: FocusRequester?, chosen: Boolean, select: Boolean, onClick: () -> Unit) {
+private fun SourceCard(s: StreamInfo, facts: com.fivebroz.android.player.Facts, top: Boolean, fr: FocusRequester?, chosen: Boolean, select: Boolean, onDetails: () -> Unit, onClick: () -> Unit) {
     val b = badgeFor(s)
     val shape = RoundedCornerShape(16.dp)
-    Focusable(onClick, Modifier.fillMaxWidth(), shape, lift = 1.015f, focusRequester = fr, ring = false) { f ->
+    Focusable(onClick, Modifier.fillMaxWidth(), shape, lift = 1.015f, focusRequester = fr, ring = false, onLongClick = onDetails) { f ->
         Row(
             Modifier.fillMaxWidth()
                 .background(if (f) C.Ink600 else C.Ink800, shape)
@@ -232,12 +311,46 @@ private fun SourceCard(s: StreamInfo, top: Boolean, fr: FocusRequester?, chosen:
                     s.stream.filename ?: s.stream.title.lineSequence().firstOrNull() ?: s.stream.name,
                     color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                FactChips(facts)
                 if (top && s.stream.source.isNotBlank()) Text(s.stream.source, color = C.Gold.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
             Spacer(Modifier.width(10.dp))
             Text(
                 b.text, Modifier.background(b.bg, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
                 color = b.fg, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * What the file carries, in small chips: the sound's languages (Arabic dubbing first and plain),
+ * subtitles inside it, where it was taken from (a cinema recording warned), the sound, a heavy codec,
+ * a whole-season pack. Only what the addon says; nothing guessed.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FactChips(f: com.fivebroz.android.player.Facts) {
+    val green = Color(0xFF7BE39B)
+    val red = Color(0xFFFF8A8D)
+    val chips = buildList<Pair<String, Color>> {
+        if (f.arabicDub) add("🇸🇦 مدبلج عربي" to green)
+        else if ("ara" in f.audio) add("🇸🇦 صوت عربي" to green)
+        f.audio.filter { it != "ara" }.take(3).forEach { add("${flagOf(it)} ${langName(it)}" to C.Paper) }
+        if (f.audio.isEmpty()) add("اللغة غير مذكورة" to C.Muted)
+        if (f.multiAudio && f.audio.size < 2) add("أكثر من صوت" to C.Paper)
+        when (f.subs) { "multi" -> add("ترجمة مدمجة بلغات" to C.Paper); "eng" -> add("ترجمة إنجليزية مدمجة" to C.Paper) }
+        if (f.cam) add("⚠️ مصوّرة من السينما" to red) else f.origin?.let { add(it to C.Muted) }
+        f.sound?.let { add(it to C.Muted) }
+        if (f.codec == "HEVC" || f.codec == "AV1") add(f.codec to C.Muted)
+        if (f.pack) add("حزمة كاملة" to C.Muted)
+    }
+    if (chips.isEmpty()) return
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        chips.forEach { (t, c) ->
+            Text(
+                t, Modifier.background(c.copy(alpha = 0.10f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = c, style = MaterialTheme.typography.labelSmall, maxLines = 1,
             )
         }
     }

@@ -337,6 +337,9 @@ for k in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 3
 sleep 1; shot 18e-episode-list
 adb shell input tap $((W/2)) $((H*45/100)); sleep 2; shot 18f-episode-menu
 tap_text "اختيار المصدر"; sleep 16; shot 18g-episode-sources
+# a long press on the first file: all its addon says (sound languages, subtitles inside, where it was taken from)
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
+B=$(python3 ci/find.py /tmp/ui.xml "الأنسب لك"); if [ -n "$B" ]; then set -- $B; adb shell input swipe $((W/2)) $(($2+150)) $((W/2)) $(($2+150)) 900; sleep 2; shot 18g2-source-details; adb shell input keyevent 4; sleep 1; fi
 adb shell input keyevent 4; sleep 1
 # The download sheet: pick a file and the subtitles, the button says the size.
 adb shell input tap $((W/2)) $((H*45/100)); sleep 2
