@@ -215,8 +215,8 @@ private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, o
             Spacer(Modifier.height(4.dp))
             Text(
                 f.raw, Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(12.dp)).padding(10.dp),
-                color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall,
-                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                color = C.Paper.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             )
             Spacer(Modifier.height(14.dp))
             GoldButton("إغلاق", onClose, filled = false)
