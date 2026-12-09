@@ -326,6 +326,11 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
             VSpace(6.dp)
             Text("جهازك قرب يمتلي، الباقي يكفي حلقة أو حلقتين بالكثير. فضّي مساحة قبل تنزّل موسم.", color = Color(0xFFF2C46B), style = MaterialTheme.typography.labelMedium)
         }
+        // full or nearly: straight to the device's own storage screen to make room
+        if (low || !fits) {
+            VSpace(8.dp)
+            GoldButton("فضّي مساحة", { openStorage(ctx) }, filled = false, icon = Icons.Trash)
+        }
         if (!fits) {
             VSpace(6.dp)
             Text("المساحة ما تكفي. احذف شي من «التنزيلات» أو اختر جودة أقل.", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
@@ -567,4 +572,20 @@ fun TimeHint(need: Long?, modifier: Modifier = Modifier) {
         "يخلص تقريباً بعد ${leftText((need + queued) / speed).removePrefix("باقي ")} بسرعة نتك (${speedText(speed)})" + if (queued > 0) "، بعد اللي بالطابور" else "",
         modifier, color = C.Muted, style = MaterialTheme.typography.labelMedium,
     )
+}
+
+/**
+ * The device's own place to make room: the «free up space» screen where the phone has one (Files by
+ * Google, a Samsung's storage care), else the storage settings, else the settings.
+ */
+fun openStorage(ctx: android.content.Context) {
+    val tries = listOf(
+        android.content.Intent("android.os.storage.action.MANAGE_STORAGE"),
+        android.content.Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+    )
+    for (i in tries) {
+        val ok = runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        if (ok) return
+    }
 }
