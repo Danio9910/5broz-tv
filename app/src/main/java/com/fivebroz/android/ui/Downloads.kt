@@ -324,7 +324,7 @@ fun StorageBar(need: Long? = null, modifier: Modifier = Modifier) {
         }
         if (fits && low) {
             VSpace(6.dp)
-            Text("جهازك قرب يمتلي: ${gbText(free)} تكفي حلقة أو حلقتين بالكثير. فضّي مساحة قبل تنزّل موسم.", color = Color(0xFFF2C46B), style = MaterialTheme.typography.labelMedium)
+            Text("جهازك قرب يمتلي، الباقي يكفي حلقة أو حلقتين بالكثير. فضّي مساحة قبل تنزّل موسم.", color = Color(0xFFF2C46B), style = MaterialTheme.typography.labelMedium)
         }
         if (!fits) {
             VSpace(6.dp)
