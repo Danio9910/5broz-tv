@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,7 +103,7 @@ private fun top10Title(kids: Boolean, family: Boolean) = when {
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
+fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: () -> Unit) {
     val kids = Prefs.profileKids
     val family = kids || Prefs.profileFamily
     // Open instantly on what this device saw last time; the fresh page replaces it a moment later.
@@ -224,7 +225,7 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onProfile: () -> Unit) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { refreshing = true; attempt++ },
-        ) { PhoneHome(shown, resume, kids, family, onOpen, onProfile, tab, onTab, onRefresh = { refreshing = true; attempt++ }) }
+        ) { PhoneHome(shown, resume, kids, family, onOpen, onProfile, tab, onTab, onRefresh = { refreshing = true; attempt++ }, onGo = onGo) }
     }
 }
 
@@ -241,24 +242,11 @@ private fun PhoneHome(
     tab: String = "",
     onTab: ((String) -> Unit)? = null,
     onRefresh: () -> Unit = {},
+    onGo: (Tab) -> Unit = {},
 ) {
     val g = gutter()
     val list = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    // the kinds of home under the top bar: away while scrolling down, back as soon as you scroll up
-    var tabsShown by remember { mutableStateOf(true) }
-    LaunchedEffect(list) {
-        var last = 0
-        androidx.compose.runtime.snapshotFlow { list.firstVisibleItemIndex * 100_000 + list.firstVisibleItemScrollOffset }.collect { y ->
-            val d = y - last
-            last = y
-            when {
-                y < 40 -> tabsShown = true
-                d > 12 -> tabsShown = false
-                d < -12 -> tabsShown = true
-            }
-        }
-    }
     val tablet = LocalIsTablet.current
     val cfg = LocalConfiguration.current
     // Phones get a tall poster; tablets a wide cinematic banner.
@@ -266,6 +254,10 @@ private fun PhoneHome(
     // Edge to edge, and still short enough that "كمّل" peeks in below without scrolling.
     else minOf(cfg.screenWidthDp * 1.4f, cfg.screenHeightDp * 0.66f).dp
     val heroPx = with(LocalDensity.current) { heroH.toPx() }
+    // how far the top (wordmark, kind, picture) has gone up with the page
+    val hiddenPx by remember {
+        derivedStateOf { if (list.firstVisibleItemIndex > 0) 100_000f else list.firstVisibleItemScrollOffset.toFloat() }
+    }
     val solid by remember {
         derivedStateOf {
             if (list.firstVisibleItemIndex > 0) 1f
@@ -287,11 +279,12 @@ private fun PhoneHome(
             if (kids) drawRect(kidsSky) else drawRect(amb)
         },
     ) {
+        var picking by remember { mutableStateOf(false) }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             item("hero") {
                 Box {
                     if (home == null) Skeleton(Modifier.fillMaxWidth().height(heroH), RectShape)
-                    else if (resumeHero) ContinueHero(resume.first(), if (kids) C.Ink950 else amb, onTab != null)
+                    else if (resumeHero) ContinueHero(resume.first(), if (kids) C.Ink950 else amb, false)
                     else if (home.heroes.isNotEmpty()) PhoneHero(home.heroes, heroH, tablet, onOpen, if (kids) Color.Black else amb, kids) { heroItem = it }
                     else Spacer(Modifier.statusBarsPadding().height(110.dp))
                 }
@@ -300,12 +293,14 @@ private fun PhoneHome(
                 item("sk") { SkeletonRows(g) }
             } else {
                 item("health") { HealthNotice(g) }
+                item("pick") { PickCard(g) { picking = true } }
                 item("night") { MovieNightCard(g, onOpen) }
                 if (resumeHero) { if (resume.size > 1) item("resume") { ContinueRow(resume.drop(1), g, title = "وكمّل بعدها") } }
                 else if (resume.isNotEmpty()) item("resume") { ContinueRow(resume, g) }
                 if (MemberRecs.items.isNotEmpty() && tab.isBlank()) item("recs") { RecsRow(g, onOpen) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }
                 item("onthisday") { OnThisDayCard(g, onOpen) }
+                item("more") { MoreTiles(g, { onGo(Tab.Clips) }, { onGo(Tab.Tonight) }) }
                 if (home.top10.isNotEmpty()) item("top10") {
                     PosterRow(top10Title(kids, family), home.top10, onOpen, g, ranked = true)
                 }
@@ -317,17 +312,18 @@ private fun PhoneHome(
                 item("end") { VSpace(if (LocalIsTablet.current) 28.dp else BottomBarSpace) }
             }
         }
-        var picking by remember { mutableStateOf(false) }
-        val tintNow by androidx.compose.runtime.rememberUpdatedState(if (kids) Color(0xFF1E2448) else amb)
         PhoneHeader(
-            { solid }, onProfile,
-            onPick = if (home != null) ({ picking = true }) else null,
-            tint = { tintNow },
-            tabs = onTab?.let { t -> { PhoneTabs(tab, t, g) } },
-            tabsShown = tabsShown,
-            onLogo = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true },
-            onLogoLong = { scope.launch { list.animateScrollToItem(0) }; tabsShown = true; onRefresh() },
+            { hiddenPx }, onProfile,
+            kind = onTab?.let { t -> { KindPicker(tab, t) } },
+            onLogo = { scope.launch { list.animateScrollToItem(0) } },
+            onLogoLong = { scope.launch { list.animateScrollToItem(0) }; onRefresh() },
             newDot = NewEpisodes.items.isNotEmpty() || MemberRecs.items.isNotEmpty(),
+        )
+        // scrolled: only a thin shade behind the clock and battery, never a bar
+        val tintNow by androidx.compose.runtime.rememberUpdatedState(if (kids) Color(0xFF1E2448) else amb)
+        Box(
+            Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                .drawBehind { val v = solid; if (v > 0f) drawRect(Brush.verticalGradient(listOf(tintNow.copy(alpha = 0.92f * v), tintNow.copy(alpha = 0.55f * v)))) },
         )
         if (picking && home != null) WhatToWatch(home, resume, onOpen) { picking = false }
         if (home != null) OneTimeTip(
@@ -933,87 +929,87 @@ private fun tabIcon(key: String) = when (key) {
 }
 
 /**
- * The kinds of home on a phone: the chosen one sits in a white pill that slides from one to the
- * next, with its little icon; the row fades at an edge that has more to scroll instead of cutting
- * a word in half. On a small square screen (the Flip's outside one) they all fit, smaller.
+ * The kind of home (الكل، أفلام، مسلسلات…) as one small glass pill beside the wordmark: tap it and
+ * the kinds drop down. Replaces a whole row of words across the top.
  */
 @Composable
-private fun PhoneTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
-    val cfg = LocalConfiguration.current
-    val small = cfg.screenWidthDp < 560 && cfg.screenHeightDp < 620
+private fun KindPicker(tab: String, onTab: (String) -> Unit) {
     val names = shownTabs()
-    val scroll = androidx.compose.foundation.rememberScrollState()
-    val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Float, Float>>() }
-    val target = bounds[tab]
-    val x = remember { androidx.compose.animation.core.Animatable(0f) }
-    val w = remember { androidx.compose.animation.core.Animatable(0f) }
-    var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(target) {
-        val t = target ?: return@LaunchedEffect
-        if (!placed) { x.snapTo(t.first); w.snapTo(t.second); placed = true; return@LaunchedEffect }
-        val spec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 520f)
-        launch { x.animateTo(t.first, spec) }
-        w.animateTo(t.second, spec)
-    }
-    val density = LocalDensity.current
-    val fade = with(density) { 28.dp.toPx() }
-    Box(
-        Modifier.fillMaxWidth()
-            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                // a soft edge where there's more to scroll (start is on the right in Arabic)
-                if (scroll.canScrollForward) drawRect(
-                    Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = fade),
-                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
-                if (scroll.canScrollBackward) drawRect(
-                    Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - fade, endX = size.width),
-                    topLeft = androidx.compose.ui.geometry.Offset(size.width - fade, 0f),
-                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
-            },
-    ) {
-        Row(
-            Modifier.then(if (small) Modifier.fillMaxWidth() else Modifier.horizontalScroll(scroll))
-                .padding(horizontal = if (small) 8.dp else g)
-                .drawBehind {
-                    // the pill, under the chosen word
-                    if (placed && w.value > 0f) drawRoundRect(
-                        Color.White,
-                        topLeft = androidx.compose.ui.geometry.Offset(x.value, 0f),
-                        size = androidx.compose.ui.geometry.Size(w.value, size.height),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
-                    )
-                },
-            horizontalArrangement = if (small) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    var open by remember { mutableStateOf(false) }
+    val now = names.firstOrNull { it.first == tab }?.second ?: "الكل"
+    Box {
+        Focusable({ open = true }, shape = RoundedCornerShape(50), lift = 1f, ring = false) {
+            Row(
+                Modifier.background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(50))
+                    .border(0.5.dp, C.Paper.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(now, style = MaterialTheme.typography.labelLarge, color = C.Paper)
+                Ic(Icons.ChevronDown, 14.dp, C.Paper.copy(alpha = 0.7f))
+            }
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            shape = RoundedCornerShape(16.dp), containerColor = C.Ink900,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
         ) {
             names.forEach { (key, name) ->
                 val on = key == tab
-                // measured where it sits in the row (its own box, not what's inside it): the pill goes there
-                Focusable(
-                    { onTab(key) },
-                    Modifier.onGloballyPositioned { c -> val p = c.positionInParent(); bounds[key] = p.x to c.size.width.toFloat() },
-                    shape = RoundedCornerShape(50), lift = 1f, ring = false,
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(name, color = if (on) C.Gold else C.Paper, fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal) },
+                    trailingIcon = if (on) ({ Ic(Icons.Check, 16.dp, C.Gold) }) else null,
+                    onClick = { open = false; onTab(key) },
+                )
+            }
+        }
+    }
+}
+
+/** «وش أشوف؟» as a quiet card in the home: three picks when you don't know what to watch. */
+@Composable
+private fun PickCard(g: Dp, onPick: () -> Unit) {
+    val label = remember {
+        when (Api.momentNow()) {
+            "night" -> "سهرة الليلة؟"
+            "weekend" -> "وش نشوف الويكند؟"
+            else -> "وش أشوف؟"
+        }
+    }
+    Focusable(onPick, Modifier.padding(horizontal = g, vertical = 6.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), lift = 1.02f, ring = false) {
+        Row(
+            Modifier.fillMaxWidth().background(C.Paper.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                .border(0.5.dp, C.Paper.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(36.dp).background(C.Gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) { Ic(Icons.Star, 18.dp, C.Gold) }
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall, color = C.Paper)
+                Text("ثلاث اختيارات تناسبك، بدل ما تدوّر", style = MaterialTheme.typography.bodySmall, color = C.Muted)
+            }
+            Ic(Icons.Left, 16.dp, C.Muted)
+        }
+    }
+}
+
+/** مقاطع and الليلة: two small glass tiles in the home instead of two places in the bar. */
+@Composable
+private fun MoreTiles(g: Dp, onClips: () -> Unit, onTonight: () -> Unit) {
+    Row(Modifier.padding(horizontal = g, vertical = 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(Triple(Icons.Clips, "مقاطع", "لقطات قصيرة من أفلامك") to onClips, Triple(Icons.Tonight, "الليلة", "اقتراحات السهرة") to onTonight).forEach { (t, go) ->
+            Focusable(go, Modifier.weight(1f), shape = RoundedCornerShape(16.dp), lift = 1.02f, ring = false) {
+                Column(
+                    Modifier.fillMaxWidth().background(C.Paper.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                        .border(0.5.dp, C.Paper.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
                 ) {
-                    Row(
-                        Modifier
-                            .padding(horizontal = if (small) 9.dp else 14.dp, vertical = if (small) 5.dp else 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (on && !small) Ic(tabIcon(key), 15.dp, Color.Black)
-                        Text(
-                            name,
-                            color = if (on) Color.Black else Color.White.copy(alpha = 0.86f),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = if (small) 13.sp else 15.sp,
-                                fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-                                shadow = if (on) null else androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 10f),
-                            ),
-                        )
-                    }
+                    Ic(t.first, 20.dp, C.Paper.copy(alpha = 0.85f))
+                    VSpace(8.dp)
+                    Text(t.second, style = MaterialTheme.typography.titleSmall, color = C.Paper)
+                    Text(t.third, style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1)
                 }
             }
         }

@@ -43,6 +43,17 @@ tap_text() {
   [ -n "$xy" ] && adb shell input tap $xy
 }
 
+# taps a text further down the page: scrolls up a little at a time until it shows
+tap_scroll() {
+  for i in 1 2 3 4 5 6 7 8; do
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
+    local xy; xy=$(python3 ci/find.py /tmp/ui.xml "$1")
+    if [ -n "$xy" ]; then echo "tap '$1' -> $xy"; adb shell input tap $xy; return 0; fi
+    adb shell input swipe $((W/2)) $((H*3/5)) $((W/2)) $((H*2/5)) 300; sleep 1
+  done
+  echo "not found: $1"
+}
+
 tap_avatar() {
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
 python3 - <<PY
@@ -65,6 +76,9 @@ adb shell am start -n $PKG/.MainActivity
 sleep 0.5; shot 0a-intro
 sleep 0.4; shot 0b-intro
 sleep 19; shot 1-home
+# the kind of home: one small pill beside the wordmark that drops down
+tap_text "last:الكل"; sleep 2; shot 1-kinds
+adb shell input keyevent 4; sleep 1
 # the hero turns every 7 s: catch each film's card (checks cut-outs sit on their posters)
 for p in 2 3 4 5; do sleep 7.2; shot 1-hero-$p; done
 # phones open on what you left half-way (a made-up history, test build only)
@@ -92,7 +106,7 @@ sleep 4; shot 1f-see-all-scrolled
 adb shell input keyevent 4; sleep 2
 # Today's clips: one title per screen, swipe up for the next.
 adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 1
-tap_text "مقاطع"; sleep 14; shot 1g-clips
+tap_scroll "لقطات قصيرة"; sleep 14; shot 1g-clips
 adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 300; sleep 10; shot 1h-clip-2
 # past the first handful: more keep coming
 for k in $(seq 1 13); do adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 250; sleep 2; done
@@ -230,7 +244,8 @@ tap_avatar; sleep 2; tap_text "ريموت التلفزيون"; sleep 5; shot 6j-
 adb shell input keyevent 4; sleep 2
 tap_avatar; sleep 2; tap_text "التنزيلات"; sleep 3; shot 6k-downloads
 adb shell input keyevent 4; sleep 2
-tap_text "وش أشوف"; sleep 3; shot 6l-what-to-watch
+adb shell input swipe $((W/2)) $((H/5)) $((W/2)) $((H*4/5)) 200; sleep 1
+tap_scroll "ثلاث اختيارات"; sleep 3; shot 6l-what-to-watch
 adb shell input keyevent 4; sleep 2
 tap_avatar; sleep 3
 tap_text "تبديل الملف" || true
@@ -247,7 +262,7 @@ adb shell input keyevent 4; sleep 2
 adb shell am force-stop $PKG; sleep 1
 adb shell "cat /data/local/tmp/5broz.xml | run-as $PKG sh -c 'cat > shared_prefs/5broz.xml'"
 adb shell am start -n $PKG/.MainActivity; sleep 12
-tap_text "last:الليلة"
+tap_scroll "اقتراحات السهرة"
 sleep 6; shot 10-tonight
 tap_text "الرئيسية"; sleep 3
 tap_avatar; sleep 2

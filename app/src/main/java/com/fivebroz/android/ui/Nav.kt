@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -187,18 +188,21 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 /**
  * The tabs each kind of device shows, in the order that suits how it's held:
- * - phone (thumb, small screen): clips are a phone thing so they stay near; «التنزيلات» appears only once there is
- *   something downloaded or downloading (or no internet), so the bar keeps five when there's nothing to show;
- * - tablet (travel, offline): «التنزيلات» always, right after «قائمتي»;
+ * - phone: only what is used every day (الرئيسية، بحث، قائمتي), plus «التنزيلات» once there is something
+ *   downloaded or downloading (first, with no internet); مقاطع and الليلة open from the home;
+ * - tablet (travel, offline): the same with «التنزيلات» always;
  * - TV (lean back, remote): what is watched most first, «التنزيلات» last.
  */
 fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean): List<Tab> = when {
     tv -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
-    tablet -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Downloads, Tab.Clips, Tab.Tonight)
-    hasDownloads || !online -> if (!online) listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library, Tab.Clips, Tab.Tonight)
-        else listOf(Tab.Home, Tab.Search, Tab.Clips, Tab.Library, Tab.Downloads, Tab.Tonight)
-    else -> listOf(Tab.Home, Tab.Search, Tab.Clips, Tab.Library, Tab.Tonight)
+    tablet -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Downloads)
+    !online -> listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library)
+    hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Library, Tab.Downloads)
+    else -> listOf(Tab.Home, Tab.Search, Tab.Library)
 }
+
+/** Pages a phone or tablet opens from its home rather than from the bar. */
+val HomeReached = setOf(Tab.Clips, Tab.Tonight)
 
 /** A tab's icon; «التنزيلات» carries a small count while files are coming in. */
 @Composable
@@ -292,7 +296,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
         kotlinx.coroutines.delay(1500)
         if (!com.fivebroz.android.data.Connectivity.online && dl.any { it.status == "done" }) tab = Tab.Downloads
     }
-    if (tab !in tabs) tab = Tab.Home
+    if (tab !in tabs && !(tab in HomeReached && !isTv)) tab = Tab.Home
     var askExitCode by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var join by remember { mutableStateOf(false) }
@@ -331,9 +335,9 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             com.fivebroz.android.Perf.screen = t.name.lowercase()
         }
         when (t) {
-            Tab.Home -> HomeScreen(onOpen) { menu = true }
+            Tab.Home -> HomeScreen(onOpen, onGo = { tab = it }) { menu = true }
             Tab.Search -> SearchScreen(onOpen)
-            Tab.Clips -> ClipsScreen(onOpen, onBack = null)
+            Tab.Clips -> ClipsScreen(onOpen, onBack = if (isTv) null else ({ tab = Tab.Home }))
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
             Tab.Downloads -> DownloadsScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp) { tab = Tab.Home }
@@ -602,131 +606,92 @@ private fun RailItem(
 }
 
 /**
- * The phone home's top bar. Over the picture it's only a soft dark wash, so the words read on any
- * poster; scrolled, it becomes a slim bar in the page's own colour (the tint of the title on show).
- * The kinds of home (الكل، أفلام…) ride under it, go away while you scroll down and come back the
- * moment you scroll up.
+ * The top of a phone's home: no bar. The wordmark, the kind of home (الكل ▾) and your picture sit
+ * straight on the poster and leave with it as you scroll, so the picture is the first thing you see
+ * and nothing stays stuck over the page.
  */
 @Composable
 fun PhoneHeader(
-    solid: () -> Float,
+    hidden: () -> Float,
     onProfile: () -> Unit,
-    onPick: (() -> Unit)? = null,
-    tint: () -> Color = { Color.Black },
-    tabs: (@Composable () -> Unit)? = null,
-    tabsShown: Boolean = true,
+    kind: (@Composable () -> Unit)? = null,
     onLogo: (() -> Unit)? = null,
     onLogoLong: (() -> Unit)? = null,
     newDot: Boolean = false,
 ) {
-    Column(
+    val fade = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
+    Box(
         Modifier
             .fillMaxWidth()
             // read while drawing, not composing: scrolling the home doesn't recompose it
+            .graphicsLayer {
+                val h = hidden()
+                translationY = -h
+                alpha = (1f - h / fade).coerceIn(0f, 1f)
+            }
+            // a soft shade from the top so the words read on a bright poster; it leaves with them
             .drawBehind {
-                val v = solid()
-                val ink = tint()
-                // over the picture: a soft wash, darkest at the top, gone a little below the bar
-                val wash = 48.dp.toPx()
-                if (v < 1f) drawRect(
+                val wash = 56.dp.toPx()
+                drawRect(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.62f * (1 - v)),
-                        0.65f to Color.Black.copy(alpha = 0.34f * (1 - v)),
-                        1f to Color.Transparent,
+                        0f to Color.Black.copy(alpha = 0.55f), 0.6f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent,
                         endY = size.height + wash,
                     ),
                     size = androidx.compose.ui.geometry.Size(size.width, size.height + wash),
-                )
-                // scrolled: the page's own colour, firm, with a soft edge under it
-                drawRect(ink.copy(alpha = 0.95f * v))
-                val edge = 22.dp.toPx()
-                drawRect(
-                    Brush.verticalGradient(listOf(ink.copy(alpha = 0.95f * v), Color.Transparent), startY = size.height, endY = size.height + edge),
-                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height),
-                    size = androidx.compose.ui.geometry.Size(size.width, edge),
                 )
             }
             .statusBarsPadding(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // the wordmark: a tap goes back to the top; a long press also brings the page up to date
-            Focusable({ onLogo?.invoke() }, shape = RoundedCornerShape(8.dp), lift = 1f, ring = false, onLongClick = onLogoLong) { Wordmark(21) }
+            Focusable({ onLogo?.invoke() }, shape = RoundedCornerShape(8.dp), lift = 1f, ring = false, onLongClick = onLogoLong) { Wordmark(20) }
+            if (kind != null) { Spacer(Modifier.width(12.dp)); kind() }
             Spacer(Modifier.weight(1f))
-            onPick?.let { pick ->
-                // One tap when you don't know what to watch: three picks, not fifty. Its words follow the hour.
-                val label = remember {
-                    when (Api.momentNow()) {
-                        "night" -> "سهرة الليلة؟"
-                        "weekend" -> "وش نشوف الويكند؟"
-                        else -> "وش أشوف؟"
-                    }
-                }
-                Focusable(pick, Modifier.padding(end = 10.dp), shape = RoundedCornerShape(50), lift = 1.04f, ring = false) {
-                    Row(
-                        Modifier.background(Color.Black.copy(alpha = 0.28f)).border(1.dp, C.Paper.copy(alpha = 0.22f), RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Ic(Icons.Play, 13.dp)
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
             Focusable(onProfile, shape = CircleShape, lift = 1f, ring = false) {
                 Box {
-                    Box(Modifier.border(1.5.dp, C.Gold.copy(alpha = 0.7f), CircleShape).padding(2.dp)) { Avatar(Prefs.current(), 30.dp) }
+                    Box(Modifier.border(1.dp, C.Paper.copy(alpha = 0.35f), CircleShape).padding(2.dp)) { Avatar(Prefs.current(), 30.dp) }
                     // a new episode of something this profile follows
                     if (newDot) Box(
-                        Modifier.align(Alignment.TopEnd).size(11.dp).border(2.dp, Color.Black, CircleShape).background(C.Gold, CircleShape),
+                        Modifier.align(Alignment.TopEnd).size(10.dp).border(2.dp, Color.Black, CircleShape).background(C.Gold, CircleShape),
                     )
                 }
             }
-        }
-        if (tabs != null) {
-            androidx.compose.animation.AnimatedVisibility(
-                tabsShown,
-                enter = androidx.compose.animation.expandVertically(tween(220)) + fadeIn(tween(220)),
-                exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(160)),
-            ) { Box(Modifier.padding(bottom = 8.dp)) { tabs() } }
         }
     }
 }
 
 @Composable
 private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, onTab: (Tab) -> Unit) {
-    val pill = RoundedCornerShape(30.dp)
+    val pill = RoundedCornerShape(50)
     var barW by remember { mutableStateOf(0) }
     val n = tabs.size
-    val idx = tabs.indexOf(tab).coerceAtLeast(0)
-    // a soft capsule behind the chosen tab that slides to the next one (like the top bar's)
+    val idx = tabs.indexOf(tab) // -1 on a page reached from the home (مقاطع، الليلة): nothing is marked
+    // a small dot under the chosen tab that slides to the next one
     val at by androidx.compose.animation.core.animateFloatAsState(
-        idx.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f), label = "tabPill",
+        idx.coerceAtLeast(0).toFloat(), tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "tabDot",
     )
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box(
         Modifier
-            // the page fades out before it reaches the bar, so no words show through it
-            .drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to C.Ink950.copy(alpha = 0.78f), 1f to C.Ink950.copy(alpha = 0.96f))) }
+            // the page fades out before it reaches the bar, so no words show around it
+            .drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to C.Ink950.copy(alpha = 0.85f), 1f to C.Ink950)) }
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(horizontal = 28.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .shadow(8.dp, pill, ambientColor = Color.Black, spotColor = Color.Black)
-            .background(C.Ink900.copy(alpha = 0.95f), pill)
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f))), pill)
-            .height(62.dp)
+            .shadow(14.dp, pill, ambientColor = Color.Black, spotColor = Color.Black)
+            .background(Color(0xF20E0F12), pill)
+            .border(0.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))), pill)
+            .height(56.dp)
             .onSizeChanged { barW = it.width },
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (barW > 0) {
+        if (barW > 0 && idx >= 0) {
             val cell = with(density) { (barW / n).toDp() }
             Box(
-                Modifier.offset(x = cell * at + 5.dp).width(cell - 10.dp).height(50.dp)
-                    .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(25.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(25.dp)),
+                Modifier.offset(x = cell * at + cell / 2 - 2.dp, y = 22.dp).size(4.dp).background(C.Gold, CircleShape),
             )
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -734,12 +699,12 @@ private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, o
                 val on = t == tab
                 Focusable(onClick = { onTab(t) }, lift = 1f, ring = false, modifier = Modifier.weight(1f)) {
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        TabIcon(t, if (on) C.Paper else C.Muted, 23.dp, active, ready)
-                        Spacer(Modifier.height(3.dp))
-                        Text(t.label, fontSize = if (n > 5) 9.5.sp else 10.5.sp, maxLines = 1, color = if (on) C.Paper else C.Muted, fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        TabIcon(t, if (on) C.Gold else C.Paper.copy(alpha = 0.55f), 21.dp, active, ready)
+                        Spacer(Modifier.height(2.dp))
+                        Text(t.label, fontSize = 10.sp, maxLines = 1, color = if (on) C.Gold else C.Paper.copy(alpha = 0.55f), fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }
