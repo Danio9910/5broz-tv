@@ -152,6 +152,15 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
+            Section("مباشر", "قنوات اشتراك IPTV حقك. البيانات محفوظة على هالجهاز بس، مشفّرة.") {
+                val lg = com.fivebroz.android.data.Live.login
+                if (lg == null) Text("ما ربطت اشتراك بعد. افتح «مباشر» وحط بياناتك.", color = C.Muted)
+                else {
+                    Text("مربوط بـ " + android.net.Uri.parse(lg.server).host.orEmpty(), color = C.Paper)
+                    VSpace(10.dp)
+                    GoldButton("افصل الاشتراك من هالجهاز", { com.fivebroz.android.data.Live.forget(); changed() }, filled = false)
+                }
+            }
             Section("الترجمة", "اللغة اللي تختارها تشتغل مع كل فيلم ومسلسل. لو غيّرتها وقت المشاهدة تتغيّر لهالفيلم بس. وإذا ما توفرت، تطلع لك رسالة على الشاشة.") {
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
                     listOf("عربي" to "ar", "إنجليزي" to "en", "بدون ترجمة" to "off").forEach { (l, v) ->

@@ -414,6 +414,20 @@ adb shell input keyevent 4; sleep 1
 for k in 1 2 3; do adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 350; sleep 0.5; done
 adb shell rm -f /data/local/tmp/5broz-fake-resume
 tap_text "وقّف الكل"; sleep 3; shot 18m-downloads-paused
+# «مباشر»: first the place to type the subscription, then a stand-in IPTV server's channels.
+python3 ci/fakextream.py ci/assets/live.ts > /dev/null 2>&1 &
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+tap_text "last:مباشر"; sleep 3; shot 20-live-setup
+adb shell "am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d 'fivebroz://testlive?server=http%3A%2F%2F10.0.2.2%3A8765&user=u&pass=p'"; sleep 2
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
+tap_text "last:مباشر"; sleep 6; shot 20b-live-channels
+adb logcat -c
+tap_text "Sports 1 UHD"; sleep 12; shot 20c-live-playing
+{ echo "=== live"; adb logcat -d -s 5broz:V | grep -iE "live (ready|error)"; } >> $OUT/autosync.txt
+adb shell input tap $((W/2)) $((H/2)); sleep 1
+adb shell input keyevent 20; sleep 8; shot 20d-live-next-channel
+adb shell input keyevent 4; sleep 2
+tap_text "رياضة 4K"; sleep 2; shot 20e-live-group
 # The internet goes: a calm bar, not broken screens; it comes back: the bar says so.
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity; sleep 14
 adb shell svc wifi disable; adb shell svc data disable; sleep 6; shot 19-offline

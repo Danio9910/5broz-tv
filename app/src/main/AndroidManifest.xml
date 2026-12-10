@@ -59,6 +59,13 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.FiveBroz.Player" />
 
+        <activity
+            android:name=".player.LivePlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.FiveBroz.Player" />
+
         <receiver
             android:name=".ContinueWidget"
             android:exported="false"

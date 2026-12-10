@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(10, 10, 11)),
         )
         Prefs.init(applicationContext)
+        com.fivebroz.android.data.Live.init(applicationContext)
         com.fivebroz.android.ui.Look.load()
         // Start the torrent engine's network while the person is still browsing.
         com.fivebroz.android.player.StreamPrefetch.warmEngine(this)
@@ -156,6 +157,14 @@ class MainActivity : ComponentActivity() {
         }
         if (com.fivebroz.android.BuildConfig.DEBUG && d.scheme == "fivebroz" && d.host == "testclear") {
             com.fivebroz.android.data.Offline.remove(this, d.getQueryParameter("video") ?: "test-done")
+            i.data = null
+            return
+        }
+        // test builds only: a fake IPTV server the tests run (the real login is never in a test)
+        if (com.fivebroz.android.BuildConfig.DEBUG && d.scheme == "fivebroz" && d.host == "testlive") {
+            com.fivebroz.android.data.Live.save(
+                com.fivebroz.android.data.Live.Login(d.getQueryParameter("server") ?: "", d.getQueryParameter("user") ?: "", d.getQueryParameter("pass") ?: ""),
+            )
             i.data = null
             return
         }
