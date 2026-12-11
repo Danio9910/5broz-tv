@@ -256,6 +256,23 @@ object Live {
     private fun cacheFile() = File(app.filesDir, "live-lineup.json")
 
     /** The lineup: the copy kept from last time straight away, refreshed from the provider when older than 6 hours. */
+    /** Memory only — never touches disk, safe to call while composing a tab. */
+    fun peekLineup(): Lineup? = mem
+
+    /** Memory only — never touches disk, safe to call while composing a tab. */
+    fun peekGuide(): Guide? = guideMem
+
+    /**
+     * Parse the kept lineup + guide files once, off the main thread. Tab entry
+     * used to read and JSON-parse both files (thousands of channels) inside
+     * composition, freezing the whole app for seconds on a weak TV.
+     */
+    suspend fun warmCaches() = withContext(Dispatchers.IO) {
+        runCatching { cached() }
+        runCatching { cachedGuide() }
+        Unit
+    }
+
     fun cached(): Lineup? {
         mem?.let { return it }
         val f = cacheFile()
@@ -392,6 +409,7 @@ object Live {
         // channels with nothing kept go first, so the schedule fills where it was empty
         val ordered = wanted.sortedBy { cachedGuide?.byChannel?.containsKey(it.id) == true }
         val merged = HashMap(cachedGuide?.byChannel ?: emptyMap())
+        var lastEmit = 0L
         val sem = Semaphore(8)
         coroutineScope {
             ordered.map { ch ->
@@ -399,8 +417,17 @@ object Live {
                     sem.withPermit {
                         val programmes = fetchGuideFor(l, ch)
                         synchronized(merged) { merged[ch.id] = programmes }
-                        val snapshot = Guide(HashMap(merged), System.currentTimeMillis())
-                        withContext(Dispatchers.Main) { onProgress(snapshot) }
+                        // Batch progress: one UI update per channel (48 of them)
+                        // re-ran match/channel matching on the main thread each
+                        // time and froze tab entry. Emit at most ~once a second.
+                        val now = System.currentTimeMillis()
+                        val emit = synchronized(merged) {
+                            if (now - lastEmit >= 900) { lastEmit = now; true } else false
+                        }
+                        if (emit) {
+                            val snapshot = Guide(HashMap(merged), now)
+                            withContext(Dispatchers.Main) { onProgress(snapshot) }
+                        }
                     }
                 }
             }.awaitAll()
@@ -501,8 +528,9 @@ object Live {
         val catName = lineup.categories.associate { it.id to it.name }
         val dayEnd = now + 36 * 3600_000L
         val out = ArrayList<Match>()
-        for (ch in lineup.channels) {
-            val programmes = guide.of(ch.id)
+        val byId = lineup.channels.associateBy { it.id }
+        for ((chId, programmes) in guide.byChannel) {
+            val ch = byId[chId] ?: continue
             if (programmes.isEmpty()) continue
             val sports = isSportsChannel(ch, catName[ch.category])
             for (p in programmes) {

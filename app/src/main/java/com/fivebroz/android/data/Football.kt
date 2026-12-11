@@ -249,13 +249,25 @@ object Football {
     private fun cacheFile() = File(app.filesDir, "football-matches.json")
 
     /** Matches kept from last time, for an instant first paint. */
+    @Volatile private var matchesMem: List<Match>? = null
+
+    /** Memory only — never touches disk, safe to call while composing a tab. */
+    fun peekMatches(): List<Match> = matchesMem ?: emptyList()
+
+    /** Parse the kept matches file once, off the main thread (tab entry used to parse it in composition). */
+    suspend fun warmMatches() = withContext(Dispatchers.IO) {
+        runCatching { cachedMatches() }
+        Unit
+    }
+
     fun cachedMatches(): List<Match> {
+        matchesMem?.let { return it }
         val f = cacheFile()
         if (!f.exists()) return emptyList()
         return runCatching {
             val arr = JSONObject(f.readText()).optJSONArray("matches") ?: JSONArray()
             (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::matchFromJson) }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) matchesMem = it }
     }
 
     private fun saveMatches(list: List<Match>) {
@@ -273,6 +285,7 @@ object Football {
                 )
             }
             cacheFile().writeText(JSONObject().put("at", System.currentTimeMillis()).put("matches", arr).toString())
+            matchesMem = list
         }
     }
 

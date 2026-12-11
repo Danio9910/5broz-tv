@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.focus.FocusRequester
@@ -61,6 +62,61 @@ import java.util.Locale
  * opens its channel at once, and a match that has not started shows its countdown,
  * commentator (when the guide names one) and a reminder.
  */
+/**
+ * «المباشر والكرة» — one sport home, two clear halves with no duplicated lists:
+ * «شاهد الآن والقنوات» is for watching (matches on air, guide, channels), and
+ * «كرة القدم والإحصائيات» is for following (my matches, tables, scorers, clubs).
+ * One tab in the rail; the analyst never wonders which of two tabs to open.
+ */
+@Composable
+fun SportHub(bottom: Dp = 0.dp) {
+    val tv = LocalIsTv.current
+    var half by remember { mutableStateOf("watch") }
+    SportBackdrop {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
+                    .padding(top = if (tv) 24.dp else 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(50))
+                        .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(50))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        "watch" to "📺 شاهد الآن والقنوات",
+                        "football" to "⚽ كرة القدم والإحصائيات",
+                    ).forEach { (id, label) ->
+                        val on = half == id
+                        Focusable({ half = id }, shape = RoundedCornerShape(50), lift = 1.03f) { focused ->
+                            Text(
+                                label, maxLines = 1,
+                                modifier = Modifier
+                                    .background(
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Emerald, Sport.Cyan))
+                                        else Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (focused) 0.20f else 0.06f), Color.Transparent)),
+                                        RoundedCornerShape(50),
+                                    )
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                color = if (on) Color(0xFF03240F) else Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                if (half == "watch") LiveScreen(bottom) else FootballScreen(bottom, onGoLive = { half = "watch" }, embedded = true)
+            }
+        }
+    }
+}
+
 @Composable
 fun LiveScreen(bottom: Dp = 0.dp) {
     var hasLogin by remember { mutableStateOf(Live.login != null) }
@@ -250,8 +306,8 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     remember { Football.init(ctx); true }
-    var lineup by remember { mutableStateOf(Live.cached()) }
-    var guide by remember { mutableStateOf(Live.cachedGuide()) }
+    var lineup by remember { mutableStateOf(Live.peekLineup()) }
+    var guide by remember { mutableStateOf(Live.peekGuide()) }
     var guideLoading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var section by remember { mutableStateOf("matches") }
@@ -273,6 +329,11 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     }
     LaunchedEffect(tick) {
         err = null
+        if (lineup == null || guide == null) {
+            Live.warmCaches() // parse kept files off the main thread; tab already painted
+            if (lineup == null) lineup = Live.peekLineup()
+            if (guide == null) guide = Live.peekGuide()
+        }
         runCatching { Live.lineup(force = tick > 0) }
             .onSuccess { lineup = it }
             .onFailure { if (lineup == null) err = "ما قدرنا نجيب القنوات من مزوّدك. تأكد من النت أو من الاشتراك." }
@@ -328,14 +389,13 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
         }
     }
     val l = lineup
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
                 .padding(top = if (tv) 28.dp else 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("مباشر", style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall, color = C.Paper)
             Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false)
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
                 Box(Modifier.size(42.dp).background(C.Ink800, CircleShape), contentAlignment = Alignment.Center) {
@@ -367,16 +427,19 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 GoldButton("غيّر بيانات الاشتراك", { Live.forget(); onLoggedOut() }, filled = false)
             }
             else -> {
-                val visible = l.channels.filter { it.id !in hiddenCh && it.category !in hiddenCat }
-                val sections = remember(l, hiddenCat) {
+                val visible = remember(l, hiddenCh, hiddenCat) {
+                    l.channels.filter { it.id !in hiddenCh && it.category !in hiddenCat }
+                }
+                val sections = remember(l, visible, hiddenCat) {
+                    val counts = visible.groupingBy { it.category }.eachCount()
                     listOf(
-                        "matches" to "مباريات اليوم",
+                        "matches" to "⚽ مباريات اليوم",
                         "guide" to "الدليل",
                         "fav" to "⭐ المفضلة",
                         "recent" to "آخر القنوات",
-                        "all" to "الكل",
+                        "all" to "كل القنوات",
                     ) + l.categories
-                        .filter { c -> c.id !in hiddenCat && visible.any { it.category == c.id } }
+                        .filter { c -> c.id !in hiddenCat && (counts[c.id] ?: 0) > 0 }
                         .map { it.id to it.name } +
                         listOf("manage" to "رتّب القائمة")
                 }
@@ -397,17 +460,23 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             },
                             shape = RoundedCornerShape(50), lift = 1.04f,
                             focusRequester = if (id == "matches") entryFocus else null,
-                        ) {
+                        ) { focused ->
                             Row(
-                                Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                Modifier
+                                    .background(
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Amber, Color(0xFFFF7B54)))
+                                        else Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (focused) 0.22f else 0.10f), Color.White.copy(alpha = 0.05f))),
+                                        RoundedCornerShape(50),
+                                    )
+                                    .border(1.dp, if (on) Sport.Amber else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                if (locked) Ic(Icons.Lock, 13.dp, if (on) C.Ink950 else C.Paper)
+                                if (locked) Ic(Icons.Lock, 13.dp, if (on) Color(0xFF2A1500) else Color.White)
                                 Text(
                                     name, maxLines = 1,
-                                    color = if (on) C.Ink950 else C.Paper,
+                                    color = if (on) Color(0xFF2A1500) else Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
@@ -533,12 +602,21 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
     val tv = LocalIsTv.current
     val live = m.programme.isLive(nowMs)
     val ended = m.programme.end <= nowMs
-    Focusable(onClick, shape = RoundedCornerShape(16.dp)) { focused ->
+    Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            (if (live) Sport.Red else Sport.Emerald).copy(alpha = if (focused) 0.50f else 0.32f),
+                            Sport.CardHi, Sport.Card, Color(0xFF08131F),
+                        ),
+                    ),
+                    RoundedCornerShape(20.dp),
+                )
+                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Lime else Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Logo(m.channel, if (tv) 44.dp else 38.dp)
@@ -576,7 +654,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                 ) {
                     Box(
                         Modifier.fillMaxWidth(m.programme.progress(nowMs)).height(4.dp)
-                            .background(C.Gold, RoundedCornerShape(50)),
+                            .background(Brush.horizontalGradient(listOf(Sport.Lime, Sport.Emerald, Sport.Cyan)), RoundedCornerShape(50)),
                     )
                 }
             }
@@ -615,12 +693,13 @@ private fun MatchesView(
     remember { Football.init(ctx); true }
     val leagues = remember { Football.followedLeagues() }
     val teams = remember { Football.followedTeams() }
-    var football by remember { mutableStateOf(Football.cachedMatches()) }
+    var football by remember { mutableStateOf(Football.peekMatches()) }
     var footballLoading by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("mine") }
     var selected by remember { mutableStateOf<Football.Match?>(null) }
     LaunchedEffect(Unit) {
         footballLoading = true
+        Football.warmMatches(); if (football.isEmpty()) football = Football.peekMatches()
         runCatching { Football.matches(leagues, teams) { football = it } }
         footballLoading = false
     }
@@ -631,8 +710,10 @@ private fun MatchesView(
         val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
             .filter { it.isNotBlank() }.map { it.lowercase() }
         var best: Pair<Live.Channel, Live.Programme>? = null
-        for (ch in lineup.channels) {
-            for (prog in g.of(ch.id)) {
+        val byId = lineup.channels.associateBy { it.id }
+        for ((chId, programmes) in g.byChannel) {
+            val ch = byId[chId] ?: continue
+            for (prog in programmes) {
                 if (Live.isJunkTitle(prog.title)) continue
                 if (kotlin.math.abs(prog.start - m.start) > 45 * 60_000L) continue
                 val title = prog.title.lowercase()
@@ -1126,7 +1207,9 @@ private fun ChannelGrid(
 @Composable
 private fun Logo(ch: Live.Channel, size: Dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)),
+        Modifier.size(size).clip(RoundedCornerShape(14.dp))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.07f))))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(5.dp))
@@ -1196,11 +1279,20 @@ private fun ChannelCard(
     ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
     onOpen: () -> Unit, onFav: () -> Unit, onFocus: () -> Unit,
 ) {
-    Focusable(onOpen, shape = RoundedCornerShape(16.dp), onLongClick = onFav, onFocus = onFocus) { focused ->
+    Focusable(onOpen, shape = RoundedCornerShape(18.dp), onLongClick = onFav, onFocus = onFocus) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp))
-                .padding(14.dp),
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Sport.Emerald.copy(alpha = if (focused) 0.42f else 0.20f),
+                            Sport.CardHi, Sport.Card,
+                        ),
+                    ),
+                    RoundedCornerShape(18.dp),
+                )
+                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Lime else Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .padding(15.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(ch, 52.dp)
@@ -1216,7 +1308,7 @@ private fun ChannelCard(
                 }
             }
             VSpace(10.dp)
-            Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(ch.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             NowNext(ch, guide, nowMs)
         }
     }

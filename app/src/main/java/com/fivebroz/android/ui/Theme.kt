@@ -36,6 +36,27 @@ object Look {
     }
 }
 
+/**
+ * The sport identity: deep stadium-night greens and blues with electric accents.
+ * Static colours only — the richness comes from gradients and contrast, never
+ * from animation a weak TV would pay for every frame.
+ */
+object Sport {
+    val Night = Color(0xFF04140F)      // stadium night, green-black
+    val Deep = Color(0xFF07231B)
+    val Pitch = Color(0xFF0B3D2A)      // pitch green
+    val Emerald = Color(0xFF00C853)
+    val Lime = Color(0xFF9BE15D)
+    val Cyan = Color(0xFF22D3EE)
+    val Royal = Color(0xFF2563EB)
+    val Violet = Color(0xFF8B5CF6)
+    val Magenta = Color(0xFFEC4899)
+    val Amber = Color(0xFFFFB020)
+    val Red = Color(0xFFFF3B47)
+    val Card = Color(0xFF0D211B)
+    val CardHi = Color(0xFF14352A)
+}
+
 object C {
     val Ink950: Color get() = if (Look.amoled) Color.Black else Color(0xFF0A0A0B)
     val Ink900: Color get() = if (Look.amoled) Color(0xFF070707) else Color(0xFF111113)

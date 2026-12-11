@@ -39,6 +39,13 @@ class MainActivity : ComponentActivity() {
         )
         Prefs.init(applicationContext)
         com.fivebroz.android.data.Live.init(applicationContext)
+        com.fivebroz.android.data.Football.init(applicationContext)
+        // Parse the sport caches off the main thread at startup, so entering
+        // «المباشر والكرة» paints instantly instead of freezing on JSON parsing.
+        lifecycleScope.launch {
+            com.fivebroz.android.data.Live.warmCaches()
+            com.fivebroz.android.data.Football.warmMatches()
+        }
         com.fivebroz.android.ui.Look.load()
         // Start the torrent engine's network while the person is still browsing.
         com.fivebroz.android.player.StreamPrefetch.warmEngine(this)

@@ -180,7 +180,7 @@ fun AppNav() {
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("الرئيسية", Icons.Home),
     Search("بحث", Icons.Search),
-    Live("مباشر", Icons.Tv),
+    Live("المباشر والكرة", Icons.Ball),
     Football("كرة القدم", Icons.Ball),
     Clips("مقاطع", Icons.Clips),
     Library("قائمتي", Icons.Library),
@@ -196,11 +196,13 @@ enum class Tab(val label: String, val icon: ImageVector) {
  * - TV (lean back, remote): what is watched most first, «التنزيلات» last.
  */
 fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean): List<Tab> = when {
-    tv -> listOf(Tab.Home, Tab.Live, Tab.Football, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
-    tablet -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library, Tab.Downloads)
+    // One sport home: «المباشر والكرة» holds watch-now/channels and football/stats
+    // as two clear halves — two tabs for one job only confused the family.
+    tv -> listOf(Tab.Home, Tab.Live, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
+    tablet -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
     !online -> listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library)
-    hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library, Tab.Downloads)
-    else -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library)
+    hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
+    else -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library)
 }
 
 /** Pages a phone or tablet opens from its home rather than from the bar. */
@@ -342,11 +344,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             Tab.Clips -> ClipsScreen(onOpen, onBack = if (isTv) null else ({ tab = Tab.Home }))
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
-            Tab.Live -> LiveScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp)
-            Tab.Football -> FootballScreen(
-                bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp,
-                onGoLive = { tab = Tab.Live },
-            )
+            Tab.Live, Tab.Football -> SportHub(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp)
             Tab.Downloads -> DownloadsScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp) { tab = Tab.Home }
         }
     }
@@ -395,7 +393,7 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
                     true
                 },
             ) {
-                AnimatedContent(tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tab") { pages(it) }
+                pages(tab) // instant switch: composing two heavy screens at once froze weak TVs
             }
             TvRail(
                 tab, tabs, active, ready, { tab = it }, railOn, { railOn = false }, railFr,
@@ -429,13 +427,13 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             Row(Modifier.fillMaxSize()) {
                 TabletRail(tab, tabs, active, ready, { tab = it }) { menu = true }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(tab, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "tab") { pages(it) }
+                    pages(tab) // instant switch: composing two heavy screens at once froze weak TVs
                 }
             }
         } else {
             // Phones: content runs under a floating, frosted bar.
             Box(Modifier.fillMaxSize()) {
-                AnimatedContent(tab, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "tab") { pages(it) }
+                pages(tab) // instant switch: composing two heavy screens at once froze weak TVs
                 Box(Modifier.align(Alignment.BottomCenter)) { PhoneBottomBar(tab, tabs, active, ready) { tab = it } }
             }
         }
