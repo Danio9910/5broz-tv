@@ -806,8 +806,11 @@ private fun MatchesView(
     }
 
     selected?.let { m ->
+        val cm = remember(m.id, guideIndex) { guideIndex.channelMatch(m) }
         MatchPage(
-            m, nowMs, channelFor(m),
+            m, nowMs, cm?.let { it.first to it.second },
+            confidence = cm?.third ?: 0,
+            channels = sportsChannels(lineup),
             onDismiss = { selected = null },
             onOpenChannel = { ch -> selected = null; onOpenChannel(ch) },
             onRemind = { ch ->

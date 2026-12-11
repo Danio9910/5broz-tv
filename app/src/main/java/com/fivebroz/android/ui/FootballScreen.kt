@@ -78,22 +78,134 @@ internal class GuideIndex(lineup: Live.Lineup?, guide: Live.Guide?) {
         if (guide == null) emptyList() else guide.byChannel.flatMap { (chId, progs) ->
             val ch = byId[chId] ?: return@flatMap emptyList()
             progs.filter { !Live.isJunkTitle(it.title) }
-                .map { Triple(ch, it, it.title.lowercase()) }
+                .map { Triple(ch, it, norm(it.title)) }
+        }
+    private val guideRef = guide
+
+    companion object {
+        /** One normal form for Arabic + English guide titles and team names. */
+        fun norm(s: String): String {
+            var t = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{Mn}+"), "")
+            t = t.replace(Regex("[ً-ٰٟ]"), "")
+                .replace('إ', 'ا').replace('أ', 'ا').replace('آ', 'ا')
+                .replace('ة', 'ه').replace('ى', 'ي')
+                .replace(Regex("[-_./\\|()\\[\\]:]"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            return " $t "
         }
 
-    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? {
-        if (programmes.isEmpty()) return null
-        val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
-            .filter { it.isNotBlank() }.map { it.lowercase() }
-        var best: Pair<Live.Channel, Live.Programme>? = null
-        var bestHits = 0
-        for ((ch, prog, title) in programmes) {
-            if (kotlin.math.abs(prog.start - m.start) > 45 * 60_000L) continue
-            val hits = names.count { it in title }
-            if (hits > bestHits) { bestHits = hits; best = ch to prog; if (hits >= 2) break }
+        private val ALIASES = mapOf(
+            "kholood" to listOf("khulood", "kholoud", "alkholood"),
+            "hilal" to listOf("alhilal"), "nassr" to listOf("nasr", "alnasr", "alnassr"),
+            "ittihad" to listOf("ittihad", "alittihad"), "ahli" to listOf("alahli"),
+            "qadsiah" to listOf("qadisiyah", "qadisiya", "alqadsiah"),
+            "ettifaq" to listOf("itifaq", "alettifaq"), "taawoun" to listOf("taawon"),
+            "fateh" to listOf("fatah"), "wehda" to listOf("wahda"), "raed" to listOf("raid"),
+            "khaleej" to listOf("khalij"), "fayha" to listOf("faiha"),
+            "hazem" to listOf("hazm"), "okhdood" to listOf("ukhdood"),
+            "orobah" to listOf("uruba", "oruba"), "tai" to listOf("taee"),
+            "damac" to listOf("dhamak"), "shabab" to listOf("alshabab"),
+        )
+
+        private val variantCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+        /** Every spelling a provider might use for one club, normalised (cached). */
+        fun variants(team: String): List<String> = variantCache.getOrPut(team) { buildVariants(team) }
+
+        private fun buildVariants(team: String): List<String> {
+            val out = LinkedHashSet<String>()
+            fun add(v: String) { val n = norm(v).trim(); if (n.length >= 3) out += n }
+            add(team); add(Football.arabicTeam(team))
+            val bare = norm(team).trim().removePrefix("al ").removePrefix("el ")
+            add(bare); add("al$bare".replace(" ", ""))
+            add(Football.arabicTeam(team).removePrefix("ال"))
+            ALIASES[bare.replace(" ", "")]?.forEach { add(it) }
+            ALIASES.entries.firstOrNull { bare.replace(" ", "") in it.value }?.let { add(it.key) }
+            return out.toList()
         }
-        return best
     }
+
+    private fun leagueWords(m: Football.Match): List<String> {
+        val t = m.leagueName.lowercase()
+        return when {
+            m.leagueId == 4668L || "saudi" in t -> listOf("روشن", "roshn", "الدوري السعودي", "saudi pro", "saudi league")
+            m.leagueId == 4328L || "premier" in t -> listOf("premier league", "الدوري الانجليزي", "البريميرليغ")
+            m.leagueId == 4480L || "champions" in t -> listOf("champions league", "دوري ابطال اوروبا", "الابطال")
+            m.leagueId == 4335L || "la liga" in t -> listOf("la liga", "laliga", "الدوري الاسباني", "الليغا")
+            m.leagueId == 4332L || "serie a" in t -> listOf("serie a", "الدوري الايطالي", "الكالتشيو")
+            m.leagueId == 4331L || "bundesliga" in t -> listOf("bundesliga", "الدوري الالماني", "البوندسليغا")
+            m.leagueId == 4334L || "ligue" in t -> listOf("ligue 1", "الدوري الفرنسي")
+            else -> listOf(m.leagueName)
+        }.map { norm(it).trim() }
+    }
+
+    /** Broadcaster patterns that usually carry this competition (bonus only). */
+    private fun channelBonus(m: Football.Match, chName: String): Int {
+        val c = norm(chName)
+        val t = m.leagueName.lowercase()
+        val saudi = m.leagueId == 4668L || "saudi" in t
+        return when {
+            saudi && ("ثمانيه" in c || "thmanyah" in c || " ssc" in c) -> 20
+            !saudi && ("bein" in c || "بي ان" in c) -> 20
+            "الكاس" in c || "alkass" in c || " sport" in c || "رياض" in c -> 8
+            else -> 0
+        }
+    }
+
+    /**
+     * Layered channel match with a confidence score (0-100), instead of the old
+     * exact-substring + 45-minute window that missed most matches: providers
+     * write «Al-Kholood» / «الخلود» / «Alkholood», studios start an hour early,
+     * and many titles are generic («دوري روشن») on a known broadcaster.
+     * Learned manual link wins; then both teams, one team, then
+     * league + known channel + time as a labelled candidate.
+     */
+    fun channelMatch(m: Football.Match): Triple<Live.Channel, Live.Programme, Int>? {
+        val learned = runCatching { Football.learnedChannel(m.leagueId) }.getOrDefault(0L)
+        if (learned != 0L) byId[learned]?.let { ch ->
+            val prog = guideRef?.of(ch.id)?.firstOrNull { it.end > m.start - 3600_000L }
+                ?: Live.Programme(ch.id, "", "", m.start, m.start + 7200_000L)
+            return Triple(ch, prog, 100)
+        }
+        if (programmes.isEmpty()) return null
+        val homeV = variants(m.home); val awayV = variants(m.away)
+        val leagueV = leagueWords(m)
+        var best: Triple<Live.Channel, Live.Programme, Int>? = null
+        for ((ch, prog, title) in programmes) {
+            // Time: programme must overlap the match window (studio build-up
+            // included), not merely start within 45 minutes of kickoff.
+            if (prog.end < m.start - 30 * 60_000L || prog.start > m.start + 150 * 60_000L) continue
+            val homeHit = homeV.any { " $it " in title || it in title }
+            val awayHit = awayV.any { " $it " in title || it in title }
+            var score = when {
+                homeHit && awayHit -> 80
+                homeHit || awayHit -> 55
+                leagueV.any { it in title } -> 30
+                else -> 0
+            }
+            if (score == 0) continue
+            score += channelBonus(m, ch.name)
+            if (prog.start <= m.start && prog.end >= m.start + 45 * 60_000L) score += 10
+            if (kotlin.math.abs(prog.start - m.start) <= 60 * 60_000L) score += 5
+            score = score.coerceAtMost(100)
+            if (best == null || score > best.third) best = Triple(ch, prog, score)
+            if (score >= 95) break
+        }
+        // Below 55 is a guess, not a candidate: say nothing rather than mislead.
+        return best?.takeIf { it.third >= 55 }
+    }
+
+    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? =
+        channelMatch(m)?.let { it.first to it.second }
+}
+
+/** Sports channels for manual linking, favourites of the guide first. */
+internal fun sportsChannels(lineup: Live.Lineup?): List<Live.Channel> {
+    val l = lineup ?: return emptyList()
+    val cat = l.categories.associate { it.id to it.name }
+    return l.channels.filter { Live.isSportsChannel(it, cat[it.category]) }
+        .distinctBy { it.name.lowercase() }.take(60)
 }
 
 @Composable
@@ -307,8 +419,11 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
 
     }
     selected?.let { m ->
+        val cm = remember(m.id, guideIndex) { guideIndex.channelMatch(m) }
         MatchPage(
-            m, nowMs, channelFor(m),
+            m, nowMs, cm?.let { it.first to it.second },
+            confidence = cm?.third ?: 0,
+            channels = sportsChannels(lineup),
             onDismiss = { selected = null },
             onOpenChannel = { ch ->
                 selected = null
@@ -561,7 +676,7 @@ internal fun leagueSolid(m: Football.Match): Color {
 
 /** Known club colours, for summit gradients only. Unknown club = no gradient. */
 private fun teamSolid(name: String): Color? {
-    val t = name.lowercase()
+    val t = name.lowercase().replace(' ', '-')
     return when {
         "al-ittihad" in t -> Color(0xFF8A6D00)
         "al-ahli" in t -> Color(0xFF0B6B3A)
@@ -595,7 +710,7 @@ private val DERBIES = listOf(
 )
 
 internal fun isDerby(m: Football.Match): Boolean {
-    val h = m.home.lowercase(); val a = m.away.lowercase()
+    val h = m.home.lowercase().replace(' ', '-'); val a = m.away.lowercase().replace(' ', '-')
     return DERBIES.any { (x, y) -> (x in h && y in a) || (y in h && x in a) }
 }
 
@@ -944,11 +1059,167 @@ internal fun MatchList(
     }
 }
 
+
+/** Shirt colour from the data (API-Football hex), else a known club colour. */
+private fun shirtColor(t: Football.TeamLineup, fallback: Color): Color {
+    val hex = t.color.trim().removePrefix("#")
+    val parsed = hex.toLongOrNull(16)?.let { if (hex.length == 6) Color(0xFF000000 or it) else null }
+    return parsed ?: teamSolid(t.team) ?: fallback
+}
+
+private fun onShirt(c: Color): Color {
+    val lum = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+    return if (lum > 0.62f) Color.Black else Color.White
+}
+
+/** (x, y) fractions on the pitch for one team; home defends the bottom goal. */
+private fun pitchSpots(t: Football.TeamLineup, home: Boolean): List<Triple<Football.PlayerLine, Float, Float>> {
+    val start = t.start.take(11)
+    val gridded = start.mapNotNull { pl ->
+        val g = pl.grid.split(":").mapNotNull { it.trim().toIntOrNull() }
+        if (g.size == 2) Triple(pl, g[0], g[1]) else null
+    }
+    val rows: List<List<Football.PlayerLine>>
+    val byGrid: Map<Football.PlayerLine, Pair<Int, Int>>
+    if (gridded.size >= 8) {
+        byGrid = gridded.associate { it.first to (it.second to it.third) }
+        rows = gridded.groupBy { it.second }.toSortedMap().values.map { r -> r.sortedBy { it.third }.map { it.first } }
+    } else {
+        // No grid: lines by position (حارس، دفاع، وسط، هجوم), formation order kept.
+        byGrid = emptyMap()
+        fun line(vararg keys: String) = start.filter { pl ->
+            pl.pos.trim().lowercase() in keys
+        }
+        val gk = line("g", "goalkeeper")
+        val df = line("d", "defender")
+        val mf = line("m", "midfielder")
+        val fw = line("f", "forward", "attacker", "striker")
+        val rest = start.filter { it !in gk && it !in df && it !in mf && it !in fw }
+        rows = listOf(gk, df, mf + rest, fw).filter { it.isNotEmpty() }
+    }
+    val maxRow = (rows.size - 1).coerceAtLeast(1)
+    return rows.flatMapIndexed { ri, row ->
+        row.mapIndexed { ci, pl ->
+            val col = byGrid[pl]?.second ?: (ci + 1)
+            val cols = row.size
+            var x = col.toFloat() / (cols + 1)
+            // Grid columns are from the team's own left; mirror the away side
+            // so both teams face each other as on TV.
+            if (!home) x = 1f - x
+            val depth = ri.toFloat() / maxRow // 0 = own goal, 1 = halfway
+            val y = if (home) 0.95f - depth * 0.385f else 0.05f + depth * 0.385f
+            Triple(pl, x.coerceIn(0.07f, 0.93f), y)
+        }
+    }
+}
+
+/**
+ * One pitch, two teams facing each other — home in the bottom half, away in
+ * the top, each in its own shirt colour with squad numbers, on drawn pitch
+ * lines. Positions from API-Football grid/formation, else position lines.
+ */
+@Composable
+internal fun PitchLineup(m: Football.Match, teams: List<Football.TeamLineup>) {
+    val tv = LocalIsTv.current
+    fun isHome(t: Football.TeamLineup): Boolean {
+        val a = GuideIndex.norm(t.team); val h = GuideIndex.norm(m.home)
+        return a.trim() == h.trim() || Football.arabicTeam(t.team) == Football.arabicTeam(m.home) &&
+            Football.arabicTeam(m.home).isNotBlank()
+    }
+    val home = teams.firstOrNull { isHome(it) } ?: teams.getOrNull(0) ?: return
+    val away = teams.firstOrNull { it !== home } ?: return
+    val homeColor = shirtColor(home, Sport.Pink)
+    var awayColor = shirtColor(away, Color(0xFF2A6FA1))
+    if (awayColor == homeColor) awayColor = Color.White
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(14.dp).background(homeColor, CircleShape).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape))
+                Text(
+                    Football.shortTeam(home.team) + if (home.formation.isNotBlank()) " ⁦${home.formation}⁩" else "",
+                    color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    Football.shortTeam(away.team) + if (away.formation.isNotBlank()) " ⁦${away.formation}⁩" else "",
+                    color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                )
+                Box(Modifier.size(14.dp).background(awayColor, CircleShape).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape))
+            }
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(if (tv) 640.dp else 580.dp)
+                .background(Color(0xFF0C4A2E), RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+        ) {
+            val w = maxWidth; val h = maxHeight
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val line = Color.White.copy(alpha = 0.55f)
+                val sw = 2f
+                val inset = size.width * 0.035f
+                drawRect(line, androidx.compose.ui.geometry.Offset(inset, inset),
+                    androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                drawLine(line, androidx.compose.ui.geometry.Offset(inset, size.height / 2),
+                    androidx.compose.ui.geometry.Offset(size.width - inset, size.height / 2), sw)
+                drawCircle(line, size.width * 0.13f, center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                drawCircle(line, 4f, center)
+                // Penalty + six-yard boxes, both ends
+                for (top in listOf(true, false)) {
+                    val boxH = size.height * 0.13f; val boxW = size.width * 0.56f
+                    val y0 = if (top) inset else size.height - inset - boxH
+                    drawRect(line, androidx.compose.ui.geometry.Offset((size.width - boxW) / 2, y0),
+                        androidx.compose.ui.geometry.Size(boxW, boxH),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    val sixH = size.height * 0.05f; val sixW = size.width * 0.26f
+                    val y1 = if (top) inset else size.height - inset - sixH
+                    drawRect(line, androidx.compose.ui.geometry.Offset((size.width - sixW) / 2, y1),
+                        androidx.compose.ui.geometry.Size(sixW, sixH),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    val spotY = if (top) inset + size.height * 0.095f else size.height - inset - size.height * 0.095f
+                    drawCircle(line, 4f, androidx.compose.ui.geometry.Offset(size.width / 2, spotY))
+                }
+            }
+            listOf(home to true, away to false).forEach { (team, isHomeSide) ->
+                val color = if (isHomeSide) homeColor else awayColor
+                pitchSpots(team, isHomeSide).forEach { (pl, x, y) ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(76.dp)
+                            .offset(x = w * x - 38.dp, y = h * y - 24.dp),
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).background(color, CircleShape)
+                                .border(2.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (pl.number > 0) "⁦${pl.number}⁩" else Football.shortPlayer(pl.name).take(1),
+                                color = onShirt(color), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            )
+                        }
+                        Text(
+                            Football.shortPlayer(pl.name), color = Color.White,
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun MatchPage(
     m: Football.Match,
     nowMs: Long,
     channel: Pair<Live.Channel, Live.Programme>?,
+    confidence: Int = 100,
+    channels: List<Live.Channel> = emptyList(),
     onDismiss: () -> Unit,
     onOpenChannel: (Live.Channel) -> Unit,
     onRemind: (Live.Channel) -> Unit,
@@ -956,6 +1227,8 @@ internal fun MatchPage(
     var detail by remember(m.id) { mutableStateOf<Football.MatchDetail?>(null) }
     var pageTab by remember(m.id) { mutableStateOf("overview") }
     var reminded by remember(m.id) { mutableStateOf(false) }
+    var picking by remember(m.id) { mutableStateOf(false) }
+    var linked by remember(m.id) { mutableStateOf<Live.Channel?>(null) }
     LaunchedEffect(m.id) {
         detail = runCatching { Football.detail(m) }.getOrNull()
     }
@@ -990,26 +1263,51 @@ internal fun MatchPage(
                             if (m.venue.isNotBlank()) " · ${Football.arabicVenue(m.venue)}" else "",
                         color = Sport.Pink, style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (channel != null) {
+                    val shown = linked?.let { it to (channel?.second ?: Live.Programme(it.id, "", "", m.start, m.start + 7200_000L)) } ?: channel
+                    if (shown != null) {
                         Text(
-                            "القناة: ${channel.first.name}" +
-                                (channel.second.commentator?.let { " · المعلق: $it" } ?: ""),
+                            (if (linked != null || confidence >= 90) "القناة: " else "القناة المرشحة: ") + shown.first.name +
+                                (shown.second.commentator?.let { " · المعلق: $it" } ?: "") +
+                                if (linked == null && confidence in 55..89) " · ثقة ⁦$confidence%⁩" else "",
                             color = Sport.InkText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        GoldButton("افتح القناة", { onOpenChannel(channel.first) }, fill = true)
+                        GoldButton("افتح القناة", { onOpenChannel(shown.first) }, fill = true)
                         if (m.start > nowMs) {
                             GoldButton(
                                 if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
-                                { onRemind(channel.first); reminded = !reminded },
+                                { onRemind(shown.first); reminded = !reminded },
                                 filled = false, fill = true,
                             )
                         }
                     } else {
                         Text(
-                            "ما لقينا قناتها في دليل اشتراكك بعد. تظهر عادة قرب موعدها.",
+                            "لسا ما ظهرت قناتها في دليل اشتراكك. اخترها بنفسك مرة واحدة ويتذكرها التطبيق لهذه البطولة.",
                             color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    if (channels.isNotEmpty()) {
+                        GoldButton(
+                            if (picking) "إخفاء القنوات" else "اختر القناة يدوياً",
+                            { picking = !picking }, filled = false, fill = true,
+                        )
+                        if (picking) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(channels.take(40), key = { it.id }) { ch ->
+                                    Focusable({
+                                        Football.learnChannel(m.leagueId, ch.id)
+                                        linked = ch; picking = false
+                                    }, shape = RoundedCornerShape(50), lift = 1.04f) {
+                                        Text(
+                                            ch.name, maxLines = 1,
+                                            modifier = Modifier.background(Color(0xFF23232B), RoundedCornerShape(50))
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            color = Sport.InkText, style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1083,53 +1381,42 @@ internal fun MatchPage(
                         }
                     }
                 }
-                if ((pageTab == "overview" || pageTab == "lineups") && d.lineup.isNotEmpty()) {
-                    item { SectionTitle("التشكيلة") }
-                    item {
-                        // Pitch with player dots (names from the source; no invented ratings)
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(listOf(Color(0xFF0B3D2A), Color(0xFF07231B))),
-                                    RoundedCornerShape(18.dp),
+                if ((pageTab == "overview" || pageTab == "lineups") && (d.teams.isNotEmpty() || d.lineup.isNotEmpty())) {
+                    item { SectionTitle("التشكيلات") }
+                    if (d.teams.size >= 2) {
+                        item { PitchLineup(m, d.teams) }
+                    }
+                    if (pageTab == "lineups") {
+                        d.teams.forEach { team ->
+                            item {
+                                Text(
+                                    Football.shortTeam(team.team) +
+                                        if (team.formation.isNotBlank()) " · ⁦${team.formation}⁩" else "" +
+                                        if (team.coach.isNotBlank()) " · المدرب: ${team.coach}" else "",
+                                    color = Sport.Pink, style = MaterialTheme.typography.titleMedium,
                                 )
-                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            d.lineup.take(22).chunked(4).forEach { rowPlayers ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                ) {
-                                    rowPlayers.forEach { p ->
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Box(
-                                                Modifier.size(30.dp).background(Sport.Pink, CircleShape)
-                                                    .border(2.dp, Color.White, CircleShape),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    p.take(1), color = Color.Black,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                )
-                                            }
-                                            Text(
-                                                p.substringBefore('·').trim(), color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1, textAlign = TextAlign.Center,
-                                            )
-                                        }
-                                    }
+                            }
+                            items(team.start) { pl ->
+                                Text(
+                                    (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
+                                        "${pl.name} · ${Football.arabicPos(pl.pos)}",
+                                    color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (team.subs.isNotEmpty()) {
+                                item { Text("البدلاء", color = Sport.InkMuted, style = MaterialTheme.typography.titleSmall) }
+                                items(team.subs) { pl ->
+                                    Text(
+                                        (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
+                                            "${pl.name} · ${Football.arabicPos(pl.pos)}",
+                                        color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
+                                    )
                                 }
                             }
                         }
-                    }
-                    if (pageTab == "lineups") items(d.lineup) { p ->
-                        Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
+                        if (d.teams.isEmpty()) items(d.lineup) { p ->
+                            Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
                 if (d.events.isEmpty() && d.stats.isEmpty() && d.lineup.isEmpty()) {

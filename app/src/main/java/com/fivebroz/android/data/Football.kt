@@ -98,12 +98,47 @@ object Football {
 
     data class Scorer(val player: String, val team: String, val goals: Int)
 
+    data class PlayerLine(
+        val name: String, val number: Int = 0, val pos: String = "", val grid: String = "",
+    )
+
+    data class TeamLineup(
+        val team: String, val formation: String = "", val color: String = "",
+        val coach: String = "", val start: List<PlayerLine> = emptyList(),
+        val subs: List<PlayerLine> = emptyList(),
+    )
+
     data class MatchDetail(
         val lineup: List<String>,
         val stats: List<Pair<String, String>>,
         val events: List<String>,
         val partial: Boolean,
+        val teams: List<TeamLineup> = emptyList(),
     )
+
+    /** Arabic position label from API-Football (G/D/M/F) or TheSportsDB long names. */
+    fun arabicPos(pos: String): String = when (pos.trim().lowercase()) {
+        "g", "goalkeeper" -> "حارس"
+        "d", "defender", "defence", "defense" -> "دفاع"
+        "m", "midfielder", "midfield" -> "وسط"
+        "f", "forward", "attacker", "striker" -> "هجوم"
+        else -> pos.trim()
+    }
+
+    /** Surname only, whole: «S. Cissé» ← Cissé, «Salem Al-Dawsari» ← Al-Dawsari. Never a clipped fragment. */
+    fun shortPlayer(name: String): String {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() && it.trim('.').length > 1 }
+        if (parts.isEmpty()) return name.trim()
+        if (parts.size == 1) return parts[0]
+        val last = parts.last()
+        return if (last.length <= 2) parts[parts.size - 2] else last
+    }
+
+    // ---- learned channel per competition (manual linking, remembered) ----
+    fun learnedChannel(leagueId: Long): Long = sp.getLong("chan.$leagueId", 0L)
+    fun learnChannel(leagueId: Long, channelId: Long) {
+        sp.edit().putLong("chan.$leagueId", channelId).apply()
+    }
 
     /** Curated starting catalogue; search reaches the rest of TheSportsDB. */
     val catalogue: List<League> = listOf(
@@ -153,9 +188,17 @@ object Football {
     )
 
     fun arabicTeam(name: String): String {
-        val key = name.lowercase().trim()
-            .replace(Regex("""\s+(fc|cf|sc|afc|club)$"""), "").trim()
-        return teamAr.entries.firstOrNull { key == it.key || key.startsWith(it.key + " ") || key.startsWith(it.key + "-") }?.value ?: ""
+        // API-Football writes «Al Kholood», the map «al-kholood»: normalise both
+        // sides or every Saudi club silently misses its Arabic name (and its
+        // channel match in the guide, which searches by these names).
+        fun norm(s: String) = s.lowercase().trim().replace('-', ' ').replace('_', ' ')
+            .replace(Regex("""\s+(fc|cf|sc|afc|club)$"""), "")
+            .replace(Regex("""\s+"""), " ").trim()
+        val key = norm(name)
+        return teamAr.entries.firstOrNull {
+            val k = norm(it.key)
+            key == k || key.startsWith(k + " ")
+        }?.value ?: ""
     }
 
     /** Short display name: Arabic when known, else the English name without FC/CF noise. */
@@ -715,7 +758,26 @@ object Football {
                     val pair = statsArr.optJSONArray(i) ?: return@mapNotNull null
                     pair.optString(0).takeIf { it.isNotBlank() }?.let { it to pair.optString(1) }
                 }
-                return@withContext MatchDetail(strings("lineup"), stats.map { arabicStat(it.first) to it.second }, strings("events").map { arabicEvent(it) }, partial = false)
+                fun players(a: org.json.JSONArray?): List<PlayerLine> {
+                    if (a == null) return emptyList()
+                    return (0 until a.length()).mapNotNull { i ->
+                        val p = a.optJSONObject(i) ?: return@mapNotNull null
+                        val n = p.optString("name")
+                        if (n.isBlank()) null else PlayerLine(
+                            n, p.optInt("number"), p.optString("pos"), p.optString("grid"),
+                        )
+                    }
+                }
+                val teamsArr = d.optJSONArray("teams")
+                val teams = if (teamsArr == null) emptyList() else (0 until teamsArr.length()).mapNotNull { i ->
+                    val t = teamsArr.optJSONObject(i) ?: return@mapNotNull null
+                    val start = players(t.optJSONArray("start"))
+                    if (start.isEmpty()) null else TeamLineup(
+                        t.optString("team"), t.optString("formation"), t.optString("color"),
+                        t.optString("coach"), start, players(t.optJSONArray("subs")),
+                    )
+                }
+                return@withContext MatchDetail(strings("lineup"), stats.map { arabicStat(it.first) to it.second }, strings("events").map { arabicEvent(it) }, partial = false, teams = teams)
             }
         }
         suspend fun rows(path: String, key: String): JSONArray = runCatching {
@@ -723,15 +785,25 @@ object Football {
         }.getOrDefault(JSONArray())
 
         val lineupArr = rows("lookuplineup.php?id=${match.id}", "lineup")
-        val lineup = (0 until lineupArr.length()).mapNotNull { i ->
+        val rawPlayers = (0 until lineupArr.length()).mapNotNull { i ->
             val j = lineupArr.optJSONObject(i) ?: return@mapNotNull null
             val name = j.optString("strPlayer")
-            if (name.isBlank()) null else {
-                val team = j.optString("strTeam")
-                val pos = j.optString("strPosition")
-                listOf(name, pos, team).filter { it.isNotBlank() }.joinToString(" · ")
-            }
+            if (name.isBlank()) null else Triple(
+                j.optString("strTeam"),
+                PlayerLine(name, j.optString("intSquadNumber").toIntOrNull() ?: 0, j.optString("strPosition")),
+                j.optString("strSubstitute").equals("yes", true),
+            )
         }
+        val lineup = rawPlayers.map { (team, p, _) ->
+            listOf(p.name, arabicPos(p.pos), shortTeam(team)).filter { it.isNotBlank() }.joinToString(" · ")
+        }
+        val teams = rawPlayers.groupBy { it.first }.entries.map { (team, ps) ->
+            TeamLineup(
+                team = team,
+                start = ps.filter { !it.third }.map { it.second },
+                subs = ps.filter { it.third }.map { it.second },
+            )
+        }.filter { it.start.isNotEmpty() }
         val statsArr = rows("lookupeventstats.php?id=${match.id}", "eventstats")
         val stats = (0 until statsArr.length()).mapNotNull { i ->
             val j = statsArr.optJSONObject(i) ?: return@mapNotNull null
@@ -748,6 +820,6 @@ object Football {
             val minute = j.optString("intTime")
             if (what.isBlank()) null else if (minute.isNotBlank()) "⁦$minute'⁩ $what" else what
         }
-        MatchDetail(lineup, stats.map { arabicStat(it.first) to it.second }, events.map { arabicEvent(it) }, partial = true)
+        MatchDetail(lineup, stats.map { arabicStat(it.first) to it.second }, events.map { arabicEvent(it) }, partial = true, teams = teams)
     }
 }
