@@ -1,8 +1,12 @@
 package com.fivebroz.android.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -19,23 +23,62 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.fivebroz.android.data.Live
+import com.fivebroz.android.data.LiveSetupServer
+import com.fivebroz.android.data.Net
 import com.fivebroz.android.player.LivePlayerActivity
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** «مباشر»: the household's IPTV channels. Asks for the subscription once, then shows the lineup. */
+/**
+ * «مباشر»: the household's IPTV channels, arranged so the family finds things fast —
+ * today's matches first, then the programme guide, favourites, recent channels and the
+ * provider's own groups. A focused channel previews muted on the TV; tapping a live match
+ * opens its channel at once, and a match that has not started shows its countdown,
+ * commentator (when the guide names one) and a reminder.
+ */
 @Composable
 fun LiveScreen(bottom: Dp = 0.dp) {
     var hasLogin by remember { mutableStateOf(Live.login != null) }
     if (!hasLogin) LiveSetup(bottom) { hasLogin = true } else LiveLineup(bottom) { hasLogin = false }
 }
 
-/** Typing in the subscription: server, user name, password. Checked with the provider before it's kept. */
+private fun clock(ms: Long): String =
+    SimpleDateFormat("h:mm a", Locale("ar")).format(Date(ms))
+
+private fun countdownText(start: Long, now: Long): String {
+    val mins = ((start - now) / 60_000).coerceAtLeast(0)
+    return when {
+        mins < 1 -> "يبدأ الحين"
+        mins < 60 -> "بعد ⁦$mins⁩ دقيقة"
+        mins < 24 * 60 -> "بعد ⁦${mins / 60}⁩ ساعة و⁦${mins % 60}⁩ دقيقة"
+        else -> "⁦${SimpleDateFormat("EEEE h:mm a", Locale("ar")).format(Date(start))}⁩"
+    }
+}
+
+/** Typing in the subscription, pasting its link, or scanning the TV's QR code from a phone. */
 @Composable
 fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
     val tv = LocalIsTv.current
@@ -43,23 +86,45 @@ fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
     var server by remember { mutableStateOf(Live.login?.server ?: "") }
     var user by remember { mutableStateOf(Live.login?.user ?: "") }
     var pass by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    fun go() {
-        if (server.isBlank() || user.isBlank() || pass.isBlank()) { err = "عبّ الثلاث خانات."; return }
+    var qrUrl by remember { mutableStateOf<String?>(null) }
+
+    fun accept(l: Live.Login) {
         busy = true; err = null
         scope.launch {
-            val l = Live.Login(Live.normalize(server), user.trim(), pass)
             val e = Live.check(l)
             if (e == null) { Live.save(l); onDone() } else err = e
             busy = false
         }
     }
+    fun go() {
+        val pasted = link.takeIf { it.isNotBlank() }?.let { Live.parseLink(it) }
+        when {
+            pasted != null -> accept(pasted)
+            link.isNotBlank() -> err = "الرابط ما انقرأ. الصق رابط الاشتراك كامل أو عبّ الخانات."
+            server.isBlank() || user.isBlank() || pass.isBlank() -> err = "عبّ الثلاث خانات أو الصق الرابط."
+            else -> accept(Live.Login(Live.normalize(server), user.trim(), pass))
+        }
+    }
+
+    // QR setup: a phone on the home network sends the subscription straight to this device.
+    DisposableEffect(Unit) {
+        val setup = LiveSetupServer { login -> accept(login) }
+        qrUrl = setup.start()
+        onDispose { setup.stop() }
+    }
+
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = if (tv) 120.dp else 24.dp).padding(top = if (tv) 60.dp else 32.dp, bottom = bottom),
+        Modifier.fillMaxSize().statusBarsPadding()
+            .padding(horizontal = if (tv) 120.dp else 24.dp)
+            .padding(top = if (tv) 48.dp else 28.dp, bottom = bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(56.dp).background(C.Gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) { Ic(Icons.Tv, 26.dp, C.Gold) }
+        Box(Modifier.size(56.dp).background(C.Gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+            Ic(Icons.Tv, 26.dp, C.Gold)
+        }
         VSpace(14.dp)
         Text("مباشر", style = MaterialTheme.typography.headlineSmall, color = C.Paper)
         VSpace(6.dp)
@@ -67,14 +132,109 @@ fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
             "حط بيانات اشتراك IPTV حقك. تنحفظ على هالجهاز بس، مشفّرة، وما تنرسل لأي مكان غير مزوّدك.",
             color = C.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
         )
-        VSpace(22.dp)
-        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Field(server, { server = it }, "رابط السيرفر (مثل https://example.com:8080)", onDone = {}, plainText = true)
-            Field(user, { user = it }, "اسم المستخدم", onDone = {}, plainText = true)
-            Field(pass, { pass = it }, "كلمة المرور", onDone = { go() }, secret = true)
-            err?.let { Text(it, color = Color(0xFFFF8A8D), style = MaterialTheme.typography.bodySmall) }
-            VSpace(4.dp)
-            GoldButton(if (busy) "نتأكد…" else "اربط", { if (!busy) go() }, fill = true)
+        VSpace(20.dp)
+        Row(
+            Modifier.widthIn(max = 860.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field(link, { link = it }, "الصق رابط الاشتراك كامل", onDone = { go() }, plainText = true)
+                Text("أو عبّها بنفسك:", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                Field(server, { server = it }, "رابط السيرفر (مثل https://example.com:8080)", onDone = {}, plainText = true)
+                Field(user, { user = it }, "اسم المستخدم", onDone = {}, plainText = true)
+                Field(pass, { pass = it }, "كلمة المرور", onDone = { go() }, secret = true)
+                err?.let { Text(it, color = Color(0xFFFF8A8D), style = MaterialTheme.typography.bodySmall) }
+                VSpace(4.dp)
+                GoldButton(if (busy) "نتأكد…" else "اربط", { if (!busy) go() }, fill = true)
+            }
+            qrUrl?.let { url ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    QrImage(url, if (tv) 190.dp else 150.dp)
+                    VSpace(10.dp)
+                    Text(
+                        "امسح بجوالك وعبّ البيانات منه،\nتوصل لهالجهاز مباشرة عبر شبكة البيت",
+                        color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrImage(text: String, size: Dp) {
+    val bitmap = remember(text) {
+        runCatching {
+            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 512, 512)
+            Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
+                for (x in 0 until 512) for (y in 0 until 512) {
+                    setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                }
+            }
+        }.getOrNull()
+    }
+    bitmap?.let {
+        Image(
+            it.asImageBitmap(), null,
+            Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(10.dp),
+        )
+    }
+}
+
+/** A muted live preview of one channel. Stops the moment it leaves the screen. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val player = remember {
+        val http = OkHttpDataSource.Factory(Net.client)
+        ExoPlayer.Builder(ctx)
+            .setRenderersFactory(
+                DefaultRenderersFactory(ctx)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                    .setEnableDecoderFallback(true),
+            )
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(3000, 20000, 1000, 2000).build())
+            .build().apply { volume = 0f; playWhenReady = true }
+    }
+    DisposableEffect(Unit) { onDispose { player.release() } }
+    LaunchedEffect(ch?.id) {
+        if (ch == null) {
+            player.stop()
+            player.clearMediaItems()
+        } else {
+            delay(650) // only preview where the remote settles, not every channel it passes
+            Live.url(ch)?.let { url ->
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.prepare()
+                player.play()
+            }
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
+        AndroidView(
+            factory = { c ->
+                PlayerView(c).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.player = player
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (ch != null) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(7.dp).background(Color(0xFFE5484D), CircleShape))
+                Text("معاينة · ${ch.name}", color = C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
         }
     }
 }
@@ -85,37 +245,86 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var lineup by remember { mutableStateOf(Live.cached()) }
+    var guide by remember { mutableStateOf<Live.Guide?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    var cat by remember { mutableStateOf("fav") }
+    var section by remember { mutableStateOf("matches") }
     var query by remember { mutableStateOf("") }
-    var favs by remember { mutableStateOf(Live.favourites) }
+    var favs by remember { mutableStateOf(Live.favourites()) }
+    var hiddenCh by remember { mutableStateOf(Live.hiddenChannels) }
+    var hiddenCat by remember { mutableStateOf(Live.hiddenCategories) }
+    var lockedCh by remember { mutableStateOf(Live.lockedChannels) }
+    var lockedCat by remember { mutableStateOf(Live.lockedCategories) }
+    var unlocked by remember { mutableStateOf(false) }
+    var pinFor by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var preview by remember { mutableStateOf<Live.Channel?>(null) }
+    var selectedMatch by remember { mutableStateOf<Live.Match?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
+    }
     LaunchedEffect(tick) {
         err = null
         runCatching { Live.lineup(force = tick > 0) }
             .onSuccess { lineup = it }
             .onFailure { if (lineup == null) err = "ما قدرنا نجيب القنوات من مزوّدك. تأكد من النت أو من الاشتراك." }
+        scope.launch { Live.refreshSubscription() }
     }
-    // first visit: the favourites are empty, so open on everything
-    LaunchedEffect(lineup != null) { if (cat == "fav" && favs.isEmpty()) cat = "all" }
+    // the guide for the channels that matter: favourites, recent and every sports channel
+    LaunchedEffect(lineup, tick) {
+        val l = lineup ?: return@LaunchedEffect
+        val catName = l.categories.associate { it.id to it.name }
+        val wanted = LinkedHashMap<Long, Live.Channel>()
+        for (id in favs + Live.recentChannels()) l.channels.firstOrNull { it.id == id }?.let { wanted[id] = it }
+        for (ch in l.channels) if (Live.isSportsChannel(ch, catName[ch.category])) wanted[ch.id] = ch
+        for (ch in l.channels) { if (wanted.size >= 140) break; wanted.putIfAbsent(ch.id, ch) }
+        guide = runCatching { Live.guide(wanted.values.toList(), force = tick > 0) }.getOrNull()
+    }
+
+    fun openChannel(list: List<Live.Channel>, ch: Live.Channel) {
+        val act = {
+            preview = null // free the connection before the player takes it
+            LivePlayerActivity.start(ctx, list, list.indexOf(ch).coerceAtLeast(0))
+        }
+        if (Live.isLocked(ch) && !unlocked && Live.hasLockPin) pinFor = act else act()
+    }
 
     val l = lineup
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        // title + search
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp).padding(top = if (tv) 28.dp else 12.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
+                .padding(top = if (tv) 28.dp else 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("مباشر", style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall, color = C.Paper)
-            Field(query, { query = it }, "دوّر قناة", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false)
+            Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false)
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
-                Box(Modifier.size(42.dp).background(C.Ink800, CircleShape), contentAlignment = Alignment.Center) { Ic(Icons.Rewind, 18.dp, C.Paper.copy(alpha = 0.75f)) }
+                Box(Modifier.size(42.dp).background(C.Ink800, CircleShape), contentAlignment = Alignment.Center) {
+                    Ic(Icons.Rewind, 18.dp, C.Paper.copy(alpha = 0.75f))
+                }
+            }
+        }
+        // subscription warning, only when it matters
+        Live.subscription?.expDate?.let { exp ->
+            val days = ((exp - nowMs) / 86_400_000L).toInt()
+            if (days in 0..7) {
+                Text(
+                    if (days == 0) "اشتراكك يخلص اليوم" else "اشتراكك يخلص بعد ⁦$days⁩ يوم",
+                    color = Color(0xFFF2C46B), style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = if (tv) 48.dp else 18.dp, vertical = 2.dp),
+                )
             }
         }
         when {
-            l == null && err == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp) }
-            l == null -> Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            l == null && err == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
+            }
+            l == null -> Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
                 Text(err ?: "", color = C.Paper, textAlign = TextAlign.Center)
                 VSpace(14.dp)
                 GoldButton("حاول مرة ثانية", { tick++ })
@@ -123,65 +332,643 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 GoldButton("غيّر بيانات الاشتراك", { Live.forget(); onLoggedOut() }, filled = false)
             }
             else -> {
-                // the provider's own groups, after «المفضلة» and «الكل»
-                val chips = remember(l) { listOf("fav" to "⭐ المفضلة", "all" to "الكل") + l.categories.filter { c -> l.channels.any { it.category == c.id } }.map { it.id to it.name } }
+                val visible = l.channels.filter { it.id !in hiddenCh && it.category !in hiddenCat }
+                val sections = remember(l, hiddenCat) {
+                    listOf(
+                        "matches" to "مباريات اليوم",
+                        "guide" to "الدليل",
+                        "fav" to "⭐ المفضلة",
+                        "recent" to "آخر القنوات",
+                        "all" to "الكل",
+                    ) + l.categories
+                        .filter { c -> c.id !in hiddenCat && visible.any { it.category == c.id } }
+                        .map { it.id to it.name } +
+                        listOf("manage" to "رتّب القائمة")
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = if (tv) 48.dp else 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 10.dp),
                 ) {
-                    items(chips, key = { it.first }) { (id, name) ->
-                        val on = id == cat
-                        Focusable({ cat = id }, shape = RoundedCornerShape(50), lift = 1.04f) {
-                            Text(
-                                name, maxLines = 1,
-                                modifier = Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp),
-                                color = if (on) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge,
+                    items(sections, key = { it.first }) { (id, name) ->
+                        val on = id == section && query.isBlank()
+                        val locked = id in lockedCat
+                        Focusable(
+                            {
+                                query = ""
+                                if (locked && !unlocked && Live.hasLockPin) {
+                                    pinFor = { section = id }
+                                } else section = id
+                            },
+                            shape = RoundedCornerShape(50), lift = 1.04f,
+                        ) {
+                            Row(
+                                Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (locked) Ic(Icons.Lock, 13.dp, if (on) C.Ink950 else C.Paper)
+                                Text(
+                                    name, maxLines = 1,
+                                    color = if (on) C.Ink950 else C.Paper,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val g = guide
+                when {
+                    query.isNotBlank() -> SearchResults(
+                        l, g, query, bottom,
+                        onOpen = { ch -> openChannel(visible, ch) },
+                        onMatch = { m ->
+                            if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
+                        },
+                    )
+                    section == "matches" -> MatchesView(
+                        l, g, nowMs, bottom,
+                        onMatch = { m ->
+                            if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
+                        },
+                    )
+                    section == "guide" -> GuideView(
+                        l, g, visible, favs, nowMs, bottom,
+                        onOpen = { ch -> openChannel(visible, ch) },
+                        onProgramme = { ch, p ->
+                            when {
+                                p.isLive(nowMs) -> openChannel(visible, ch)
+                                p.start > nowMs -> selectedMatch = Live.Match(ch, p)
+                                ch.archiveDays > 0 -> {
+                                    preview = null
+                                    LivePlayerActivity.startCatchup(ctx, ch, p)
+                                }
+                            }
+                        },
+                    )
+                    section == "manage" -> ManageView(
+                        l, favs, hiddenCh, hiddenCat, lockedCh, lockedCat, bottom,
+                        onFavs = { favs = it },
+                        onHiddenCh = { hiddenCh = it; Live.hiddenChannels = it },
+                        onHiddenCat = { hiddenCat = it; Live.hiddenCategories = it },
+                        onLockedCh = { lockedCh = it; Live.lockedChannels = it },
+                        onLockedCat = { lockedCat = it; Live.lockedCategories = it },
+                        onChangeLogin = { Live.forget(); onLoggedOut() },
+                    )
+                    else -> {
+                        val shown = when (section) {
+                            "fav" -> favs.mapNotNull { id -> visible.firstOrNull { it.id == id } }
+                            "recent" -> Live.recentChannels().mapNotNull { id -> visible.firstOrNull { it.id == id } }
+                            "all" -> visible
+                            else -> visible.filter { it.category == section }
+                        }
+                        Column(Modifier.fillMaxSize()) {
+                            if (tv && preview != null) {
+                                LivePreview(
+                                    preview,
+                                    Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(240.dp),
+                                )
+                                VSpace(12.dp)
+                            }
+                            ChannelGrid(
+                                shown, g, favs, nowMs, bottom,
+                                emptyText = when (section) {
+                                    "fav" -> "ما عندك مفضلة بعد. اضغط ضغطة مطوّلة على أي قناة عشان تثبّتها هنا."
+                                    "recent" -> "ما شاهدت قنوات بعد."
+                                    else -> "ما فيه قنوات بهالاختيار."
+                                },
+                                onOpen = { ch -> openChannel(shown, ch) },
+                                onFav = { ch -> Live.toggleFavourite(ch.id); favs = Live.favourites() },
+                                onFocus = { ch -> if (tv) preview = ch },
                             )
                         }
                     }
                 }
-                val shown = remember(l, cat, query, favs) {
-                    val base = when (cat) {
-                        "fav" -> l.channels.filter { it.id in favs }
-                        "all" -> l.channels
-                        else -> l.channels.filter { it.category == cat }
-                    }
-                    val q = query.trim()
-                    if (q.isEmpty()) base else l.channels.filter { it.name.contains(q, ignoreCase = true) }
+            }
+        }
+    }
+
+    selectedMatch?.let { m ->
+        MatchSheet(
+            m, nowMs,
+            onDismiss = { selectedMatch = null },
+            onOpenChannel = {
+                selectedMatch = null
+                lineup?.let { openChannel(it.channels, m.channel) }
+            },
+        )
+    }
+    pinFor?.let { act ->
+        PinDialog(
+            onDismiss = { pinFor = null },
+            onOk = { unlocked = true; pinFor = null; act() },
+        )
+    }
+}
+
+@Composable
+private fun PinDialog(onDismiss: () -> Unit, onOk: () -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.background(C.Ink900, RoundedCornerShape(20.dp)).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Ic(Icons.Lock, 26.dp, C.Gold)
+            Text("هذي مقفلة برمز", color = C.Paper, style = MaterialTheme.typography.titleMedium)
+            Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "الرمز", onDone = {}, numeric = true, secret = true)
+            if (wrong) Text("الرمز غلط", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.bodySmall)
+            GoldButton("افتح", {
+                if (Live.verifyLockPin(pin)) onOk() else wrong = true
+            }, fill = true)
+            GoldButton("رجوع", onDismiss, filled = false, fill = true)
+        }
+    }
+}
+
+/** One match: teams/title, hour, channel, commentator when the guide names one. */
+@Composable
+private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
+    val tv = LocalIsTv.current
+    val live = m.programme.isLive(nowMs)
+    val ended = m.programme.end <= nowMs
+    Focusable(onClick, shape = RoundedCornerShape(16.dp)) { focused ->
+        Column(
+            Modifier.fillMaxWidth()
+                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Logo(m.channel, if (tv) 44.dp else 38.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(m.programme.title, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                    Text(m.channel.name, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
-                val last = remember(l) { l.channels.firstOrNull { it.id == Live.lastChannel } }
+                when {
+                    live -> Row(
+                        Modifier.background(Color(0xFFE5484D).copy(alpha = 0.16f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).background(Color(0xFFE5484D), CircleShape))
+                        Text("مباشر الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
+                    }
+                    ended -> Text("انتهت", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    else -> Text(countdownText(m.programme.start, nowMs), color = C.Gold, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("الساعة ⁦${clock(m.programme.start)}⁩", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "المعلق: ${m.programme.commentator ?: "غير مذكور في الدليل"}",
+                    color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                )
+            }
+            if (live) {
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(m.programme.progress(nowMs)).height(4.dp)
+                            .background(C.Gold, RoundedCornerShape(50)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchesView(
+    lineup: Live.Lineup, guide: Live.Guide?, nowMs: Long, bottom: Dp,
+    onMatch: (Live.Match) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    when {
+        guide == null -> Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
+            VSpace(14.dp)
+            Text("نجيب جدول المباريات من دليل مزوّدك…", color = C.Muted, textAlign = TextAlign.Center)
+        }
+        else -> {
+            val matches = remember(lineup, guide, nowMs / 60_000) { Live.matches(lineup, guide, nowMs) }
+            if (matches.isEmpty()) {
+                Column(
+                    Modifier.fillMaxSize().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("ما لقينا مباريات في دليل مزوّدك اليوم.", color = C.Paper, textAlign = TextAlign.Center)
+                    VSpace(8.dp)
+                    Text(
+                        "بعض المزوّدين ما يعطون دليل برامج كامل. القنوات الرياضية تلقاها في «الكل» وتصنيفاتها.",
+                        color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
                 LazyVerticalGrid(
-                    columns = if (tv) GridCells.Adaptive(220.dp) else GridCells.Fixed(1),
-                    contentPadding = PaddingValues(start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 2.dp),
+                    columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+                    contentPadding = PaddingValues(
+                        start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (last != null && query.isBlank()) item(key = "last", span = { GridItemSpan(maxLineSpan) }) {
-                        Focusable({ LivePlayerActivity.start(ctx, listOf(last), 0) }, Modifier.padding(bottom = 8.dp), shape = RoundedCornerShape(14.dp), lift = 1.02f) {
-                            Row(
-                                Modifier.fillMaxWidth().background(C.Paper.copy(alpha = 0.06f), RoundedCornerShape(14.dp)).border(0.5.dp, C.Paper.copy(alpha = 0.1f), RoundedCornerShape(14.dp)).padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Ic(Icons.Play, 18.dp, C.Gold)
-                                Text("كمّل على ${last.name}", color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    items(matches, key = { "${it.channel.id}-${it.programme.start}" }) { m ->
+                        MatchCard(m, nowMs) { onMatch(m) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A match that has not started: countdown, commentator, reminder and a muted preview. */
+@Composable
+private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpenChannel: () -> Unit) {
+    var reminded by remember(m.channel.id, m.programme.start) {
+        mutableStateOf(Live.hasReminder(m.channel.id, m.programme.start))
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Logo(m.channel, 48.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(m.programme.title, color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    Text(m.channel.name, color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("الساعة ⁦${clock(m.programme.start)}⁩ · ${countdownText(m.programme.start, nowMs)}", color = C.Gold, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "المعلق: ${m.programme.commentator ?: "غير مذكور في دليل المزوّد"}",
+                color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+            )
+            if (m.programme.desc.isNotBlank()) {
+                Text(m.programme.desc, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+            }
+            LivePreview(m.channel, Modifier.fillMaxWidth().height(190.dp))
+            Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+            GoldButton(
+                if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
+                {
+                    reminded = Live.toggleReminder(
+                        Live.Reminder(m.channel.id, m.channel.name, m.programme.title, m.programme.start),
+                    )
+                },
+                fill = true,
+            )
+            GoldButton("افتح القناة الحين", onOpenChannel, filled = false, fill = true)
+            GoldButton("رجوع", onDismiss, filled = false, fill = true)
+        }
+    }
+}
+
+/** The guide: each channel with now/next/later, times and the current programme's progress. */
+@Composable
+private fun GuideView(
+    lineup: Live.Lineup, guide: Live.Guide?, visible: List<Live.Channel>,
+    favs: List<Long>, nowMs: Long, bottom: Dp,
+    onOpen: (Live.Channel) -> Unit,
+    onProgramme: (Live.Channel, Live.Programme) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    if (guide == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
+        }
+        return
+    }
+    val rows = remember(visible, guide, favs) {
+        val favSet = favs.toSet()
+        visible.filter { guide.of(it.id).isNotEmpty() }
+            .sortedWith(compareByDescending<Live.Channel> { it.id in favSet }.thenBy { it.num })
+    }
+    if (rows.isEmpty()) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text("مزوّدك ما يعطي دليل برامج لقنواتك.", color = C.Paper, textAlign = TextAlign.Center)
+            VSpace(8.dp)
+            Text("القنوات تشتغل عادي من «الكل» والمفضلة.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(rows, key = { it.id }) { ch ->
+            val programmes = guide.upcoming(ch.id, nowMs).take(4)
+            val past = guide.of(ch.id).filter { it.end <= nowMs }.takeLast(1)
+            Column(
+                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Focusable({ onOpen(ch) }, shape = RoundedCornerShape(12.dp), lift = 1.01f) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Logo(ch, 42.dp)
+                        Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                (past + programmes).forEach { p ->
+                    val live = p.isLive(nowMs)
+                    val ended = p.end <= nowMs
+                    Focusable({ onProgramme(ch, p) }, shape = RoundedCornerShape(10.dp), lift = 1.01f) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    if (live) C.Gold.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "⁦${clock(p.start)}⁩ – ⁦${clock(p.end)}⁩",
+                                    color = if (live) C.Gold else C.Muted,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Text(
+                                    p.title, color = if (ended) C.Muted else C.Paper,
+                                    style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                when {
+                                    live -> Text("الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
+                                    ended && ch.archiveDays > 0 -> Text("شاهد اللي فات", color = C.Gold, style = MaterialTheme.typography.labelMedium)
+                                    ended -> Text("انتهى", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                    else -> Text(countdownText(p.start, nowMs), color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            p.commentator?.let {
+                                Text("المعلق: $it", color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            }
+                            if (live) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.12f)),
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(p.progress(nowMs)).height(4.dp)
+                                            .background(C.Gold, RoundedCornerShape(50)),
+                                    )
+                                }
                             }
                         }
                     }
-                    if (shown.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    lineup: Live.Lineup, guide: Live.Guide?, query: String, bottom: Dp,
+    onOpen: (Live.Channel) -> Unit, onMatch: (Live.Match) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    val q = query.trim()
+    val channels = remember(lineup, q) {
+        lineup.channels.filter { it.name.contains(q, ignoreCase = true) || it.num.toString() == q }
+    }
+    val programmes = remember(lineup, guide, q) {
+        guide?.let { Live.searchProgrammes(lineup, it, q) }.orEmpty()
+    }
+    val nowMs = System.currentTimeMillis()
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (programmes.isNotEmpty()) {
+            item { SectionTitle("برامج ومباريات") }
+            items(programmes, key = { "p-${it.channel.id}-${it.programme.start}" }) { m ->
+                MatchCard(m, nowMs) { onMatch(m) }
+            }
+        }
+        if (channels.isNotEmpty()) {
+            item { SectionTitle("قنوات") }
+            items(channels, key = { "c-${it.id}" }) { ch ->
+                ChannelRow(ch, guide, false, nowMs, onOpen = { onOpen(ch) }, onFav = {})
+            }
+        }
+        if (channels.isEmpty() && programmes.isEmpty()) {
+            item {
+                Text(
+                    "ما لقينا شيء بهالاسم. جرّب اسم القناة أو المباراة أو رقم القناة.",
+                    color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Arrange the lineup: subscription state, favourite order, hidden and locked, lock PIN. */
+@Composable
+private fun ManageView(
+    lineup: Live.Lineup, favs: List<Long>,
+    hiddenCh: Set<Long>, hiddenCat: Set<String>,
+    lockedCh: Set<Long>, lockedCat: Set<String>,
+    bottom: Dp,
+    onFavs: (List<Long>) -> Unit,
+    onHiddenCh: (Set<Long>) -> Unit,
+    onHiddenCat: (Set<String>) -> Unit,
+    onLockedCh: (Set<Long>) -> Unit,
+    onLockedCat: (Set<String>) -> Unit,
+    onChangeLogin: () -> Unit,
+) {
+    val tv = LocalIsTv.current
+    var pin by remember { mutableStateOf("") }
+    var pinMsg by remember { mutableStateOf<String?>(null) }
+    var chQuery by remember { mutableStateOf("") }
+    val sub = Live.subscription
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item {
+            Column(
+                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("اشتراكك", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                if (sub == null) {
+                    Text("حالة الاشتراك تظهر بعد أول تحديث للقنوات.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    sub.status?.let { Text("الحالة: $it", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium) }
+                    sub.expDate?.let {
                         Text(
-                            if (cat == "fav" && query.isBlank()) "ما عندك مفضلة بعد. اضغط ضغطة مطوّلة على أي قناة عشان تثبّتها هنا." else "ما فيه قنوات بهالاختيار.",
-                            color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                            "يخلص: ⁦${SimpleDateFormat("d MMMM yyyy", Locale("ar")).format(Date(it))}⁩",
+                            color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    items(shown, key = { it.id }) { ch ->
-                        val fav = ch.id in favs
-                        val open = { LivePlayerActivity.start(ctx, shown, shown.indexOf(ch)) }
-                        val toggle = { Live.toggleFavourite(ch.id); favs = Live.favourites }
-                        if (tv) ChannelCard(ch, fav, open, toggle) else ChannelRow(ch, fav, open, toggle)
+                    if (sub.maxConnections != null) {
+                        Text(
+                            "الاتصالات: ⁦${sub.activeConnections ?: 0}⁩ من ⁦${sub.maxConnections}⁩ شغالة",
+                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "المعاينة والشاشتين والتسجيل ياخذون اتصالات إضافية.",
+                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (sub.trial) Text("اشتراك تجريبي", color = C.Gold, style = MaterialTheme.typography.bodySmall)
+                }
+                VSpace(6.dp)
+                GoldButton("غيّر بيانات الاشتراك", onChangeLogin, filled = false)
+            }
+        }
+        if (favs.isNotEmpty()) {
+            item { SectionTitle("ترتيب المفضلة") }
+            items(favs, key = { "fav-$it" }) { id ->
+                val ch = lineup.channels.firstOrNull { it.id == id } ?: return@items
+                Row(
+                    Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Logo(ch, 40.dp)
+                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                    Focusable({ Live.moveFavourite(id, -1); onFavs(Live.favourites()) }, shape = CircleShape) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Ic(Icons.Up, 18.dp) }
+                    }
+                    Focusable({ Live.moveFavourite(id, 1); onFavs(Live.favourites()) }, shape = CircleShape) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Ic(Icons.Down, 18.dp) }
                     }
                 }
+            }
+        }
+        item { SectionTitle("التصنيفات: إخفاء وقفل") }
+        items(lineup.categories, key = { "cat-${it.id}" }) { cat ->
+            Row(
+                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(cat.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                ToggleChip("مخفية", cat.id in hiddenCat) {
+                    onHiddenCat(if (cat.id in hiddenCat) hiddenCat - cat.id else hiddenCat + cat.id)
+                }
+                ToggleChip("مقفلة", cat.id in lockedCat) {
+                    onLockedCat(if (cat.id in lockedCat) lockedCat - cat.id else lockedCat + cat.id)
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("قنوات: إخفاء وقفل")
+                Field(chQuery, { chQuery = it }, "دوّر قناة عشان تخفيها أو تقفلها", onDone = {}, arabic = true, center = false)
+            }
+        }
+        val found = if (chQuery.isBlank()) emptyList()
+        else lineup.channels.filter { it.name.contains(chQuery.trim(), ignoreCase = true) }.take(60)
+        items(found, key = { "ch-${it.id}" }) { ch ->
+            Row(
+                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Logo(ch, 40.dp)
+                Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                ToggleChip("مخفية", ch.id in hiddenCh) {
+                    onHiddenCh(if (ch.id in hiddenCh) hiddenCh - ch.id else hiddenCh + ch.id)
+                }
+                ToggleChip("مقفلة", ch.id in lockedCh) {
+                    onLockedCh(if (ch.id in lockedCh) lockedCh - ch.id else lockedCh + ch.id)
+                }
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("رمز قفل القنوات", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (Live.hasLockPin) "فيه رمز مضبوط. اكتب رمز جديد عشان تغيّره."
+                    else "حط رمز عشان القنوات والتصنيفات المقفلة تطلب إذنك قبل ما تفتح.",
+                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "رمز من ٤ أرقام أو أكثر", onDone = {}, numeric = true, secret = true)
+                pinMsg?.let { Text(it, color = C.Gold, style = MaterialTheme.typography.bodySmall) }
+                GoldButton("احفظ الرمز", {
+                    if (pin.length >= 4) {
+                        Live.setLockPin(pin)
+                        pin = ""
+                        pinMsg = "انحفظ الرمز."
+                    } else pinMsg = "الرمز قصير، خلّه ٤ أرقام أو أكثر."
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleChip(text: String, on: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.04f) {
+        Text(
+            text, maxLines = 1,
+            modifier = Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
+                .padding(horizontal = 13.dp, vertical = 7.dp),
+            color = if (on) C.Ink950 else C.Paper,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+@Composable
+private fun ChannelGrid(
+    shown: List<Live.Channel>, guide: Live.Guide?, favs: List<Long>, nowMs: Long, bottom: Dp,
+    emptyText: String,
+    onOpen: (Live.Channel) -> Unit,
+    onFav: (Live.Channel) -> Unit,
+    onFocus: (Live.Channel) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    LazyVerticalGrid(
+        columns = if (tv) GridCells.Adaptive(220.dp) else GridCells.Fixed(1),
+        contentPadding = PaddingValues(
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 2.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (shown.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+            Text(emptyText, color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+        }
+        items(shown, key = { it.id }) { ch ->
+            val fav = ch.id in favs
+            if (tv) {
+                ChannelCard(ch, guide, fav, nowMs, onOpen = { onOpen(ch) }, onFav = { onFav(ch) }, onFocus = { onFocus(ch) })
+            } else {
+                ChannelRow(ch, guide, fav, nowMs, onOpen = { onOpen(ch) }, onFav = { onFav(ch) })
             }
         }
     }
@@ -189,31 +976,66 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
 
 @Composable
 private fun Logo(ch: Live.Channel, size: Dp) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)),
+        contentAlignment = Alignment.Center,
+    ) {
         if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(5.dp))
         else Text(ch.name.take(2), color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-private fun NowLine(ch: Live.Channel) {
-    var now by remember(ch.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(ch.id) { now = Live.now(ch)?.now }
-    now?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+private fun NowNext(ch: Live.Channel, guide: Live.Guide?, nowMs: Long) {
+    val cur = guide?.current(ch.id, nowMs)
+    val next = guide?.upcoming(ch.id, nowMs)?.firstOrNull { it.start > nowMs }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (cur != null) {
+            Text("الحين: ${cur.title}", color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Box(
+                Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.12f)),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(cur.progress(nowMs)).height(3.dp)
+                        .background(C.Gold, RoundedCornerShape(50)),
+                )
+            }
+        }
+        if (next != null) {
+            Text(
+                "بعده ⁦${clock(next.start)}⁩: ${next.title}",
+                color = C.Muted.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
-private fun ChannelRow(ch: Live.Channel, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit) {
+private fun ChannelRow(
+    ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
+    onOpen: () -> Unit, onFav: () -> Unit,
+) {
     Focusable(onOpen, shape = RoundedCornerShape(12.dp), lift = 1f, ring = false, onLongClick = onFav) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Logo(ch, 46.dp)
             Column(Modifier.weight(1f)) {
-                Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                NowLine(ch)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    if (Live.isLocked(ch)) Ic(Icons.Lock, 13.dp, C.Muted)
+                }
+                NowNext(ch, guide, nowMs)
             }
-            Box(Modifier.size(40.dp).clip(CircleShape).then(Modifier), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Focusable(onFav, shape = CircleShape, lift = 1.1f, ring = false) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Ic(Icons.Star, 18.dp, if (fav) C.Gold else C.Paper.copy(alpha = 0.3f)) }
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Ic(Icons.Star, 18.dp, if (fav) C.Gold else C.Paper.copy(alpha = 0.3f))
+                    }
                 }
             }
         }
@@ -221,19 +1043,32 @@ private fun ChannelRow(ch: Live.Channel, fav: Boolean, onOpen: () -> Unit, onFav
 }
 
 @Composable
-private fun ChannelCard(ch: Live.Channel, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit) {
-    Focusable(onOpen, shape = RoundedCornerShape(16.dp), onLongClick = onFav) { focused ->
+private fun ChannelCard(
+    ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
+    onOpen: () -> Unit, onFav: () -> Unit, onFocus: () -> Unit,
+) {
+    Focusable(onOpen, shape = RoundedCornerShape(16.dp), onLongClick = onFav, onFocus = onFocus) { focused ->
         Column(
-            Modifier.fillMaxWidth().background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp)).padding(14.dp),
+            Modifier.fillMaxWidth()
+                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp))
+                .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(ch, 52.dp)
                 Spacer(Modifier.weight(1f))
-                if (fav) Ic(Icons.Star, 18.dp, C.Gold)
+                if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelLarge)
+                if (Live.isLocked(ch)) {
+                    Spacer(Modifier.width(6.dp))
+                    Ic(Icons.Lock, 15.dp, C.Muted)
+                }
+                if (fav) {
+                    Spacer(Modifier.width(6.dp))
+                    Ic(Icons.Star, 18.dp, C.Gold)
+                }
             }
             VSpace(10.dp)
             Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            NowLine(ch)
+            NowNext(ch, guide, nowMs)
         }
     }
 }
