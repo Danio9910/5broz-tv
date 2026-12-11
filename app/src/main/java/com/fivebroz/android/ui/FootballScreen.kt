@@ -904,11 +904,12 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                     r.rank > rows.size - 3 && rows.size >= 10 -> Color(0xFFE5484D)
                     else -> C.Muted
                 }
+                Focusable({}, shape = RoundedCornerShape(12.dp), lift = 1.01f) { focused ->
                 Row(
                     Modifier.fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(zone.copy(alpha = 0.16f), C.Ink900, C.Ink900),
+                                listOf(zone.copy(alpha = if (focused) 0.34f else 0.16f), C.Ink900, C.Ink900),
                             ),
                             RoundedCornerShape(12.dp),
                         )
@@ -935,6 +936,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                     )
                     FormDots(r.form)
                     Text("⁦${r.points}⁩ نقطة", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                }
                 }
             }
             item {
@@ -979,13 +981,32 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                 )
             }
         } else {
-            items(rows) { s ->
+            items(rows.size) { i ->
+                val s = rows[i]
+                val medal = when (i) {
+                    0 -> Color(0xFFF2C46B); 1 -> Color(0xFFC0C8D4); 2 -> Color(0xFFD08A4E)
+                    else -> C.Muted
+                }
+                Focusable({}, shape = RoundedCornerShape(12.dp), lift = 1.01f) { focused ->
                 Row(
-                    Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(medal.copy(alpha = if (focused) 0.32f else 0.14f), C.Ink900, C.Ink900),
+                            ),
+                            RoundedCornerShape(12.dp),
+                        )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Box(
+                        Modifier.size(30.dp).background(medal.copy(alpha = 0.2f), CircleShape)
+                            .border(1.dp, medal.copy(alpha = 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("⁦${i + 1}⁩", color = medal, style = MaterialTheme.typography.titleSmall)
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(s.player, color = C.Paper, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         Text(
@@ -993,7 +1014,8 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                             color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         )
                     }
-                    Text("⁦${s.goals}⁩", color = C.Gold, style = MaterialTheme.typography.titleMedium)
+                    Text("⚽ ⁦${s.goals}⁩", color = medal, style = MaterialTheme.typography.titleMedium)
+                }
                 }
             }
             item {
