@@ -138,18 +138,23 @@ private fun ClipPage(item: Preview, clip: String, tallClip: Boolean, current: Bo
     var saved by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(item.id) { saved = Db.inLibrary(item.id) }
     val tall = !LocalIsTablet.current && !isTv
+    // Neighbour pages (pager keeps one each side) and the dimmed wide-screen surround only
+    // need a thumbnail: a full w780 backdrop decoded per neighbour is wasted memory,
+    // worst on a weak TV. The current page keeps the full picture under its video.
+    val art = (item.background ?: item.poster)?.let { if (current) it else it.replace("/w780/", "/w342/").replace("/w1280/", "/w342/") }
+    val surround = (item.background ?: item.poster)?.replace("/w780/", "/w342/")?.replace("/w1280/", "/w342/")
     val watch = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(current) { if (isTv && current) { kotlinx.coroutines.delay(250); runCatching { watch.requestFocus() } } }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // wide screens (tablet): a tall column in the middle, the picture softly around it
         val colW = if (tall) maxWidth else (maxHeight * 9f / 16f)
         if (!tall) {
-            Img(item.background ?: item.poster, Modifier.fillMaxSize())
+            Img(surround, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)))
         }
         Box(Modifier.align(Alignment.Center).then(if (tall) Modifier.fillMaxSize() else Modifier.size(colW, maxHeight)).clip(RoundedCornerShape(if (tall) 0.dp else 18.dp))) {
             // the scene fills the height; its sides are cut, like a phone video
-            Img(item.background ?: item.poster, Modifier.fillMaxSize())
+            Img(art, Modifier.fillMaxSize())
             if (current) key(clip) {
                 TrailerBackground(clip, Modifier.fillMaxSize(), muted = muted, enabled = true, wait = 150, fit = false, whole = tallClip)
             }
