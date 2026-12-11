@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -175,6 +178,8 @@ class LivePlayerActivity : ComponentActivity() {
     private var pickerFor by mutableIntStateOf(-1)
     private var optionsFor by mutableIntStateOf(-1)
     private var info by mutableStateOf(true)
+    /** TV: overlay buttons (+شاشة/سجّل) hold remote focus; arrows move between them. */
+    private var controlsOn by mutableStateOf(false)
     private var now by mutableStateOf<Live.Now?>(null)
     private var recording by mutableStateOf(false)
     private var dial by mutableStateOf("")
@@ -434,7 +439,20 @@ class LivePlayerActivity : ComponentActivity() {
     private fun showInfo() {
         info = true
         infoJob?.cancel()
-        infoJob = lifecycleScope.launch { delay(5000); info = false }
+        if (!controlsOn) infoJob = lifecycleScope.launch { delay(5000); info = false }
+    }
+
+    /** Hand the remote to the overlay buttons; Back hands it back. */
+    private fun enterControls() {
+        if (catchupUrl != null) return
+        controlsOn = true
+        info = true
+        infoJob?.cancel()
+    }
+
+    private fun exitControls() {
+        controlsOn = false
+        info = false
     }
 
     /** Move the active frame spatially, the way the tiles sit on screen. */
@@ -462,7 +480,15 @@ class LivePlayerActivity : ComponentActivity() {
             in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
             else -> -1
         }
-        if (digit >= 0 && pickerFor < 0) { dialDigit(digit); return true }
+        if (digit >= 0 && pickerFor < 0 && !controlsOn) { dialDigit(digit); return true }
+        if (controlsOn) {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_BACK -> { exitControls(); true }
+                // arrows + OK belong to Compose focus now: move between
+                // +شاشة / شاشة وحدة / سجّل and press the focused one
+                else -> super.onKeyDown(keyCode, event)
+            }
+        }
         if (pickerFor >= 0 || optionsFor >= 0) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
                 pickerFor = -1
@@ -472,13 +498,22 @@ class LivePlayerActivity : ComponentActivity() {
             return super.onKeyDown(keyCode, event)
         }
         return when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> { moveActive(-1, 0); true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { moveActive(1, 0); true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (isTv && info && tiles.size == 1) enterControls() else moveActive(-1, 0); true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (isTv && info && tiles.size == 1) enterControls() else moveActive(1, 0); true
+            }
             KeyEvent.KEYCODE_DPAD_UP -> {
                 if (tiles.size > 1 && expanded < 0) moveActive(0, -1) else zap(-1); true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (tiles.size > 1 && expanded < 0) moveActive(0, 1) else zap(1); true
+                when {
+                    isTv && info && catchupUrl == null -> enterControls()
+                    tiles.size > 1 && expanded < 0 -> moveActive(0, 1)
+                    else -> zap(1)
+                }
+                true
             }
             KeyEvent.KEYCODE_CHANNEL_UP -> { zap(-1); true }
             KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(1); true }
@@ -496,7 +531,7 @@ class LivePlayerActivity : ComponentActivity() {
                 }
                 true
             }
-            KeyEvent.KEYCODE_INFO -> { showInfo(); true }
+            KeyEvent.KEYCODE_INFO -> { if (isTv) enterControls() else showInfo(); true }
             else -> super.onKeyDown(keyCode, event)
         }
     }
@@ -614,13 +649,7 @@ class LivePlayerActivity : ComponentActivity() {
                 ) {
                     Text(f, color = C.Paper, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "أعد المحاولة",
-                        Modifier.clip(RoundedCornerShape(50)).clickable { tile.play() }
-                            .background(C.Paper.copy(alpha = 0.14f))
-                            .padding(horizontal = 16.dp, vertical = 7.dp),
-                        color = C.Paper,
-                    )
+                    PillButton("أعد المحاولة") { tile.play() }
                 }
             }
             if (tiles.size > 1 && ch != null) {
@@ -681,6 +710,7 @@ class LivePlayerActivity : ComponentActivity() {
         val tile = tiles.getOrNull(pickerFor) ?: return
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
+                .focusProperties { canFocus = false }
                 .clickable(remember { MutableInteractionSource() }, indication = null) { pickerFor = -1 },
             contentAlignment = Alignment.Center,
         ) {
@@ -694,6 +724,8 @@ class LivePlayerActivity : ComponentActivity() {
                     color = C.Paper, style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(10.dp))
+                val entry = remember { FocusRequester() }
+                LaunchedEffect(Unit) { if (isTv) runCatching { entry.requestFocus() } }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(lineup, key = { _, ch -> ch.id }) { idx, ch ->
                         Focusable(
@@ -704,7 +736,8 @@ class LivePlayerActivity : ComponentActivity() {
                                 pickerFor = -1
                                 activate(active)
                             },
-                            shape = RoundedCornerShape(10.dp), lift = 1.01f,
+                            shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.01f,
+                            focusRequester = if (idx == tile.channelIndex) entry else null,
                         ) { focused ->
                             Row(
                                 Modifier.fillMaxWidth()
@@ -746,6 +779,7 @@ class LivePlayerActivity : ComponentActivity() {
         val ch = lineup.getOrNull(tiles[i].channelIndex)
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
+                .focusProperties { canFocus = false }
                 .clickable(remember { MutableInteractionSource() }, indication = null) { optionsFor = -1 },
             contentAlignment = Alignment.Center,
         ) {
@@ -763,7 +797,20 @@ class LivePlayerActivity : ComponentActivity() {
                     color = C.Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
-                OptionRow("غيّر القناة") { optionsFor = -1; activate(i); pickerFor = i }
+                OptionRow("غيّر القناة", first = true) { optionsFor = -1; activate(i); pickerFor = i }
+                OptionRow(if (recording) "وقف التسجيل" else "سجّل") {
+                    optionsFor = -1; activate(i); toggleRecord()
+                }
+                if (tiles.size > 1) {
+                    OptionRow("شاشة وحدة") {
+                        optionsFor = -1
+                        while (tiles.size > 1) closeTile(tiles.lastIndex)
+                        expanded = -1
+                        audioPin = -1
+                        applyAudio()
+                        showInfo()
+                    }
+                }
                 if (tiles.size > 1) {
                     OptionRow(if (expanded == i) "ارجع للتوزيع" else "كبّر هذي الشاشة") {
                         expanded = if (expanded == i) -1 else i
@@ -801,14 +848,20 @@ class LivePlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun OptionRow(label: String, act: () -> Unit) {
-        Focusable(act, shape = RoundedCornerShape(10.dp), lift = 1.02f) { focused ->
+    private fun OptionRow(label: String, first: Boolean = false, act: () -> Unit) {
+        val entry = remember { FocusRequester() }
+        LaunchedEffect(Unit) { if (first && isTv) runCatching { entry.requestFocus() } }
+        Focusable(
+            act, shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.02f,
+            focusRequester = if (first) entry else null,
+        ) { focused ->
             Text(
                 label,
                 Modifier.fillMaxWidth()
-                    .background(if (focused) C.Ink700 else Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+                    .background(if (focused) C.Paper else Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+                    .border(if (focused) 2.dp else 0.dp, C.Gold, RoundedCornerShape(10.dp))
                     .padding(horizontal = 14.dp, vertical = 11.dp),
-                color = C.Paper, style = MaterialTheme.typography.bodyMedium,
+                color = if (focused) C.Ink950 else C.Paper, style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
@@ -911,8 +964,12 @@ class LivePlayerActivity : ComponentActivity() {
                         }
                     }
                     if (catchupUrl == null) {
+                        val firstButton = remember { FocusRequester() }
+                        LaunchedEffect(controlsOn) {
+                            if (controlsOn && isTv) runCatching { firstButton.requestFocus() }
+                        }
                         if (tiles.size < 4) {
-                            PillButton("+ شاشة") { addTile() }
+                            PillButton("+ شاشة", focusRequester = firstButton) { addTile(); showInfo() }
                         }
                         if (tiles.size > 1) {
                             PillButton("شاشة وحدة") {
@@ -922,7 +979,10 @@ class LivePlayerActivity : ComponentActivity() {
                                 applyAudio()
                             }
                         }
-                        PillButton(if (recording) "وقف التسجيل" else "سجّل", recording) { toggleRecord() }
+                        PillButton(
+                            if (recording) "وقف التسجيل" else "سجّل", recording,
+                            focusRequester = if (tiles.size >= 4) firstButton else null,
+                        ) { toggleRecord(); showInfo() }
                         if (!isTv) {
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
@@ -933,8 +993,11 @@ class LivePlayerActivity : ComponentActivity() {
                     }
                     if (isTv && catchupUrl == null) {
                         Text(
-                            if (tiles.size > 1) "الأسهم: الشاشة النشطة · OK: القنوات · القائمة: خيارات"
-                            else "فوق وتحت: القنوات · OK: كل القنوات · رقم القناة بالريموت",
+                            when {
+                                controlsOn -> "الأسهم بين الأزرار · OK للتنفيذ · رجوع للخروج"
+                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · تحت: الأزرار · OK: القنوات · القائمة: خيارات"
+                                else -> "فوق وتحت: القنوات · تحت مرة ثانية: الأزرار · OK: كل القنوات"
+                            },
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -944,21 +1007,29 @@ class LivePlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PillButton(label: String, danger: Boolean = false, act: () -> Unit) {
-        Focusable(act, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { focused ->
+    private fun PillButton(
+        label: String, danger: Boolean = false,
+        focusRequester: FocusRequester? = null, act: () -> Unit,
+    ) {
+        Focusable(
+            act, shape = RoundedCornerShape(50), lift = if (isTv) 1f else 1.04f,
+            ring = false, focusRequester = focusRequester,
+        ) { focused ->
             Text(
                 label,
                 Modifier
                     .background(
                         when {
+                            danger && focused -> C.Paper
                             danger -> Color(0xFFE5484D).copy(alpha = 0.85f)
                             focused -> C.Paper
                             else -> Color.White.copy(alpha = 0.12f)
                         },
                         RoundedCornerShape(50),
                     )
+                    .border(if (focused) 2.dp else 0.dp, C.Gold, RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-                color = if (focused && !danger) C.Ink950 else C.Paper,
+                color = if (focused) C.Ink950 else C.Paper,
                 style = MaterialTheme.typography.labelLarge,
             )
         }
