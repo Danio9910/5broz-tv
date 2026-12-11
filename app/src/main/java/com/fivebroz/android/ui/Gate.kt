@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -80,8 +81,8 @@ fun Field(
                 runCatching { req.requestFocus() }
                 keyboard?.show()
             }
-            .background(if (light) Color.White else C.Ink800, RoundedCornerShape(50))
-            .border(1.dp, if (light) (if (focused) Sport.Pink else Color(0xFFE2DEF2)) else if (focused) C.Paper.copy(alpha = 0.7f) else C.Paper.copy(alpha = 0.1f), RoundedCornerShape(50))
+            .background(if (light) Color(0xFF1E1E22) else C.Ink800, RoundedCornerShape(50))
+            .border(1.dp, if (light) (if (focused) Sport.Pink else Color(0xFF2B2B30)) else if (focused) C.Paper.copy(alpha = 0.7f) else C.Paper.copy(alpha = 0.1f), RoundedCornerShape(50))
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = if (center) Alignment.Center else Alignment.CenterStart,
     ) {
