@@ -77,6 +77,12 @@ object Icons {
     val Sound = line("sound", "M11 5 6 9H2v6h4l5 4V5z", "M15.54 8.46a5 5 0 0 1 0 7.07", "M19.07 4.93a10 10 0 0 1 0 14.14")
     val Mute = line("mute", "M11 5 6 9H2v6h4l5 4V5z", "M23 9l-6 6", "M17 9l6 6")
     val Tv = line("tv", "M3 6h18v11H3z", "M8 21h8", "M12 17v4")
+    val Ball = line(
+        "ball",
+        "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+        "M12 8.2 15.2 10.5 14 14.2h-4L8.8 10.5z",
+        "M12 3v5.2M20.6 8.6l-5.4 1.9M17.8 19.4 14 14.2M6.2 19.4 10 14.2M3.4 8.6l5.4 1.9",
+    )
     val Share = line("share", "M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7", "M16 6l-4-4-4 4", "M12 2v13")
     val Mic = line("mic", "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3")
     val Download = line("download", "M12 3v12", "M7 10l5 5 5-5", "M5 21h14")

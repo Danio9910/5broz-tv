@@ -16,9 +16,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -45,6 +51,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -53,6 +60,7 @@ import com.fivebroz.android.data.Net
 import com.fivebroz.android.data.Prefs
 import com.fivebroz.android.ui.C
 import com.fivebroz.android.ui.FiveBrozTheme
+import com.fivebroz.android.ui.Focusable
 import com.fivebroz.android.ui.Ic
 import com.fivebroz.android.ui.Icons
 import kotlinx.coroutines.Dispatchers
@@ -63,13 +71,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
+import kotlin.math.abs
 
 /**
- * A live channel, full screen. Kept apart from the films player: no resume, no film progress —
- * just the picture, what's on, and changing channel (up/down, channel numbers, previous).
- * It reconnects on its own when the stream drops, can shrink to picture-in-picture, show a
- * second channel muted in the corner, record the channel to the device, and play catch-up
- * for a past programme when the provider advertises an archive.
+ * Live channels, full screen — one, or two/three/four tiles filling the whole display.
+ *
+ * Built for watching several matches at once: **every tile keeps playing live**, none is
+ * paused or frozen. Only the sound is single: the active tile (clear frame + speaker mark)
+ * is heard, the rest are silent but moving. The sound can be pinned to one tile while the
+ * eye moves around. Each tile is one connection from the household's subscription, and the
+ * app says so before opening more tiles than the subscription allows.
+ *
+ * Navigation is one rule on every device: one tile is active and every command goes to it.
+ * TV: arrows move the frame, OK opens the channel list for the active tile, CH +/− and
+ * number keys change its channel, MENU opens its options. Phone/tablet: tap a tile to
+ * activate it, swipe on it to change its channel, long-press for options, double-tap to
+ * fill the screen with it.
  */
 @OptIn(UnstableApi::class)
 class LivePlayerActivity : ComponentActivity() {
@@ -96,26 +113,83 @@ class LivePlayerActivity : ComponentActivity() {
         }
     }
 
-    private var player: ExoPlayer? = null
-    private var secondPlayer: ExoPlayer? = null
-    private var index by mutableIntStateOf(0)
-    private var secondIndex by mutableIntStateOf(-1)
+    /** One screen of the grid: its own player, always playing. */
+    private inner class Tile(var channelIndex: Int) {
+        val player: ExoPlayer = buildPlayer()
+        var attempts = 0
+        var retryJob: Job? = null
+        var failed by mutableStateOf<String?>(null)
+        var loading by mutableStateOf(true)
+        /** Analyst mode: this tile shows programme/match info instead of a channel. */
+        var isStats by mutableStateOf(false)
+
+        init {
+            player.playWhenReady = true
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    loading = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
+                    if (state == Player.STATE_READY) {
+                        failed = null
+                        attempts = 0
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    Log.w("5broz", "live tile error ${error.errorCodeName} attempt $attempts")
+                    scheduleRetry(this@Tile)
+                }
+            })
+        }
+
+        fun play(hls: Boolean = false, keepAttempts: Boolean = false) {
+            val ch = lineup.getOrNull(channelIndex) ?: return
+            val url = if (tiles.size == 1) catchupUrl ?: Live.url(ch, hls) else Live.url(ch, hls)
+            if (url == null) {
+                failed = "سجّل اشتراكك من «مباشر»"
+                loading = false
+                return
+            }
+            if (!keepAttempts) attempts = 0
+            retryJob?.cancel()
+            failed = null
+            loading = true
+            if (catchupUrl == null) Live.noteWatched(ch.id)
+            player.apply {
+                setMediaItem(MediaItem.fromUri(url))
+                prepare()
+                play()
+            }
+        }
+
+        fun release() {
+            retryJob?.cancel()
+            player.release()
+        }
+    }
+
+    private val tiles = mutableStateListOf<Tile>()
+    private var active by mutableIntStateOf(0)
+    /** Tile whose sound is pinned; -1 = sound follows the active tile. */
+    private var audioPin by mutableIntStateOf(-1)
+    private var expanded by mutableIntStateOf(-1)
+    private var pickerFor by mutableIntStateOf(-1)
+    private var optionsFor by mutableIntStateOf(-1)
     private var info by mutableStateOf(true)
     private var now by mutableStateOf<Live.Now?>(null)
-    private var failed by mutableStateOf<String?>(null)
-    private var reconnecting by mutableStateOf(false)
-    private var loading by mutableStateOf(true)
     private var recording by mutableStateOf(false)
     private var dial by mutableStateOf("")
+    private var landscape by mutableStateOf(true)
+    private var inPip by mutableStateOf(false)
     private var infoJob: Job? = null
-    private var retryJob: Job? = null
     private var dialJob: Job? = null
     private var recordJob: Job? = null
-    private var attempts = 0
     private var previousIndex = -1
     private var catchupUrl: String? = null
     private var catchupTitle: String? = null
     private var isTv = false
+
+    private val activeTile: Tile? get() = tiles.getOrNull(active)
+    private val activeChannel: Live.Channel? get() = activeTile?.let { lineup.getOrNull(it.channelIndex) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,58 +204,33 @@ class LivePlayerActivity : ComponentActivity() {
         }
         catchupUrl = intent.getStringExtra("catchupUrl")
         catchupTitle = intent.getStringExtra("catchupTitle")
-        // opened from a reminder notification: rebuild the lineup from the cached one
         val wantedId = intent.getLongExtra("channelId", -1)
         if (lineup.isEmpty() || (wantedId > 0 && lineup.none { it.id == wantedId })) {
             lineup = Live.cached()?.channels.orEmpty()
         }
-        index = if (wantedId > 0) {
+        val startIndex = if (wantedId > 0) {
             lineup.indexOfFirst { it.id == wantedId }.takeIf { it >= 0 } ?: 0
         } else {
             intent.getIntExtra("index", 0).coerceIn(0, (lineup.size - 1).coerceAtLeast(0))
         }
         if (lineup.isEmpty()) { finish(); return }
 
-        player = buildPlayer()
-        player?.playWhenReady = true
-        player?.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                loading = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
-                if (state == Player.STATE_READY) {
-                    failed = null
-                    reconnecting = false
-                    attempts = 0
-                    Log.i("5broz", "live ready ${lineup.getOrNull(index)?.id}")
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                Log.w("5broz", "live error ${error.errorCodeName} attempt $attempts")
-                scheduleRetry()
-            }
-        })
-
+        tiles += Tile(startIndex)
+        applyAudio()
         setContent {
             FiveBrozTheme {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    AndroidView(
-                        factory = { c ->
-                            PlayerView(c).apply {
-                                useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                player = this@LivePlayerActivity.player
-                                keepScreenOn = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                            .clickable(remember { MutableInteractionSource() }, indication = null) { showInfo() },
-                    )
-                    if (secondIndex >= 0) SecondView()
+                BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+                    landscape = maxWidth > maxHeight
+                    TileGrid()
+                    if (pickerFor >= 0) ChannelPicker()
+                    if (optionsFor >= 0) TileOptions()
                     Overlay()
                 }
             }
         }
-        play()
+        tiles.forEach { it.play() }
+        refreshNow()
+        showInfo()
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -189,75 +238,90 @@ class LivePlayerActivity : ComponentActivity() {
             Net.client.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build(),
         )
         return ExoPlayer.Builder(this)
-            // sports channels often carry AC-3 / E-AC-3 sound: the bundled decoder plays it on any device
             .setRenderersFactory(
                 DefaultRenderersFactory(this)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                     .setEnableDecoderFallback(true),
             )
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
-            // live: start fast, keep a few seconds in hand
+            .setTrackSelector(DefaultTrackSelector(this))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4000, 30000, 1200, 2500).build())
             .build()
     }
 
-    private fun play(hls: Boolean = false, keepAttempts: Boolean = false) {
-        val ch = lineup.getOrNull(index) ?: return
-        val url = catchupUrl ?: Live.url(ch, hls) ?: run { failed = "سجّل اشتراكك من «مباشر»"; return }
-        if (!keepAttempts) attempts = 0
-        retryJob?.cancel()
-        failed = null
-        loading = true
-        if (catchupUrl == null) Live.noteWatched(ch.id)
-        player?.apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            play()
+    /** Smaller tiles get a smaller picture: four full-HD streams help nobody. */
+    private fun applyQuality() {
+        val (w, h) = when (tiles.size) {
+            1 -> 3840 to 2160
+            2 -> 1920 to 1080
+            else -> 1280 to 720
         }
-        now = null
-        lifecycleScope.launch { now = Live.now(ch) }
+        tiles.forEach { t ->
+            t.player.trackSelectionParameters = t.player.trackSelectionParameters
+                .buildUpon().setMaxVideoSize(w, h).build()
+        }
+    }
+
+    /** One sound only: the pinned tile, or the active one. Every picture keeps playing. */
+    private fun applyAudio() {
+        val heard = if (audioPin in tiles.indices) audioPin else active
+        tiles.forEachIndexed { i, t -> t.player.volume = if (i == heard) 1f else 0f }
+    }
+
+    private fun activate(i: Int) {
+        if (i !in tiles.indices) return
+        active = i
+        applyAudio()
+        refreshNow()
         showInfo()
     }
 
-    /** The stream dropped: come back on our own, alternating TS/HLS with a growing pause. */
-    private fun scheduleRetry() {
-        if (catchupUrl != null) {
-            failed = "ما قدرنا نشغّل اللي فات الحين"
-            loading = false
+    private fun refreshNow() {
+        val ch = activeChannel ?: return
+        now = null
+        lifecycleScope.launch { now = Live.now(ch) }
+    }
+
+    private fun scheduleRetry(tile: Tile) {
+        if (catchupUrl != null && tiles.size == 1) {
+            tile.failed = "ما قدرنا نشغّل اللي فات الحين"
+            tile.loading = false
             return
         }
-        attempts++
-        if (attempts > 6) {
-            failed = "القناة ما تشتغل الحين"
-            reconnecting = false
-            loading = false
+        tile.attempts++
+        if (tile.attempts > 6) {
+            tile.failed = "القناة ما تشتغل الحين"
+            tile.loading = false
             return
         }
-        reconnecting = true
-        failed = null
-        loading = true
-        val waitMs = minOf(1500L * attempts, 8000L)
-        retryJob?.cancel()
-        retryJob = lifecycleScope.launch {
+        tile.loading = true
+        val waitMs = minOf(1500L * tile.attempts, 8000L)
+        tile.retryJob?.cancel()
+        tile.retryJob = lifecycleScope.launch {
             delay(waitMs)
-            play(hls = attempts % 2 == 0, keepAttempts = true)
+            tile.play(hls = tile.attempts % 2 == 0, keepAttempts = true)
         }
-        showInfo()
     }
 
     private fun zap(step: Int) {
+        val tile = activeTile ?: return
         if (lineup.size < 2 || catchupUrl != null) return
-        previousIndex = index
-        index = (index + step + lineup.size) % lineup.size
-        play()
+        previousIndex = tile.channelIndex
+        tile.channelIndex = (tile.channelIndex + step + lineup.size) % lineup.size
+        tile.play()
+        refreshNow()
+        showInfo()
     }
 
     private fun goPrevious() {
-        if (previousIndex < 0 || previousIndex == index || catchupUrl != null) return
+        val tile = activeTile ?: return
+        if (previousIndex < 0 || previousIndex == tile.channelIndex || catchupUrl != null) return
         val back = previousIndex
-        previousIndex = index
-        index = back
-        play()
+        previousIndex = tile.channelIndex
+        tile.channelIndex = back
+        tile.play()
+        refreshNow()
+        showInfo()
     }
 
     private fun dialDigit(d: Int) {
@@ -270,51 +334,59 @@ class LivePlayerActivity : ComponentActivity() {
             val num = dial.toIntOrNull()
             dial = ""
             val target = lineup.indexOfFirst { it.num == num }
-            if (target >= 0 && target != index) {
-                previousIndex = index
-                index = target
-                play()
+            val tile = activeTile ?: return@launch
+            if (target >= 0 && target != tile.channelIndex) {
+                previousIndex = tile.channelIndex
+                tile.channelIndex = target
+                tile.play()
+                refreshNow()
             } else if (target < 0) {
                 Toast.makeText(this@LivePlayerActivity, "ما فيه قناة بهالرقم هنا", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun toggleSecond() {
-        if (secondIndex >= 0) {
-            secondPlayer?.release()
-            secondPlayer = null
-            secondIndex = -1
-            return
+    /** Add a screen (up to four), warning first when it passes the subscription's limit. */
+    private fun addTile() {
+        if (tiles.size >= 4 || lineup.size < 2 || catchupUrl != null) return
+        val max = Live.subscription?.maxConnections
+        if (max != null && tiles.size + 1 > max) {
+            Toast.makeText(
+                this,
+                "اشتراكك يسمح بـ⁦$max⁩ اتصال، وكل شاشة اتصال. الشاشة الجديدة قد ما تشتغل.",
+                Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            Toast.makeText(this, "كل شاشة اتصال من اشتراكك، وكلها شغالة", Toast.LENGTH_SHORT).show()
         }
-        if (lineup.size < 2) return
-        Toast.makeText(this, "شاشتين = اتصالين من اشتراكك", Toast.LENGTH_SHORT).show()
-        secondIndex = (index + 1) % lineup.size
-        val p = buildPlayer()
-        p.volume = 0f
-        p.playWhenReady = true
-        secondPlayer = p
-        playSecond()
+        val used = tiles.map { it.channelIndex }.toSet()
+        val next = lineup.indices.firstOrNull { it !in used } ?: 0
+        val tile = Tile(next)
+        tiles += tile
+        applyQuality()
+        tile.play()
+        activate(tiles.lastIndex)
+    }
+
+    private fun closeTile(i: Int) {
+        if (tiles.size <= 1 || i !in tiles.indices) return
+        tiles.removeAt(i).release()
+        if (audioPin == i) audioPin = -1 else if (audioPin > i) audioPin--
+        if (expanded == i) expanded = -1 else if (expanded > i) expanded--
+        active = active.coerceIn(0, tiles.lastIndex)
+        applyQuality()
+        applyAudio()
         showInfo()
     }
 
-    private fun playSecond() {
-        val ch = lineup.getOrNull(secondIndex) ?: return
-        val url = Live.url(ch) ?: return
-        secondPlayer?.apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            play()
-        }
-    }
-
-    private fun swapSecond() {
-        if (secondIndex < 0) return
-        val main = index
-        index = secondIndex
-        secondIndex = main
-        play()
-        playSecond()
+    private fun swapTiles(a: Int, b: Int) {
+        if (a !in tiles.indices || b !in tiles.indices || a == b) return
+        val tmp = tiles[a].channelIndex
+        tiles[a].channelIndex = tiles[b].channelIndex
+        tiles[b].channelIndex = tmp
+        tiles[a].play()
+        tiles[b].play()
+        activate(b)
     }
 
     private fun toggleRecord() {
@@ -324,7 +396,7 @@ class LivePlayerActivity : ComponentActivity() {
             Toast.makeText(this, "وقف التسجيل وانحفظ على الجهاز", Toast.LENGTH_SHORT).show()
             return
         }
-        val ch = lineup.getOrNull(index) ?: return
+        val ch = activeChannel ?: return
         val url = Live.url(ch) ?: return
         Toast.makeText(this, "يسجّل الحين — التسجيل ياخذ اتصال ثاني من اشتراكك", Toast.LENGTH_LONG).show()
         recording = true
@@ -365,64 +437,386 @@ class LivePlayerActivity : ComponentActivity() {
         infoJob = lifecycleScope.launch { delay(5000); info = false }
     }
 
+    /** Move the active frame spatially, the way the tiles sit on screen. */
+    private fun moveActive(dx: Int, dy: Int) {
+        val n = tiles.size
+        if (n <= 1) return
+        val cols = when {
+            expanded >= 0 -> 1
+            n == 2 -> if (landscape) 2 else 1
+            n == 3 -> if (landscape) 2 else 1
+            else -> 2
+        }
+        val rows = (n + cols - 1) / cols
+        var col = active % cols
+        var row = active / cols
+        col = (col + dx).coerceIn(0, cols - 1)
+        row = (row + dy).coerceIn(0, rows - 1)
+        val target = (row * cols + col).coerceAtMost(n - 1)
+        if (target != active) activate(target)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val digit = when (keyCode) {
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
             in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
             else -> -1
         }
-        if (digit >= 0) { dialDigit(digit); return true }
-        return when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { zap(-1); true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(1); true }
-            KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { goPrevious(); true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> {
-                if (failed != null) play() else showInfo(); true
+        if (digit >= 0 && pickerFor < 0) { dialDigit(digit); return true }
+        if (pickerFor >= 0 || optionsFor >= 0) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                pickerFor = -1
+                optionsFor = -1
+                return true
             }
+            return super.onKeyDown(keyCode, event)
+        }
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> { moveActive(-1, 0); true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { moveActive(1, 0); true }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (tiles.size > 1 && expanded < 0) moveActive(0, -1) else zap(-1); true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (tiles.size > 1 && expanded < 0) moveActive(0, 1) else zap(1); true
+            }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { zap(-1); true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(1); true }
+            KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { goPrevious(); true }
+            KeyEvent.KEYCODE_MENU -> { optionsFor = active; true }
+            KeyEvent.KEYCODE_BACK -> {
+                if (expanded >= 0) { expanded = -1; true } else super.onKeyDown(keyCode, event)
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                val tile = activeTile
+                when {
+                    tile?.failed != null -> tile.play()
+                    catchupUrl == null -> pickerFor = active
+                    else -> showInfo()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_INFO -> { showInfo(); true }
             else -> super.onKeyDown(keyCode, event)
         }
     }
 
+    // ---- the grid: every layout fills the whole display, no black waste ----
+
     @Composable
-    private fun SecondView() {
-        Box(
-            Modifier.fillMaxSize().padding(if (isTv) 40.dp else 16.dp),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            Box(
-                Modifier.width(if (isTv) 420.dp else 180.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(14.dp)).background(Color.Black)
-                    .clickable { swapSecond() },
-            ) {
-                AndroidView(
-                    factory = { c ->
-                        PlayerView(c).apply {
-                            useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            player = secondPlayer
-                        }
-                    },
-                    update = { it.player = secondPlayer },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                lineup.getOrNull(secondIndex)?.let { ch ->
-                    Text(
-                        ch.name,
-                        color = C.Paper,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.BottomStart)
-                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+    private fun TileGrid() {
+        val heard = if (audioPin in tiles.indices) audioPin else active
+        val shown = when {
+            inPip -> listOf(heard.coerceIn(0, tiles.lastIndex))
+            expanded in tiles.indices -> listOf(expanded)
+            else -> tiles.indices.toList()
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth > maxHeight
+            when {
+                shown.size == 1 -> TileView(shown[0], Modifier.fillMaxSize())
+                shown.size == 2 && wide -> Row(Modifier.fillMaxSize()) {
+                    shown.forEach { i -> TileView(i, Modifier.weight(1f).fillMaxHeight()) }
+                }
+                shown.size == 2 -> Column(Modifier.fillMaxSize()) {
+                    shown.forEach { i -> TileView(i, Modifier.weight(1f).fillMaxWidth()) }
+                }
+                shown.size == 3 && wide -> Row(Modifier.fillMaxSize()) {
+                    TileView(shown[0], Modifier.weight(2f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        TileView(shown[1], Modifier.weight(1f).fillMaxWidth())
+                        TileView(shown[2], Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+                shown.size == 3 -> Column(Modifier.fillMaxSize()) {
+                    shown.forEach { i -> TileView(i, Modifier.weight(1f).fillMaxWidth()) }
+                }
+                else -> Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        TileView(shown[0], Modifier.weight(1f).fillMaxHeight())
+                        TileView(shown[1], Modifier.weight(1f).fillMaxHeight())
+                    }
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        TileView(shown[2], Modifier.weight(1f).fillMaxHeight())
+                        TileView(shown[3], Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
             }
         }
     }
 
     @Composable
+    private fun TileView(i: Int, modifier: Modifier) {
+        val tile = tiles.getOrNull(i) ?: return
+        val ch = lineup.getOrNull(tile.channelIndex)
+        val isActive = i == active && tiles.size > 1
+        val heard = (if (audioPin in tiles.indices) audioPin else active) == i
+        var dragX by remember(i) { mutableFloatStateOf(0f) }
+        Box(
+            modifier
+                .background(Color.Black)
+                .then(
+                    if (isActive) Modifier.border(3.dp, C.Gold) else Modifier.border(1.dp, Color.White.copy(alpha = 0.14f)),
+                )
+                .pointerInput(i) {
+                    detectTapGestures(
+                        onTap = {
+                            if (tiles.size > 1) activate(i) else showInfo()
+                        },
+                        onDoubleTap = {
+                            if (tiles.size > 1) {
+                                expanded = if (expanded == i) -1 else i
+                                activate(i)
+                            }
+                        },
+                        onLongPress = { if (catchupUrl == null) optionsFor = i },
+                    )
+                }
+                .pointerInput(i, tiles.size) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            if (abs(dragX) > 120f && catchupUrl == null) {
+                                activate(i)
+                                zap(if (dragX < 0) 1 else -1)
+                            }
+                            dragX = 0f
+                        },
+                        onDragCancel = { dragX = 0f },
+                    ) { _, drag -> dragX += drag.x }
+                },
+        ) {
+            if (tile.isStats) {
+                StatsTile(ch, Modifier.fillMaxSize())
+            } else {
+                AndroidView(
+                    factory = { c ->
+                        PlayerView(c).apply {
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            player = tile.player
+                            keepScreenOn = true
+                        }
+                    },
+                    update = { it.player = tile.player },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (tile.loading && tile.failed == null && tiles.size > 1) {
+                CircularProgressIndicator(
+                    Modifier.align(Alignment.Center).size(30.dp),
+                    color = C.Paper.copy(alpha = 0.8f), strokeWidth = 2.5.dp,
+                )
+            }
+            tile.failed?.let { f ->
+                Column(
+                    Modifier.align(Alignment.Center).padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(f, color = C.Paper, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "أعد المحاولة",
+                        Modifier.clip(RoundedCornerShape(50)).clickable { tile.play() }
+                            .background(C.Paper.copy(alpha = 0.14f))
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                        color = C.Paper,
+                    )
+                }
+            }
+            if (tiles.size > 1 && ch != null) {
+                Row(
+                    Modifier.align(Alignment.BottomStart).padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Ic(if (heard) Icons.Sound else Icons.Mute, 14.dp, if (heard) C.Gold else C.Paper.copy(alpha = 0.6f))
+                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    if (audioPin == i) Text("الصوت مثبّت هنا", color = C.Gold, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+
+
+    /** Analyst tile: what's on this channel now and next, from the kept guide. */
+    @Composable
+    private fun StatsTile(ch: Live.Channel?, modifier: Modifier) {
+        val guide = remember(ch?.id) { Live.cachedGuide() }
+        val programmes = ch?.let { guide?.upcoming(it.id)?.take(4) }.orEmpty()
+        Column(
+            modifier.background(C.Ink900).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("إحصائيات ومعلومات", color = C.Gold, style = MaterialTheme.typography.labelLarge)
+            Text(
+                ch?.name ?: "",
+                color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+            )
+            if (programmes.isEmpty()) {
+                Text(
+                    "دليل هالقناة ما وصل بعد. افتح «كرة القدم» لتشكيلة وإحصائيات المباراة.",
+                    color = C.Muted, style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                programmes.forEach { p ->
+                    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                    Text(
+                        "⁦${fmt.format(java.util.Date(p.start))}⁩ ${p.title}",
+                        color = if (p.isLive()) C.Paper else C.Muted,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                    )
+                    p.commentator?.let {
+                        Text("المعلق: $it", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Channel list for one tile: OK on the TV, or the options menu on touch. */
+    @Composable
+    private fun ChannelPicker() {
+        val tile = tiles.getOrNull(pickerFor) ?: return
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
+                .clickable(remember { MutableInteractionSource() }, indication = null) { pickerFor = -1 },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth(if (isTv) 0.55f else 0.92f)
+                    .fillMaxHeight(0.86f)
+                    .background(C.Ink900, RoundedCornerShape(20.dp)).padding(18.dp),
+            ) {
+                Text(
+                    "اختر قناة الشاشة ${pickerFor + 1}",
+                    color = C.Paper, style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(lineup, key = { _, ch -> ch.id }) { idx, ch ->
+                        Focusable(
+                            {
+                                previousIndex = tile.channelIndex
+                                tile.channelIndex = idx
+                                tile.play()
+                                pickerFor = -1
+                                activate(active)
+                            },
+                            shape = RoundedCornerShape(10.dp), lift = 1.01f,
+                        ) { focused ->
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        when {
+                                            idx == tile.channelIndex -> C.Gold.copy(alpha = 0.16f)
+                                            focused -> C.Ink700
+                                            else -> Color.Transparent
+                                        },
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (ch.logo != null) {
+                                    AsyncImage(ch.logo, null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                                }
+                                Text(
+                                    ch.name, color = C.Paper,
+                                    style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (ch.num > 0) {
+                                    Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TileOptions() {
+        val i = optionsFor
+        if (i !in tiles.indices) return
+        val ch = lineup.getOrNull(tiles[i].channelIndex)
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
+                .clickable(remember { MutableInteractionSource() }, indication = null) { optionsFor = -1 },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.widthIn(max = 460.dp).fillMaxWidth(if (isTv) 0.45f else 0.9f)
+                    .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    ch?.name ?: "الشاشة ${i + 1}",
+                    color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                )
+                Text(
+                    "كل الشاشات شغالة، والصوت لوحدة بس",
+                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(4.dp))
+                OptionRow("غيّر القناة") { optionsFor = -1; activate(i); pickerFor = i }
+                if (tiles.size > 1) {
+                    OptionRow(if (expanded == i) "ارجع للتوزيع" else "كبّر هذي الشاشة") {
+                        expanded = if (expanded == i) -1 else i
+                        optionsFor = -1
+                        activate(i)
+                    }
+                    OptionRow(if (audioPin == i) "خلّ الصوت يتبع الشاشة النشطة" else "ثبّت الصوت على هذي الشاشة") {
+                        audioPin = if (audioPin == i) -1 else i
+                        applyAudio()
+                        optionsFor = -1
+                        showInfo()
+                    }
+                    if (i != active) {
+                        OptionRow("بدّل مكانها مع الشاشة النشطة") {
+                            optionsFor = -1
+                            swapTiles(i, active)
+                        }
+                    }
+                    OptionRow(
+                        if (tiles[i].isStats) "ارجعها قناة شغالة" else "خلّها شاشة إحصائيات ومعلومات",
+                    ) {
+                        tiles[i].isStats = !tiles[i].isStats
+                        if (!tiles[i].isStats) tiles[i].play()
+                        optionsFor = -1
+                        showInfo()
+                    }
+                    OptionRow("أغلق هذي الشاشة") { optionsFor = -1; closeTile(i) }
+                }
+                if (tiles.size < 4) {
+                    OptionRow("أضف شاشة (${tiles.size + 1} شاشات)") { optionsFor = -1; addTile() }
+                }
+                OptionRow("رجوع") { optionsFor = -1 }
+            }
+        }
+    }
+
+    @Composable
+    private fun OptionRow(label: String, act: () -> Unit) {
+        Focusable(act, shape = RoundedCornerShape(10.dp), lift = 1.02f) { focused ->
+            Text(
+                label,
+                Modifier.fillMaxWidth()
+                    .background(if (focused) C.Ink700 else Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                color = C.Paper, style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+
+    @Composable
     private fun Overlay() {
-        val ch = lineup.getOrNull(index) ?: return
+        val ch = activeChannel ?: return
+        val tile = activeTile
         Box(Modifier.fillMaxSize()) {
             if (dial.isNotEmpty()) {
                 Text(
@@ -445,49 +839,32 @@ class LivePlayerActivity : ComponentActivity() {
                     Text("يسجّل", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (loading && failed == null) {
+            if (tiles.size == 1 && tile?.loading == true && tile.failed == null) {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(
                         Modifier.size(if (isTv) 48.dp else 36.dp),
                         color = C.Paper.copy(alpha = 0.8f), strokeWidth = 2.5.dp,
                     )
-                    if (reconnecting) {
+                    if (tile.attempts > 0) {
                         Spacer(Modifier.height(10.dp))
                         Text("انقطع البث، نرجع لك…", color = C.Paper, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-            failed?.let { f ->
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(f, color = C.Paper, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (isTv) "OK يعيد المحاولة، فوق وتحت لقناة ثانية" else "اضغط لإعادة المحاولة",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (!isTv) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "أعد المحاولة",
-                            Modifier.clip(RoundedCornerShape(50)).clickable { play() }
-                                .background(C.Paper.copy(alpha = 0.14f))
-                                .padding(horizontal = 18.dp, vertical = 8.dp),
-                            color = C.Paper,
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(info || failed != null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(
+                (info || tile?.failed != null) && pickerFor < 0 && optionsFor < 0,
+                Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut(),
+            ) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))))
                         .navigationBarsPadding()
-                        .padding(horizontal = if (isTv) 48.dp else 20.dp, vertical = if (isTv) 32.dp else 18.dp),
+                        .padding(horizontal = if (isTv) 48.dp else 20.dp, vertical = if (isTv) 28.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
-                        Modifier.size(if (isTv) 72.dp else 52.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.size(if (isTv) 64.dp else 48.dp).clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = 0.08f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -505,6 +882,13 @@ class LivePlayerActivity : ComponentActivity() {
                             if (ch.num > 0) {
                                 Spacer(Modifier.width(10.dp))
                                 Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (tiles.size > 1) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "الشاشة ${active + 1} من ${tiles.size} · كلها شغالة",
+                                    color = C.Gold, style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                         }
                         Text(
@@ -526,74 +910,89 @@ class LivePlayerActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (!isTv && catchupUrl == null) {
-                        // phone/tablet controls: previous, zap, second screen, record, PiP
-                        listOf(
-                            Icons.Rewind to { goPrevious() },
-                            Icons.Up to { zap(-1) },
-                            Icons.Down to { zap(1) },
-                            Icons.Pip to { enterPip() },
-                        ).forEach { (ic, act) ->
+                    if (catchupUrl == null) {
+                        if (tiles.size < 4) {
+                            PillButton("+ شاشة") { addTile() }
+                        }
+                        if (tiles.size > 1) {
+                            PillButton("شاشة وحدة") {
+                                while (tiles.size > 1) closeTile(tiles.lastIndex)
+                                expanded = -1
+                                audioPin = -1
+                                applyAudio()
+                            }
+                        }
+                        PillButton(if (recording) "وقف التسجيل" else "سجّل", recording) { toggleRecord() }
+                        if (!isTv) {
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
-                                    .clickable { act() },
+                                    .clickable { enterPip() },
                                 contentAlignment = Alignment.Center,
-                            ) { Ic(ic, 20.dp) }
+                            ) { Ic(Icons.Pip, 20.dp) }
                         }
                     }
-                    if (catchupUrl == null) {
-                        Text(
-                            if (secondIndex >= 0) "شاشة وحدة" else "شاشتين",
-                            Modifier.clip(RoundedCornerShape(50)).clickable { toggleSecond() }
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            color = C.Paper, style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text(
-                            if (recording) "وقف التسجيل" else "سجّل",
-                            Modifier.clip(RoundedCornerShape(50)).clickable { toggleRecord() }
-                                .background(
-                                    if (recording) Color(0xFFE5484D).copy(alpha = 0.8f)
-                                    else Color.White.copy(alpha = 0.12f),
-                                )
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            color = C.Paper, style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
                     if (isTv && catchupUrl == null) {
-                        Text("فوق وتحت: القنوات · رقم القناة بالريموت", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (tiles.size > 1) "الأسهم: الشاشة النشطة · OK: القنوات · القائمة: خيارات"
+                            else "فوق وتحت: القنوات · OK: كل القنوات · رقم القناة بالريموت",
+                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
         }
     }
 
+    @Composable
+    private fun PillButton(label: String, danger: Boolean = false, act: () -> Unit) {
+        Focusable(act, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { focused ->
+            Text(
+                label,
+                Modifier
+                    .background(
+                        when {
+                            danger -> Color(0xFFE5484D).copy(alpha = 0.85f)
+                            focused -> C.Paper
+                            else -> Color.White.copy(alpha = 0.12f)
+                        },
+                        RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                color = if (focused && !danger) C.Ink950 else C.Paper,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        inPip = isInPictureInPictureMode
+    }
+
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode) {
-            player?.pause()
-            secondPlayer?.pause()
-        }
+        if (!isInPictureInPictureMode) tiles.forEach { it.player.pause() }
     }
 
     override fun onStart() {
         super.onStart()
-        // back to the live edge, not where it was paused
-        if (catchupUrl == null) {
-            player?.let { if (failed == null) { it.seekToDefaultPosition(); it.prepare(); it.play() } }
-            secondPlayer?.let { it.seekToDefaultPosition(); it.prepare(); it.play() }
-        } else {
-            player?.play()
+        // back to the live edge on every tile, not where it was paused
+        tiles.forEach { t ->
+            if (catchupUrl == null) {
+                if (t.failed == null) {
+                    t.player.seekToDefaultPosition()
+                    t.player.prepare()
+                }
+            }
+            t.player.play()
         }
+        applyAudio()
     }
 
     override fun onDestroy() {
-        retryJob?.cancel()
         recordJob?.cancel()
-        player?.release()
-        secondPlayer?.release()
-        player = null
-        secondPlayer = null
+        tiles.forEach { it.release() }
+        tiles.clear()
         super.onDestroy()
     }
 }

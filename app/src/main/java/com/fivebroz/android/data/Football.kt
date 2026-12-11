@@ -1,0 +1,524 @@
+package com.fivebroz.android.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * «كرة القدم»: leagues, clubs and fixtures the family follows, in the spirit of the
+ * football apps — built on TheSportsDB's free public tier (no account, no key of ours),
+ * merged with the household IPTV guide for channel + commentator.
+ *
+ * Honest limits of the free tier, surfaced in the UI instead of hidden: results are
+ * truncated (a table shows its first rows, a lineup its first names), there is no live
+ * score feed, and there is no ready scorers list. A paid source (API-Football Pro) would
+ * lift all three; until then the section says what it knows and what it does not.
+ * No content is copied from OneFootball/433 or any other app.
+ */
+object Football {
+
+    private const val BASE = "https://www.thesportsdb.com/api/v1/json/123"
+
+    data class League(
+        val id: Long,
+        val name: String,
+        val nameAr: String,
+        val badge: String?,
+        val country: String,
+        /** Known start of a future edition, for the countdown before fixtures exist. */
+        val startsAt: Long = 0,
+    ) {
+        val label: String get() = nameAr.ifBlank { name }
+    }
+
+    data class Team(
+        val id: Long,
+        val name: String,
+        val nameAr: String,
+        val badge: String?,
+        val leagueId: Long = 0,
+    ) {
+        val label: String get() = nameAr.ifBlank { name }
+    }
+
+    data class Match(
+        val id: Long,
+        val leagueId: Long,
+        val leagueName: String,
+        val home: String,
+        val away: String,
+        val homeBadge: String?,
+        val awayBadge: String?,
+        val start: Long,
+        val homeScore: Int?,
+        val awayScore: Int?,
+        val status: String,
+        val venue: String,
+        val round: String,
+    ) {
+        val finished: Boolean get() = homeScore != null && awayScore != null &&
+            status.lowercase() !in listOf("ns", "not started", "")
+        fun isLive(now: Long = System.currentTimeMillis()): Boolean =
+            now in start until start + 130 * 60_000L && !finished
+        fun isToday(now: Long = System.currentTimeMillis()): Boolean {
+            val a = Calendar.getInstance().apply { timeInMillis = now }
+            val b = Calendar.getInstance().apply { timeInMillis = start }
+            return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+                a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+        }
+    }
+
+    data class TableRow(
+        val rank: Int, val team: String, val badge: String?,
+        val played: Int, val won: Int, val drawn: Int, val lost: Int,
+        val goalDiff: Int, val points: Int, val form: String,
+    )
+
+    data class Scorer(val player: String, val team: String, val goals: Int)
+
+    data class MatchDetail(
+        val lineup: List<String>,
+        val stats: List<Pair<String, String>>,
+        val events: List<String>,
+        val partial: Boolean,
+    )
+
+    /** Curated starting catalogue; search reaches the rest of TheSportsDB. */
+    val catalogue: List<League> = listOf(
+        League(4668, "Saudi-Arabian Pro League", "دوري روشن السعودي", null, "Saudi Arabia"),
+        League(4328, "English Premier League", "الدوري الإنجليزي", null, "England"),
+        League(4335, "Spanish La Liga", "الدوري الإسباني", null, "Spain"),
+        League(4332, "Italian Serie A", "الدوري الإيطالي", null, "Italy"),
+        League(4331, "German Bundesliga", "الدوري الألماني", null, "Germany"),
+        League(4334, "French Ligue 1", "الدوري الفرنسي", null, "France"),
+        League(4480, "UEFA Champions League", "دوري أبطال أوروبا", null, "Europe"),
+        League(4481, "UEFA Europa League", "الدوري الأوروبي", null, "Europe"),
+        League(4429, "FIFA World Cup", "كأس العالم", null, "World", startsAt = epoch(2026, 6, 11)),
+        League(4490, "UEFA Euro", "بطولة أوروبا للمنتخبات", null, "Europe", startsAt = epoch(2028, 6, 9)),
+        League(4499, "Copa America", "كوبا أمريكا", null, "South America"),
+        League(4346, "American Major League Soccer", "الدوري الأمريكي", null, "USA"),
+        League(4337, "Dutch Eredivisie", "الدوري الهولندي", null, "Netherlands"),
+        League(4344, "Portuguese Primeira Liga", "الدوري البرتغالي", null, "Portugal"),
+        League(4330, "Scottish Premiership", "الدوري الاسكتلندي", null, "Scotland"),
+        League(4339, "Turkish Super Lig", "الدوري التركي", null, "Turkey"),
+    )
+
+    /** Arabic names for the clubs the family is likeliest to follow, matched by English name. */
+    private val teamAr = mapOf(
+        "al-hilal" to "الهلال", "al-nassr" to "النصر", "al-ittihad" to "الاتحاد",
+        "al-ahli" to "الأهلي", "al-shabab" to "الشباب", "al-ettifaq" to "الاتفاق",
+        "al-taawoun" to "التعاون", "al-fateh" to "الفتح", "al-qadsiah" to "القادسية",
+        "al-khaleej" to "الخليج", "al-fayha" to "الفيحاء", "damac" to "ضمك",
+        "al-riyadh" to "الرياض", "al-kholood" to "الخلود", "al-hazem" to "الحزم",
+        "neom" to "نيوم", "al-najma" to "النجمة", "al-okhdood" to "الأخدود",
+        "real madrid" to "ريال مدريد", "barcelona" to "برشلونة",
+        "manchester city" to "مانشستر سيتي", "manchester united" to "مانشستر يونايتد",
+        "liverpool" to "ليفربول", "arsenal" to "أرسنال", "chelsea" to "تشيلسي",
+        "bayern munich" to "بايرن ميونخ", "paris saint-germain" to "باريس سان جيرمان",
+        "saudi arabia" to "السعودية",
+    )
+
+    fun arabicTeam(name: String): String {
+        val key = name.lowercase().trim()
+        return teamAr.entries.firstOrNull { key.startsWith(it.key) }?.value ?: ""
+    }
+
+    private fun epoch(y: Int, m: Int, d: Int): Long =
+        Calendar.getInstance().apply {
+            set(y, m - 1, d, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    private lateinit var app: Context
+    fun init(ctx: Context) { app = ctx.applicationContext }
+    private val sp get() = app.getSharedPreferences("5broz.football", Context.MODE_PRIVATE)
+
+    // ---- what this profile follows (ordered; order is the family's own ranking) ----
+
+    private fun profileKey(): String = runCatching { Prefs.profileId }.getOrNull()
+        ?.takeIf { it.isNotBlank() } ?: "device"
+
+    private fun readList(key: String): JSONArray =
+        runCatching { JSONArray(sp.getString("$key.${profileKey()}", "[]")) }.getOrDefault(JSONArray())
+
+    private fun writeList(key: String, arr: JSONArray) {
+        sp.edit().putString("$key.${profileKey()}", arr.toString()).apply()
+    }
+
+    fun followedLeagues(): List<League> {
+        val arr = readList("leagues")
+        if (arr.length() == 0) return catalogue.take(3) // a sensible first shelf, changeable
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { j ->
+                League(
+                    j.optLong("id"), j.optString("name"), j.optString("ar"),
+                    j.str("badge"), j.optString("country"), j.optLong("starts"),
+                )
+            }
+        }
+    }
+
+    fun setFollowedLeagues(list: List<League>) {
+        val arr = JSONArray()
+        list.forEach { l ->
+            arr.put(
+                JSONObject().put("id", l.id).put("name", l.name).put("ar", l.nameAr)
+                    .put("badge", l.badge ?: "").put("country", l.country).put("starts", l.startsAt),
+            )
+        }
+        writeList("leagues", arr)
+    }
+
+    fun toggleLeague(l: League): List<League> {
+        val cur = followedLeagues()
+        val next = if (cur.any { it.id == l.id }) cur.filter { it.id != l.id } else cur + l
+        setFollowedLeagues(next)
+        return next
+    }
+
+    fun moveLeague(id: Long, step: Int): List<League> {
+        val cur = followedLeagues().toMutableList()
+        val i = cur.indexOfFirst { it.id == id }
+        val j = i + step
+        if (i < 0 || j !in cur.indices) return cur
+        val tmp = cur[i]; cur[i] = cur[j]; cur[j] = tmp
+        setFollowedLeagues(cur)
+        return cur
+    }
+
+    fun followedTeams(): List<Team> {
+        val arr = readList("teams")
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { j ->
+                Team(j.optLong("id"), j.optString("name"), j.optString("ar"), j.str("badge"), j.optLong("league"))
+            }
+        }
+    }
+
+    fun setFollowedTeams(list: List<Team>) {
+        val arr = JSONArray()
+        list.forEach { t ->
+            arr.put(
+                JSONObject().put("id", t.id).put("name", t.name).put("ar", t.nameAr)
+                    .put("badge", t.badge ?: "").put("league", t.leagueId),
+            )
+        }
+        writeList("teams", arr)
+    }
+
+    fun toggleTeam(t: Team): List<Team> {
+        val cur = followedTeams()
+        val next = if (cur.any { it.id == t.id }) cur.filter { it.id != t.id } else cur + t
+        setFollowedTeams(next)
+        return next
+    }
+
+    fun moveTeam(id: Long, step: Int): List<Team> {
+        val cur = followedTeams().toMutableList()
+        val i = cur.indexOfFirst { it.id == id }
+        val j = i + step
+        if (i < 0 || j !in cur.indices) return cur
+        val tmp = cur[i]; cur[i] = cur[j]; cur[j] = tmp
+        setFollowedTeams(cur)
+        return cur
+    }
+
+    // ---- fetching, cached on the device and shown instantly ----
+
+    private fun cacheFile() = File(app.filesDir, "football-matches.json")
+
+    /** Matches kept from last time, for an instant first paint. */
+    fun cachedMatches(): List<Match> {
+        val f = cacheFile()
+        if (!f.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONObject(f.readText()).optJSONArray("matches") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::matchFromJson) }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveMatches(list: List<Match>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { m ->
+                arr.put(
+                    JSONObject().put("id", m.id).put("leagueId", m.leagueId)
+                        .put("league", m.leagueName).put("home", m.home).put("away", m.away)
+                        .put("hb", m.homeBadge ?: "").put("ab", m.awayBadge ?: "")
+                        .put("start", m.start)
+                        .put("hs", m.homeScore ?: -1).put("as", m.awayScore ?: -1)
+                        .put("status", m.status).put("venue", m.venue).put("round", m.round),
+                )
+            }
+            cacheFile().writeText(JSONObject().put("at", System.currentTimeMillis()).put("matches", arr).toString())
+        }
+    }
+
+    private fun matchFromJson(j: JSONObject): Match? {
+        val id = j.optLong("id", -1)
+        if (id < 0) return null
+        return Match(
+            id, j.optLong("leagueId"), j.optString("league"),
+            j.optString("home"), j.optString("away"), j.str("hb"), j.str("ab"),
+            j.optLong("start"),
+            j.optInt("hs", -1).takeIf { it >= 0 }, j.optInt("as", -1).takeIf { it >= 0 },
+            j.optString("status"), j.optString("venue"), j.optString("round"),
+        )
+    }
+
+    private fun parseEvent(j: JSONObject): Match? {
+        val id = j.optLong("idEvent", -1)
+        if (id < 0) return null
+        val ts = j.optString("strTimestamp")
+        var start = 0L
+        if (ts.isNotBlank()) {
+            start = runCatching {
+                SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                    .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    .parse(ts.take(19))?.time ?: 0L
+            }.getOrDefault(0L)
+        }
+        if (start <= 0) {
+            val d = j.optString("dateEvent")
+            val t = j.optString("strTime").ifBlank { "00:00:00" }
+            start = runCatching {
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    .parse("$d $t")?.time ?: 0L
+            }.getOrDefault(0L)
+        }
+        if (start <= 0) return null
+        return Match(
+            id = id,
+            leagueId = j.optLong("idLeague"),
+            leagueName = j.optString("strLeague"),
+            home = j.optString("strHomeTeam"),
+            away = j.optString("strAwayTeam"),
+            homeBadge = j.str("strHomeTeamBadge"),
+            awayBadge = j.str("strAwayTeamBadge"),
+            start = start,
+            homeScore = if (j.isNull("intHomeScore")) null else j.optInt("intHomeScore", -1).takeIf { it >= 0 },
+            awayScore = if (j.isNull("intAwayScore")) null else j.optInt("intAwayScore", -1).takeIf { it >= 0 },
+            status = j.optString("strStatus"),
+            venue = j.optString("strVenue"),
+            round = j.optString("intRound"),
+        )
+    }
+
+    private suspend fun events(path: String): List<Match> = runCatching {
+        val o = JSONObject(Net.get("$BASE/$path", timeoutSec = 8))
+        val arr = o.optJSONArray("events") ?: o.optJSONArray("results") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseEvent) }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Fixtures for everything followed: next + recent per league, next + last per club.
+     * Progress is reported as each source lands, so the schedule fills instead of waiting.
+     */
+    suspend fun matches(
+        leagues: List<League>,
+        teams: List<Team>,
+        onProgress: (List<Match>) -> Unit,
+    ): List<Match> = withContext(Dispatchers.IO) {
+        val byId = LinkedHashMap<Long, Match>()
+        cachedMatches().forEach { byId[it.id] = it }
+        if (byId.isNotEmpty()) withContext(Dispatchers.Main) { onProgress(sorted(byId.values)) }
+
+        val jobs = ArrayList<suspend () -> List<Match>>()
+        leagues.take(12).forEach { l ->
+            jobs += { events("eventsnextleague.php?id=${l.id}") }
+            jobs += { events("eventspastleague.php?id=${l.id}") }
+        }
+        teams.take(12).forEach { t ->
+            jobs += { events("eventsnext.php?id=${t.id}") }
+            jobs += { events("eventslast.php?id=${t.id}") }
+        }
+        val sem = Semaphore(6)
+        coroutineScope {
+            jobs.map { job ->
+                async {
+                    sem.withPermit {
+                        val got = job()
+                        synchronized(byId) { got.forEach { byId[it.id] = it } }
+                        val snapshot = sorted(byId.values)
+                        withContext(Dispatchers.Main) { onProgress(snapshot) }
+                    }
+                }
+            }.awaitAll()
+        }
+        // keep a sane window: last week to the next two months
+        val now = System.currentTimeMillis()
+        val kept = sorted(byId.values).filter { it.start > now - 7 * 86_400_000L && it.start < now + 62 * 86_400_000L }
+        saveMatches(kept)
+        withContext(Dispatchers.Main) { onProgress(kept) }
+        kept
+    }
+
+    private fun sorted(list: Collection<Match>): List<Match> {
+        val now = System.currentTimeMillis()
+        return list.sortedWith(
+            compareByDescending<Match> { it.isLive(now) }
+                .thenBy { if (it.start >= now - 130 * 60_000L) it.start else Long.MAX_VALUE - it.start },
+        )
+    }
+
+    /** Search clubs by name (English names in the source; Arabic aliases for Saudi clubs). */
+    suspend fun searchTeams(query: String): List<Team> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        val english = teamAr.entries.firstOrNull { it.value == q }?.key ?: q
+        runCatching {
+            val o = JSONObject(
+                Net.get("$BASE/searchteams.php?t=${URLEncoder.encode(english, "UTF-8")}", timeoutSec = 8),
+            )
+            val arr = o.optJSONArray("teams") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val j = arr.optJSONObject(i) ?: return@mapNotNull null
+                if (!j.optString("strSport").equals("Soccer", true)) return@mapNotNull null
+                val name = j.optString("strTeam")
+                Team(j.optLong("idTeam"), name, arabicTeam(name), j.str("strBadge"), j.optLong("idLeague"))
+            }.take(20)
+        }.getOrDefault(emptyList())
+    }
+
+    /** Search leagues beyond the curated shelf, from the full soccer list (cached a day). */
+    suspend fun searchLeagues(query: String): List<League> = withContext(Dispatchers.IO) {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return@withContext emptyList()
+        val fromCatalogue = catalogue.filter {
+            q in it.name.lowercase() || q in it.nameAr || q in it.country.lowercase()
+        }
+        val file = File(app.filesDir, "football-leagues.json")
+        val fresh = file.exists() && System.currentTimeMillis() - file.lastModified() < 86_400_000L
+        val raw = if (fresh) {
+            runCatching { file.readText() }.getOrDefault("")
+        } else {
+            runCatching { Net.get("$BASE/all_leagues.php", timeoutSec = 10) }
+                .onSuccess { runCatching { file.writeText(it) } }
+                .getOrDefault("")
+        }
+        if (raw.isBlank()) return@withContext fromCatalogue
+        val found = runCatching {
+            val arr = JSONObject(raw).optJSONArray("leagues") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val j = arr.optJSONObject(i) ?: return@mapNotNull null
+                if (!j.optString("strSport").equals("Soccer", true)) return@mapNotNull null
+                val name = j.optString("strLeague")
+                if (q !in name.lowercase() && q !in j.optString("strCountry").lowercase()) {
+                    return@mapNotNull null
+                }
+                League(j.optLong("idLeague"), name, "", j.str("strBadge"), j.optString("strCountry"))
+            }.take(30)
+        }.getOrDefault(emptyList())
+        (fromCatalogue + found).distinctBy { it.id }
+    }
+
+    private fun season(): String {
+        val c = Calendar.getInstance()
+        val y = c.get(Calendar.YEAR)
+        return if (c.get(Calendar.MONTH) >= Calendar.JULY) "$y-${y + 1}" else "${y - 1}-$y"
+    }
+
+    /** League table. The free tier truncates it; the UI labels that honestly. */
+    suspend fun table(league: League): List<TableRow> = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = JSONObject(
+                Net.get("$BASE/lookuptable.php?l=${league.id}&s=${season()}", timeoutSec = 8),
+            )
+            val arr = o.optJSONArray("table") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val j = arr.optJSONObject(i) ?: return@mapNotNull null
+                TableRow(
+                    rank = j.optInt("intRank", i + 1),
+                    team = j.optString("strTeam"),
+                    badge = j.str("strBadge"),
+                    played = j.optInt("intPlayed"),
+                    won = j.optInt("intWin"),
+                    drawn = j.optInt("intDraw"),
+                    lost = j.optInt("intLoss"),
+                    goalDiff = j.optInt("intGoalDifference"),
+                    points = j.optInt("intPoints"),
+                    form = j.optString("strForm"),
+                )
+            }.sortedBy { it.rank }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Top scorers derived from goal details in recent league events. The free source has
+     * no scorers endpoint, so this is partial by construction and labelled as such.
+     */
+    suspend fun scorers(league: League): List<Scorer> = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = JSONObject(Net.get("$BASE/eventspastleague.php?id=${league.id}", timeoutSec = 8))
+            val arr = o.optJSONArray("events") ?: JSONArray()
+            val goals = HashMap<Pair<String, String>, Int>()
+            for (i in 0 until arr.length()) {
+                val j = arr.optJSONObject(i) ?: continue
+                listOf(
+                    j.optString("strHomeGoalDetails") to j.optString("strHomeTeam"),
+                    j.optString("strAwayGoalDetails") to j.optString("strAwayTeam"),
+                ).forEach { (details, team) ->
+                    details.split(";").map { it.trim() }.filter { it.isNotBlank() }.forEach { entry ->
+                        val player = entry.substringBefore("'").substringBefore("(").trim()
+                            .replace(Regex("""^\d+[:\s]*"""), "").trim()
+                        if (player.length in 2..40) {
+                            val key = player to team
+                            goals[key] = (goals[key] ?: 0) + 1
+                        }
+                    }
+                }
+            }
+            goals.entries.map { Scorer(it.key.first, it.key.second, it.value) }
+                .sortedByDescending { it.goals }.take(15)
+        }.getOrDefault(emptyList())
+    }
+
+    /** Lineup, statistics and events for one match — partial on the free tier. */
+    suspend fun detail(match: Match): MatchDetail = withContext(Dispatchers.IO) {
+        suspend fun rows(path: String, key: String): JSONArray = runCatching {
+            JSONObject(Net.get("$BASE/$path", timeoutSec = 8)).optJSONArray(key) ?: JSONArray()
+        }.getOrDefault(JSONArray())
+
+        val lineupArr = rows("lookuplineup.php?id=${match.id}", "lineup")
+        val lineup = (0 until lineupArr.length()).mapNotNull { i ->
+            val j = lineupArr.optJSONObject(i) ?: return@mapNotNull null
+            val name = j.optString("strPlayer")
+            if (name.isBlank()) null else {
+                val team = j.optString("strTeam")
+                val pos = j.optString("strPosition")
+                listOf(name, pos, team).filter { it.isNotBlank() }.joinToString(" · ")
+            }
+        }
+        val statsArr = rows("lookupeventstats.php?id=${match.id}", "eventstats")
+        val stats = (0 until statsArr.length()).mapNotNull { i ->
+            val j = statsArr.optJSONObject(i) ?: return@mapNotNull null
+            val name = j.optString("strStat")
+            if (name.isBlank()) null else {
+                name to "${j.optString("intHome")} – ${j.optString("intAway")}"
+            }
+        }
+        val timelineArr = rows("lookuptimeline.php?id=${match.id}", "timeline")
+        val events = (0 until timelineArr.length()).mapNotNull { i ->
+            val j = timelineArr.optJSONObject(i) ?: return@mapNotNull null
+            val what = listOf(j.optString("strTimeline"), j.optString("strPlayer"), j.optString("strTeam"))
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            val minute = j.optString("intTime")
+            if (what.isBlank()) null else if (minute.isNotBlank()) "⁦$minute'⁩ $what" else what
+        }
+        MatchDetail(lineup, stats, events, partial = true)
+    }
+}

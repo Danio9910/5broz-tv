@@ -354,45 +354,66 @@ object Live {
     private suspend fun fetchGuideFor(l: Login, ch: Channel): List<Programme> {
         // short guide first (now + upcoming); some providers only answer the full table
         val short = runCatching {
-            val o = JSONObject(Net.get(api(l, "get_short_epg", "&stream_id=${ch.id}&limit=16")))
+            val o = JSONObject(Net.get(api(l, "get_short_epg", "&stream_id=${ch.id}&limit=12"), timeoutSec = 6))
             parseListings(ch.id, o.optJSONArray("epg_listings") ?: JSONArray())
         }.getOrDefault(emptyList())
         if (short.isNotEmpty()) return short
         return runCatching {
-            val o = JSONObject(Net.get(api(l, "get_simple_data_table", "&stream_id=${ch.id}")))
+            val o = JSONObject(Net.get(api(l, "get_simple_data_table", "&stream_id=${ch.id}"), timeoutSec = 8))
             val all = parseListings(ch.id, o.optJSONArray("epg_listings") ?: JSONArray())
             val now = System.currentTimeMillis()
             all.filter { it.end > now - 6 * 3600_000L }.take(24)
         }.getOrDefault(emptyList())
     }
 
+    /** The guide kept on the device, shown instantly while a fresh one loads behind it. */
+    fun cachedGuide(): Guide? = guideMem ?: loadGuideFile()
+
     /**
-     * The guide for the channels that matter (favourites, recent, sports, what's on screen) —
-     * never one request per channel in a lineup of thousands. Cached half an hour on the device,
-     * fetched six at a time so the provider is not flooded.
+     * The guide for the channels that matter (favourites, recent, sports) — never one
+     * request per channel in a lineup of thousands, and never a blank screen waiting on
+     * the slowest channel: the kept copy is handed over first, then each channel's fresh
+     * programmes are merged in as they land. Every lookup has a short fuse.
      */
-    suspend fun guide(channels: List<Channel>, force: Boolean = false): Guide = withContext(Dispatchers.IO) {
+    suspend fun guideStreaming(
+        channels: List<Channel>,
+        force: Boolean = false,
+        onProgress: (Guide) -> Unit,
+    ): Guide = withContext(Dispatchers.IO) {
         val l = login ?: return@withContext Guide(emptyMap(), 0)
-        val wanted = channels.distinctBy { it.id }.take(160)
-        val cachedGuide = guideMem ?: loadGuideFile()
-        if (!force && cachedGuide != null &&
+        val wanted = channels.distinctBy { it.id }.take(64)
+        val cachedGuide = cachedGuide()
+        if (cachedGuide != null) withContext(Dispatchers.Main) { onProgress(cachedGuide) }
+        val fresh = !force && cachedGuide != null &&
             System.currentTimeMillis() - cachedGuide.at < 30 * 60_000L &&
             wanted.all { cachedGuide.byChannel.containsKey(it.id) }
-        ) return@withContext cachedGuide
+        if (fresh) return@withContext cachedGuide!!
 
-        val sem = Semaphore(6)
-        val fetched = coroutineScope {
-            wanted.map { ch ->
-                async { sem.withPermit { ch.id to fetchGuideFor(l, ch) } }
+        // channels with nothing kept go first, so the schedule fills where it was empty
+        val ordered = wanted.sortedBy { cachedGuide?.byChannel?.containsKey(it.id) == true }
+        val merged = HashMap(cachedGuide?.byChannel ?: emptyMap())
+        val sem = Semaphore(8)
+        coroutineScope {
+            ordered.map { ch ->
+                async {
+                    sem.withPermit {
+                        val programmes = fetchGuideFor(l, ch)
+                        synchronized(merged) { merged[ch.id] = programmes }
+                        val snapshot = Guide(HashMap(merged), System.currentTimeMillis())
+                        withContext(Dispatchers.Main) { onProgress(snapshot) }
+                    }
+                }
             }.awaitAll()
-        }.toMap()
-        // keep what we already had for channels not asked about this time
-        val merged = (cachedGuide?.byChannel ?: emptyMap()) + fetched
+        }
         Guide(merged, System.currentTimeMillis()).also {
             guideMem = it
             saveGuideFile(it)
+            withContext(Dispatchers.Main) { onProgress(it) }
         }
     }
+
+    suspend fun guide(channels: List<Channel>, force: Boolean = false): Guide =
+        guideStreaming(channels, force) {}
 
     private fun loadGuideFile(): Guide? {
         val f = guideFile()
