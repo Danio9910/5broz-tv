@@ -43,16 +43,16 @@ import java.util.Locale
 internal fun SportBackdrop(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Sport.Pitch, Sport.Deep, Sport.Night, Color(0xFF020A14))),
+            Brush.verticalGradient(listOf(Color(0xFFEDE9FF), Sport.PaperBg, Color(0xFFE7F7EF))),
         ),
     ) {
         Box(
             Modifier.align(Alignment.TopStart).size(420.dp).offset(x = (-140).dp, y = (-180).dp)
-                .background(Brush.radialGradient(listOf(Sport.Emerald.copy(alpha = 0.34f), Color.Transparent)), CircleShape),
+                .background(Brush.radialGradient(listOf(Sport.Pink.copy(alpha = 0.20f), Color.Transparent)), CircleShape),
         )
         Box(
             Modifier.align(Alignment.TopEnd).size(380.dp).offset(x = 130.dp, y = (-160).dp)
-                .background(Brush.radialGradient(listOf(Sport.Royal.copy(alpha = 0.30f), Color.Transparent)), CircleShape),
+                .background(Brush.radialGradient(listOf(Sport.Violet.copy(alpha = 0.22f), Color.Transparent)), CircleShape),
         )
         content()
     }
@@ -65,11 +65,11 @@ internal fun SportTitle(title: String, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier.width(6.dp).height(if (tv) 44.dp else 36.dp)
-                .background(Brush.verticalGradient(listOf(Sport.Lime, Sport.Emerald, Sport.Cyan)), RoundedCornerShape(50)),
+                .background(Brush.verticalGradient(listOf(Sport.Pink, Sport.Violet, Sport.Cyan)), RoundedCornerShape(50)),
         )
         Column {
-            Text(title, color = Color.White, style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall)
-            Text(subtitle, color = Sport.Lime.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(title, color = Sport.InkText, style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall)
+            Text(subtitle, color = Sport.Pink, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
     }
 }
@@ -207,19 +207,19 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             if (!embedded) SportTitle("كرة القدم", "مبارياتك وإحصائياتك وقنواتها")
             Field(
                 query, { query = it }, "دوّر دوري أو بطولة أو نادي",
-                onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false,
+                onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true,
             )
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
                 Box(
-                    Modifier.size(42.dp).background(C.Ink800, CircleShape),
+                    Modifier.size(42.dp).background(Color.White, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Ic(Icons.Rewind, 18.dp, C.Paper.copy(alpha = 0.75f)) }
+                ) { Ic(Icons.Rewind, 18.dp, Sport.InkText) }
             }
         }
         if (loading && matches.isNotEmpty()) {
             Text(
                 "يحدّث الجدول…",
-                color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = if (tv) 48.dp else 18.dp, vertical = 2.dp),
             )
         }
@@ -235,13 +235,13 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                         name, maxLines = 1,
                         modifier = Modifier
                             .background(
-                                if (on) Brush.horizontalGradient(listOf(Sport.Emerald, Sport.Cyan))
-                                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (focused) 0.22f else 0.10f), Color.White.copy(alpha = 0.05f))),
+                                if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39)))
+                                else Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f))),
                                 RoundedCornerShape(50),
                             )
-                            .border(1.dp, if (on) Sport.Lime else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                            .border(1.dp, if (on) Sport.Pink else Color(0xFFE2DEF2), RoundedCornerShape(50))
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = if (on) Color(0xFF03240F) else Color.White,
+                        color = if (on) Color.White else Sport.InkText,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -361,12 +361,12 @@ internal fun FormDots(form: String) {
 private fun Badge(url: String?, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))))
-            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
+            .background(Brush.verticalGradient(listOf(Color(0xFFF7F5FF), Color(0xFFEFEBFF))))
+            .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (url != null) AsyncImage(url, null, Modifier.fillMaxSize().padding(4.dp))
-        else Ic(Icons.Ball, size * 0.55f, C.Paper.copy(alpha = 0.55f))
+        else Ic(Icons.Ball, size * 0.55f, Sport.InkMuted)
     }
 }
 
@@ -383,24 +383,14 @@ internal fun FootballMatchCard(
     Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            accent.copy(alpha = if (focused) 0.55f else 0.38f),
-                            Sport.CardHi,
-                            Sport.Card,
-                            Color(0xFF08131F),
-                        ),
-                    ),
-                    RoundedCornerShape(20.dp),
-                )
-                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Lime else accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                .background(Color.White, RoundedCornerShape(22.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(22.dp))
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(4.dp)
-                    .background(Brush.horizontalGradient(listOf(accent, Sport.Cyan, Color.Transparent)), RoundedCornerShape(50)),
+                Modifier.fillMaxWidth().height(6.dp)
+                    .background(Brush.horizontalGradient(listOf(accent, Sport.Pink, Sport.Amber)), RoundedCornerShape(50)),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(accent, CircleShape))
@@ -420,10 +410,10 @@ internal fun FootballMatchCard(
                         Box(Modifier.size(8.dp).background(Color.White, CircleShape))
                         Text(if (m.minute >= 0) "مباشر · الدقيقة ⁦${m.minute}⁩′" else "مباشر الحين", color = Color.White, style = MaterialTheme.typography.labelLarge)
                     }
-                    m.finished -> Text("انتهت", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    m.finished -> Text("انتهت", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
                     else -> Text(
                         "${dayLabel(m.start)} · الساعة ⁦${clock(m.start)}⁩",
-                        color = C.Gold, style = MaterialTheme.typography.labelMedium,
+                        color = Sport.Pink, style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
@@ -431,24 +421,24 @@ internal fun FootballMatchCard(
                 Badge(m.homeBadge, 56.dp)
                 Text(
                     Football.arabicTeam(m.home).ifBlank { m.home },
-                    color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    color = Sport.InkText, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                 )
                 Text(
                     if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
                     else "×",
-                    color = if (live) Color.White else C.Muted,
-                    style = MaterialTheme.typography.titleLarge,
+                    color = if (live) Color.White else Sport.InkText,
+                    style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier
                         .background(
-                            if (live) Color(0xFFE5484D).copy(alpha = 0.85f) else accent.copy(alpha = 0.16f),
+                            if (live) Sport.Red else accent.copy(alpha = 0.14f),
                             RoundedCornerShape(12.dp),
                         )
                         .padding(horizontal = 14.dp, vertical = 5.dp),
                 )
                 Text(
                     Football.arabicTeam(m.away).ifBlank { m.away },
-                    color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    color = Sport.InkText, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                 )
                 Badge(m.awayBadge, 56.dp)
@@ -456,15 +446,15 @@ internal fun FootballMatchCard(
             if (stats != null && (stats.first != null || stats.second != null)) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.42f), accent.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.42f))), RoundedCornerShape(14.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFF3F0FF), accent.copy(alpha = 0.14f), Color(0xFFFFF1F6))), RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     listOf(stats.first, stats.second).forEach { r ->
                         if (r == null) {
-                            Text("—", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                            Text("—", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                         } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +462,7 @@ internal fun FootballMatchCard(
                             ) {
                                 Text(
                                     "المركز ⁦${r.rank}⁩ · ⁦${r.points}⁩ نقطة",
-                                    color = C.Paper.copy(alpha = 0.9f),
+                                    color = Sport.InkText,
                                     style = MaterialTheme.typography.bodySmall, maxLines = 1,
                                 )
                                 FormDots(r.form)
@@ -485,7 +475,7 @@ internal fun FootballMatchCard(
                 if (channel != null) {
                     Text(
                         "📺 ${channel.first.name}",
-                        color = C.Paper.copy(alpha = 0.9f),
+                        color = Sport.InkText,
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                     channel.second.commentator?.let {
@@ -497,12 +487,12 @@ internal fun FootballMatchCard(
                 } else if (!m.finished) {
                     Text(
                         "القناة تظهر من دليل اشتراكك قرب المباراة",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 if (m.venue.isNotBlank()) {
                     Text(
-                        m.venue, color = C.Muted,
+                        m.venue, color = Sport.InkMuted,
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
@@ -553,7 +543,7 @@ internal fun MatchList(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
-                    Text("نجيب المباريات…", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("نجيب المباريات…", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 items(6) { Skeleton(Modifier.fillMaxWidth().height(118.dp), RoundedCornerShape(16.dp)) }
             }
@@ -563,9 +553,9 @@ internal fun MatchList(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Ic(Icons.Ball, 40.dp, C.Paper.copy(alpha = 0.5f))
+                Ic(Icons.Ball, 40.dp, Sport.InkMuted)
                 VSpace(12.dp)
-                Text(emptyText, color = C.Paper, textAlign = TextAlign.Center)
+                Text(emptyText, color = Sport.InkText, textAlign = TextAlign.Center)
             }
         }
         return
@@ -586,7 +576,7 @@ internal fun MatchList(
                     "النتائج والجداول من مفتاح العائلة في API-Football عبر خادمنا، والقناة والمعلق من دليل اشتراكك متى ذكرهما."
                 else
                     "بيانات المباريات من TheSportsDB، والقناة والمعلق من دليل اشتراكك متى ذكرهما.",
-                color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
@@ -611,7 +601,7 @@ internal fun MatchPage(
         LazyColumn(
             Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(0.92f)
                 .background(
-                    Brush.verticalGradient(listOf(Sport.Pitch, Sport.Deep, Sport.Night)),
+                    Brush.verticalGradient(listOf(leagueAccent(m).copy(alpha = 0.20f), Color.White, Color.White)),
                     RoundedCornerShape(24.dp),
                 )
                 .border(1.dp, leagueAccent(m).copy(alpha = 0.6f), RoundedCornerShape(24.dp))
@@ -622,7 +612,7 @@ internal fun MatchPage(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName,
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -631,16 +621,16 @@ internal fun MatchPage(
                         Badge(m.homeBadge, 68.dp)
                         Text(
                             Football.arabicTeam(m.home).ifBlank { m.home },
-                            color = C.Paper, style = MaterialTheme.typography.titleMedium,
+                            color = Sport.InkText, style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                         )
                         Text(
                             if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩" else "×",
-                            color = C.Gold, style = MaterialTheme.typography.headlineSmall,
+                            color = Sport.InkText, style = MaterialTheme.typography.displaySmall,
                         )
                         Text(
                             Football.arabicTeam(m.away).ifBlank { m.away },
-                            color = C.Paper, style = MaterialTheme.typography.titleMedium,
+                            color = Sport.InkText, style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                         )
                         Badge(m.awayBadge, 68.dp)
@@ -648,13 +638,13 @@ internal fun MatchPage(
                     Text(
                         "${dayLabel(m.start)} · الساعة ⁦${clock(m.start)}⁩" +
                             if (m.venue.isNotBlank()) " · ${m.venue}" else "",
-                        color = C.Gold, style = MaterialTheme.typography.bodyMedium,
+                        color = Sport.Pink, style = MaterialTheme.typography.bodyMedium,
                     )
                     if (channel != null) {
                         Text(
                             "القناة: ${channel.first.name}" +
                                 (channel.second.commentator?.let { " · المعلق: $it" } ?: ""),
-                            color = C.Paper.copy(alpha = 0.85f),
+                            color = Sport.InkText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         GoldButton("افتح القناة", { onOpenChannel(channel.first) }, fill = true)
@@ -668,7 +658,7 @@ internal fun MatchPage(
                     } else {
                         Text(
                             "ما لقينا قناتها في دليل اشتراكك بعد. تظهر عادة قرب موعدها.",
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
@@ -680,36 +670,57 @@ internal fun MatchPage(
                 if (d.events.isNotEmpty()) {
                     item { SectionTitle("الأحداث") }
                     items(d.events) { e ->
-                        Text(e, color = C.Paper.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium)
+                        Text(e, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (d.stats.isNotEmpty()) {
                     item { SectionTitle("الإحصائيات") }
                     items(d.stats) { (name, value) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(name, color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-                            Text("⁦$value⁩", color = C.Paper, style = MaterialTheme.typography.bodyMedium)
+                        val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(value).map { it.value.toFloat() }.toList()
+                        val home = nums.getOrNull(0) ?: 0f
+                        val away = nums.getOrNull(1) ?: 0f
+                        val total = (home + away).takeIf { it > 0f } ?: 1f
+                        Column(
+                            Modifier.fillMaxWidth().background(Color(0xFFF7F5FF), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("⁦${value.substringBefore('–').trim()}⁩", color = Sport.VioletDeep, style = MaterialTheme.typography.titleSmall)
+                                Text(name, color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium)
+                                Text("⁦${value.substringAfter('–', "").trim()}⁩", color = Sport.Pink, style = MaterialTheme.typography.titleSmall)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    Modifier.weight((home / total).coerceAtLeast(0.03f)).height(7.dp)
+                                        .background(Brush.horizontalGradient(listOf(Sport.Violet, Sport.Royal)), RoundedCornerShape(50)),
+                                )
+                                Box(
+                                    Modifier.weight((away / total).coerceAtLeast(0.03f)).height(7.dp)
+                                        .background(Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39))), RoundedCornerShape(50)),
+                                )
+                            }
                         }
                     }
                 }
                 if (d.lineup.isNotEmpty()) {
                     item { SectionTitle("التشكيلة") }
                     items(d.lineup) { p ->
-                        Text(p, color = C.Paper.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium)
+                        Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (d.events.isEmpty() && d.stats.isEmpty() && d.lineup.isEmpty()) {
                     item {
                         Text(
                             "التشكيلة والإحصائيات والأحداث تظهر هنا متى أعطاها المصدر، عادة قرب المباراة وبعدها.",
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 } else {
                     if (d.partial) item {
                         Text(
                             "المصدر الاحتياطي يعطي جزءاً من التشكيلة والإحصائيات، فالمعروض قد لا يكون كاملاً.",
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
@@ -771,7 +782,7 @@ private fun FootballSearch(
             item {
                 Text(
                     "ما لقينا شيء بهالاسم. جرّب اسم النادي أو الدوري بالإنجليزية.",
-                    color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
                 )
             }
         }
@@ -789,25 +800,25 @@ private fun FollowRow(
     Focusable(onClick, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
         Row(
             Modifier.fillMaxWidth()
-                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(14.dp))
+                .background(Color.White, RoundedCornerShape(16.dp)).border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Badge(badge, 44.dp)
             Column(Modifier.weight(1f)) {
-                Text(title, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(title, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 if (subtitle.isNotBlank() && subtitle != title) {
-                    Text(subtitle, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(subtitle, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
             }
             Text(
                 if (following) "تتابعها ✓" else "تابع",
                 Modifier.background(
-                    if (following) C.Gold.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                    if (following) Sport.Pink.copy(alpha = 0.14f) else Color(0xFFF3F0FF),
                     RoundedCornerShape(50),
                 ).padding(horizontal = 14.dp, vertical = 7.dp),
-                color = if (following) C.Gold else C.Paper,
+                color = if (following) Sport.Pink else Sport.InkText,
                 style = MaterialTheme.typography.labelLarge,
             )
         }
@@ -833,7 +844,7 @@ private fun LeaguesView(
         item {
             Text(
                 "دورياتك وبطولاتك بترتيبك. البطولة المستقبلية تتابعها من الحين، ومبارياتها تدخل جدولك عند صدورها.",
-                color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
             )
         }
         items(leagues, key = { it.id }) { l ->
@@ -878,7 +889,7 @@ private fun TeamsView(
             item {
                 Text(
                     "ما تتابع أندية بعد. دوّر ناديك فوق وتابعه، ومبارياته تطلع أول الجدول مع تنبيه قبلها.",
-                    color = C.Paper, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    color = Sport.InkText, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
                 )
             }
         }
@@ -901,7 +912,7 @@ private fun SmallAction(label: String, act: () -> Unit) {
             label,
             Modifier.background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(50))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
-            color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium,
+            color = Sport.InkText, style = MaterialTheme.typography.labelMedium,
         )
     }
 }
@@ -918,9 +929,9 @@ private fun LeaguePicker(
             Focusable({ onPick(l) }, shape = RoundedCornerShape(50), lift = 1.03f) {
                 Text(
                     l.label, maxLines = 1,
-                    modifier = Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
+                    modifier = Modifier.background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
                         .padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = if (on) C.Ink950 else C.Paper,
+                    color = if (on) Color.White else Sport.InkText,
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -954,7 +965,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
             item {
                 Text(
                     "الترتيب ما وصل من المصدر لهالدوري الحين.",
-                    color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
                 )
             }
         } else {
@@ -963,14 +974,14 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                     r.rank == 1 -> Color(0xFFF2C46B)
                     r.rank <= 4 -> Color(0xFF3E7BFA)
                     r.rank > rows.size - 3 && rows.size >= 10 -> Color(0xFFE5484D)
-                    else -> C.Muted
+                    else -> Sport.InkMuted
                 }
                 Focusable({}, shape = RoundedCornerShape(12.dp), lift = 1.01f) { focused ->
                 Row(
                     Modifier.fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(zone.copy(alpha = if (focused) 0.55f else 0.34f), Sport.CardHi, Sport.Card),
+                                listOf(zone.copy(alpha = if (focused) 0.30f else 0.16f), Color.White, Color.White),
                             ),
                             RoundedCornerShape(12.dp),
                         )
@@ -988,15 +999,15 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                     Badge(r.badge, 42.dp)
                     Text(
                         Football.arabicTeam(r.team).ifBlank { r.team },
-                        color = C.Paper, style = MaterialTheme.typography.bodyMedium,
+                        color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1, modifier = Modifier.weight(1f),
                     )
                     Text(
                         "لعب ⁦${r.played}⁩ · فاز ⁦${r.won}⁩ · تعادل ⁦${r.drawn}⁩ · خسر ⁦${r.lost}⁩ · فارق ⁦${if (r.goalDiff > 0) "+" else ""}${r.goalDiff}⁩",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     )
                     FormDots(r.form)
-                    Text("⁦${r.points}⁩ نقطة", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                    Text("⁦${r.points}⁩ نقطة", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
                 }
                 }
             }
@@ -1004,7 +1015,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                 Text(
                     if (Football.serverLive) "الترتيب كامل من API-Football ويتحدث كل ساعات."
                         else "المصدر الاحتياطي يعطي أول صفوف الترتيب فقط، فالمعروض قد لا يكون الجدول كاملاً.",
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
@@ -1038,7 +1049,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
             item {
                 Text(
                     "هدافو هالدوري ما وصلوا من المصدر الحين.",
-                    color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
                 )
             }
         } else {
@@ -1046,14 +1057,14 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                 val s = rows[i]
                 val medal = when (i) {
                     0 -> Color(0xFFF2C46B); 1 -> Color(0xFFC0C8D4); 2 -> Color(0xFFD08A4E)
-                    else -> C.Muted
+                    else -> Sport.InkMuted
                 }
                 Focusable({}, shape = RoundedCornerShape(12.dp), lift = 1.01f) { focused ->
                 Row(
                     Modifier.fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(medal.copy(alpha = if (focused) 0.55f else 0.32f), Sport.CardHi, Sport.Card),
+                                listOf(medal.copy(alpha = if (focused) 0.30f else 0.16f), Color.White, Color.White),
                             ),
                             RoundedCornerShape(12.dp),
                         )
@@ -1069,10 +1080,10 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                         Text("⁦${i + 1}⁩", color = medal, style = MaterialTheme.typography.titleSmall)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(s.player, color = C.Paper, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(s.player, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         Text(
                             Football.arabicTeam(s.team).ifBlank { s.team },
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         )
                     }
                     Text("⚽ ⁦${s.goals}⁩", color = medal, style = MaterialTheme.typography.titleMedium)
@@ -1083,7 +1094,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                 Text(
                     if (Football.serverLive) "قائمة الهدافين الرسمية من API-Football."
                         else "الهدافون محسوبون من تفاصيل أهداف المباريات القريبة في المصدر الاحتياطي، فالقائمة تقريبية لا رسمية كاملة.",
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             }

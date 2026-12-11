@@ -83,8 +83,8 @@ fun SportHub(bottom: Dp = 0.dp) {
                 SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
                 Spacer(Modifier.weight(1f))
                 Row(
-                    Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(50))
-                        .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(50))
+                    Modifier.background(Color.White, RoundedCornerShape(50))
+                        .border(1.dp, Color(0xFFE2DEF2), RoundedCornerShape(50))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -98,12 +98,12 @@ fun SportHub(bottom: Dp = 0.dp) {
                                 label, maxLines = 1,
                                 modifier = Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Emerald, Sport.Cyan))
-                                        else Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (focused) 0.20f else 0.06f), Color.Transparent)),
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39)))
+                                        else Brush.horizontalGradient(listOf(Color(0xFFF3F0FF), Color.White)),
                                         RoundedCornerShape(50),
                                     )
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
-                                color = if (on) Color(0xFF03240F) else Color.White,
+                                color = if (on) Color.White else Sport.InkText,
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
@@ -180,15 +180,15 @@ fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
             .padding(top = if (tv) 48.dp else 28.dp, bottom = bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(56.dp).background(C.Gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-            Ic(Icons.Tv, 26.dp, C.Gold)
+        Box(Modifier.size(56.dp).background(Sport.Pink.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+            Ic(Icons.Tv, 26.dp, Sport.Pink)
         }
         VSpace(14.dp)
-        Text("مباشر", style = MaterialTheme.typography.headlineSmall, color = C.Paper)
+        Text("مباشر", style = MaterialTheme.typography.headlineSmall, color = Sport.InkText)
         VSpace(6.dp)
         Text(
             "حط بيانات اشتراك IPTV حقك. تنحفظ على هالجهاز بس، مشفّرة، وما تنرسل لأي مكان غير مزوّدك.",
-            color = C.Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
         )
         VSpace(20.dp)
         Row(
@@ -198,7 +198,7 @@ fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(link, { link = it }, "الصق رابط الاشتراك كامل", onDone = { go() }, plainText = true)
-                Text("أو عبّها بنفسك:", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                Text("أو عبّها بنفسك:", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                 Field(server, { server = it }, "رابط السيرفر (مثل https://example.com:8080)", onDone = {}, plainText = true)
                 Field(user, { user = it }, "اسم المستخدم", onDone = {}, plainText = true)
                 Field(pass, { pass = it }, "كلمة المرور", onDone = { go() }, secret = true)
@@ -212,7 +212,7 @@ fun LiveSetup(bottom: Dp = 0.dp, onDone: () -> Unit) {
                     VSpace(10.dp)
                     Text(
                         "امسح بجوالك وعبّ البيانات منه،\nتوصل لهالجهاز مباشرة عبر شبكة البيت",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                        color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -294,7 +294,7 @@ private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(Modifier.size(7.dp).background(Color(0xFFE5484D), CircleShape))
-                Text("معاينة · ${ch.name}", color = C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text("معاينة · ${ch.name}", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
@@ -396,10 +396,10 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false)
+            Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true)
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
-                Box(Modifier.size(42.dp).background(C.Ink800, CircleShape), contentAlignment = Alignment.Center) {
-                    Ic(Icons.Rewind, 18.dp, C.Paper.copy(alpha = 0.75f))
+                Box(Modifier.size(42.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                    Ic(Icons.Rewind, 18.dp, Sport.InkText)
                 }
             }
         }
@@ -420,7 +420,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 Modifier.fillMaxSize().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Text(err ?: "", color = C.Paper, textAlign = TextAlign.Center)
+                Text(err ?: "", color = Sport.InkText, textAlign = TextAlign.Center)
                 VSpace(14.dp)
                 GoldButton("حاول مرة ثانية", { tick++ })
                 VSpace(8.dp)
@@ -464,19 +464,19 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             Row(
                                 Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Amber, Color(0xFFFF7B54)))
-                                        else Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (focused) 0.22f else 0.10f), Color.White.copy(alpha = 0.05f))),
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Violet, Sport.Pink))
+                                        else Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f))),
                                         RoundedCornerShape(50),
                                     )
-                                    .border(1.dp, if (on) Sport.Amber else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                                    .border(1.dp, if (on) Sport.Pink else Color(0xFFE2DEF2), RoundedCornerShape(50))
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                if (locked) Ic(Icons.Lock, 13.dp, if (on) Color(0xFF2A1500) else Color.White)
+                                if (locked) Ic(Icons.Lock, 13.dp, if (on) Color.White else Sport.InkText)
                                 Text(
                                     name, maxLines = 1,
-                                    color = if (on) Color(0xFF2A1500) else Color.White,
+                                    color = if (on) Color.White else Sport.InkText,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
@@ -580,12 +580,12 @@ private fun PinDialog(onDismiss: () -> Unit, onOk: () -> Unit) {
     var wrong by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(C.Ink900, RoundedCornerShape(20.dp)).padding(24.dp),
+            Modifier.background(Color.White, RoundedCornerShape(22.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Ic(Icons.Lock, 26.dp, C.Gold)
-            Text("هذي مقفلة برمز", color = C.Paper, style = MaterialTheme.typography.titleMedium)
+            Ic(Icons.Lock, 26.dp, Sport.Pink)
+            Text("هذي مقفلة برمز", color = Sport.InkText, style = MaterialTheme.typography.titleMedium)
             Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "الرمز", onDone = {}, numeric = true, secret = true)
             if (wrong) Text("الرمز غلط", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.bodySmall)
             GoldButton("افتح", {
@@ -608,21 +608,21 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            (if (live) Sport.Red else Sport.Emerald).copy(alpha = if (focused) 0.50f else 0.32f),
-                            Sport.CardHi, Sport.Card, Color(0xFF08131F),
+                            (if (live) Sport.Red else Sport.Violet).copy(alpha = if (focused) 0.22f else 0.12f),
+                            Color.White, Color.White,
                         ),
                     ),
-                    RoundedCornerShape(20.dp),
+                    RoundedCornerShape(22.dp),
                 )
-                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Lime else Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(22.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Logo(m.channel, if (tv) 44.dp else 38.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(m.programme.title, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                    Text(m.channel.name, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(m.programme.title, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                    Text(m.channel.name, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
                 when {
                     live -> Row(
@@ -634,16 +634,16 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                         Box(Modifier.size(7.dp).background(Color(0xFFE5484D), CircleShape))
                         Text("مباشر الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
                     }
-                    ended -> Text("انتهت", color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                    else -> Text(countdownText(m.programme.start, nowMs), color = C.Gold, style = MaterialTheme.typography.labelMedium)
+                    ended -> Text("انتهت", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
+                    else -> Text(countdownText(m.programme.start, nowMs), color = Sport.Pink, style = MaterialTheme.typography.labelMedium)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("الساعة ⁦${clock(m.programme.start)}⁩", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                Text("الساعة ⁦${clock(m.programme.start)}⁩", color = Sport.InkText, style = MaterialTheme.typography.bodySmall)
                 m.programme.commentator?.let {
                     Text(
                         "🎙 $it",
-                        color = C.Gold, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        color = Sport.Pink, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
             }
@@ -676,7 +676,7 @@ private fun ScheduleSkeleton(bottom: Dp) {
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("نجيب جدول المباريات…", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("نجيب جدول المباريات…", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
         }
         items(6) { Skeleton(Modifier.fillMaxWidth().height(104.dp), RoundedCornerShape(16.dp)) }
     }
@@ -751,16 +751,16 @@ private fun MatchesView(
                     Text(
                         label,
                         modifier = Modifier
-                            .background(if (on) Color(0xFF2FBF71) else C.Ink800, RoundedCornerShape(50))
+                            .background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
                             .padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = if (on) Color(0xFF06281A) else C.Paper,
+                        color = if (on) Color.White else Sport.InkText,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
             if (loading || footballLoading) {
                 Text(
-                    "يحدّث…", color = C.Muted,
+                    "يحدّث…", color = Sport.InkMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -790,7 +790,7 @@ private fun MatchesView(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         "من دليل مزوّدك اليوم:",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                        color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 items(guideMatches, key = { "${it.channel.id}-${it.programme.start}" }) { m ->
@@ -801,11 +801,11 @@ private fun MatchesView(
                 Modifier.fillMaxSize().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Text("ما فيه مباريات معروضة الحين.", color = C.Paper, textAlign = TextAlign.Center)
+                Text("ما فيه مباريات معروضة الحين.", color = Sport.InkText, textAlign = TextAlign.Center)
                 VSpace(8.dp)
                 Text(
                     "تابع دورياتك وأنديتك في قسم كرة القدم، وتظهر مبارياتها هنا وفي كرة القدم بنفس الشكل. القنوات الرياضية في «الكل».",
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                 )
             }
         }
@@ -832,28 +832,28 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
+                .background(Color.White, RoundedCornerShape(22.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Logo(m.channel, 48.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(m.programme.title, color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                    Text(m.channel.name, color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text(m.programme.title, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    Text(m.channel.name, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("الساعة ⁦${clock(m.programme.start)}⁩ · ${countdownText(m.programme.start, nowMs)}", color = C.Gold, style = MaterialTheme.typography.bodyMedium)
+            Text("الساعة ⁦${clock(m.programme.start)}⁩ · ${countdownText(m.programme.start, nowMs)}", color = Sport.Pink, style = MaterialTheme.typography.bodyMedium)
             m.programme.commentator?.let {
                 Text(
                     "🎙 المعلق: $it",
-                    color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+                    color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
                 )
             }
             if (m.programme.desc.isNotBlank()) {
-                Text(m.programme.desc, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                Text(m.programme.desc, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
             }
             LivePreview(m.channel, Modifier.fillMaxWidth().height(190.dp))
-            Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
             GoldButton(
                 if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
                 {
@@ -892,9 +892,9 @@ private fun GuideView(
             Modifier.fillMaxSize().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Text("مزوّدك ما يعطي دليل برامج لقنواتك.", color = C.Paper, textAlign = TextAlign.Center)
+            Text("مزوّدك ما يعطي دليل برامج لقنواتك.", color = Sport.InkText, textAlign = TextAlign.Center)
             VSpace(8.dp)
-            Text("القنوات تشتغل عادي من «الكل» والمفضلة.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("القنوات تشتغل عادي من «الكل» والمفضلة.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
         }
         return
     }
@@ -909,14 +909,14 @@ private fun GuideView(
             val programmes = guide.upcoming(ch.id, nowMs).take(4)
             val past = guide.of(ch.id).filter { it.end <= nowMs }.takeLast(1)
             Column(
-                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(14.dp),
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Focusable({ onOpen(ch) }, shape = RoundedCornerShape(12.dp), lift = 1.01f) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Logo(ch, 42.dp)
-                        Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                        Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 (past + programmes).forEach { p ->
@@ -926,7 +926,7 @@ private fun GuideView(
                         Column(
                             Modifier.fillMaxWidth()
                                 .background(
-                                    if (live) C.Gold.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
+                                    if (live) Sport.Pink.copy(alpha = 0.12f) else Color(0xFFF7F5FF),
                                     RoundedCornerShape(10.dp),
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -935,23 +935,23 @@ private fun GuideView(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "⁦${clock(p.start)}⁩ – ⁦${clock(p.end)}⁩",
-                                    color = if (live) C.Gold else C.Muted,
+                                    color = if (live) Sport.Pink else Sport.InkMuted,
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                                 Text(
-                                    p.title, color = if (ended) C.Muted else C.Paper,
+                                    p.title, color = if (ended) Sport.InkMuted else Sport.InkText,
                                     style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                                     modifier = Modifier.weight(1f),
                                 )
                                 when {
                                     live -> Text("الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
-                                    ended && ch.archiveDays > 0 -> Text("شاهد اللي فات", color = C.Gold, style = MaterialTheme.typography.labelMedium)
-                                    ended -> Text("انتهى", color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                                    else -> Text(countdownText(p.start, nowMs), color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                    ended && ch.archiveDays > 0 -> Text("شاهد اللي فات", color = Sport.Pink, style = MaterialTheme.typography.labelMedium)
+                                    ended -> Text("انتهى", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
+                                    else -> Text(countdownText(p.start, nowMs), color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             p.commentator?.let {
-                                Text("المعلق: $it", color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                Text("المعلق: $it", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
                             if (live) {
                                 Box(
@@ -960,7 +960,7 @@ private fun GuideView(
                                 ) {
                                     Box(
                                         Modifier.fillMaxWidth(p.progress(nowMs)).height(4.dp)
-                                            .background(C.Gold, RoundedCornerShape(50)),
+                                            .background(Sport.Pink, RoundedCornerShape(50)),
                                     )
                                 }
                             }
@@ -1009,7 +1009,7 @@ private fun SearchResults(
             item {
                 Text(
                     "ما لقينا شيء بهالاسم. جرّب اسم القناة أو المباراة أو رقم القناة.",
-                    color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
                 )
             }
         }
@@ -1044,31 +1044,31 @@ private fun ManageView(
     ) {
         item {
             Column(
-                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(16.dp),
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("اشتراكك", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                Text("اشتراكك", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
                 if (sub == null) {
-                    Text("حالة الاشتراك تظهر بعد أول تحديث للقنوات.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("حالة الاشتراك تظهر بعد أول تحديث للقنوات.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                 } else {
-                    sub.status?.let { Text("الحالة: $it", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium) }
+                    sub.status?.let { Text("الحالة: $it", color = Sport.InkText, style = MaterialTheme.typography.bodyMedium) }
                     sub.expDate?.let {
                         Text(
                             "يخلص: ⁦${SimpleDateFormat("d MMMM yyyy", Locale("ar")).format(Date(it))}⁩",
-                            color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+                            color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                     if (sub.maxConnections != null) {
                         Text(
                             "الاتصالات: ⁦${sub.activeConnections ?: 0}⁩ من ⁦${sub.maxConnections}⁩ شغالة",
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
                             "المعاينة والشاشتين والتسجيل ياخذون اتصالات إضافية.",
-                            color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    if (sub.trial) Text("اشتراك تجريبي", color = C.Gold, style = MaterialTheme.typography.bodySmall)
+                    if (sub.trial) Text("اشتراك تجريبي", color = Sport.Pink, style = MaterialTheme.typography.bodySmall)
                 }
                 VSpace(6.dp)
                 GoldButton("غيّر بيانات الاشتراك", onChangeLogin, filled = false)
@@ -1079,12 +1079,12 @@ private fun ManageView(
             items(favs, key = { "fav-$it" }) { id ->
                 val ch = lineup.channels.firstOrNull { it.id == id } ?: return@items
                 Row(
-                    Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                    Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Logo(ch, 40.dp)
-                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
                     Focusable({ Live.moveFavourite(id, -1); onFavs(Live.favourites()) }, shape = CircleShape) {
                         Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Ic(Icons.Up, 18.dp) }
                     }
@@ -1097,11 +1097,11 @@ private fun ManageView(
         item { SectionTitle("التصنيفات: إخفاء وقفل") }
         items(lineup.categories, key = { "cat-${it.id}" }) { cat ->
             Row(
-                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(cat.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(cat.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
                 ToggleChip("مخفية", cat.id in hiddenCat) {
                     onHiddenCat(if (cat.id in hiddenCat) hiddenCat - cat.id else hiddenCat + cat.id)
                 }
@@ -1113,19 +1113,19 @@ private fun ManageView(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("قنوات: إخفاء وقفل")
-                Field(chQuery, { chQuery = it }, "دوّر قناة عشان تخفيها أو تقفلها", onDone = {}, arabic = true, center = false)
+                Field(chQuery, { chQuery = it }, "دوّر قناة عشان تخفيها أو تقفلها", onDone = {}, arabic = true, center = false, light = true)
             }
         }
         val found = if (chQuery.isBlank()) emptyList()
         else lineup.channels.filter { it.name.contains(chQuery.trim(), ignoreCase = true) }.take(60)
         items(found, key = { "ch-${it.id}" }) { ch ->
             Row(
-                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(14.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Logo(ch, 40.dp)
-                Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
                 ToggleChip("مخفية", ch.id in hiddenCh) {
                     onHiddenCh(if (ch.id in hiddenCh) hiddenCh - ch.id else hiddenCh + ch.id)
                 }
@@ -1136,17 +1136,17 @@ private fun ManageView(
         }
         item {
             Column(
-                Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(16.dp)).padding(16.dp),
+                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("رمز قفل القنوات", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                Text("رمز قفل القنوات", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (Live.hasLockPin) "فيه رمز مضبوط. اكتب رمز جديد عشان تغيّره."
                     else "حط رمز عشان القنوات والتصنيفات المقفلة تطلب إذنك قبل ما تفتح.",
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                 )
                 Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "رمز من ٤ أرقام أو أكثر", onDone = {}, numeric = true, secret = true)
-                pinMsg?.let { Text(it, color = C.Gold, style = MaterialTheme.typography.bodySmall) }
+                pinMsg?.let { Text(it, color = Sport.Pink, style = MaterialTheme.typography.bodySmall) }
                 GoldButton("احفظ الرمز", {
                     if (pin.length >= 4) {
                         Live.setLockPin(pin)
@@ -1164,9 +1164,9 @@ private fun ToggleChip(text: String, on: Boolean, onClick: () -> Unit) {
     Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.04f) {
         Text(
             text, maxLines = 1,
-            modifier = Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
+            modifier = Modifier.background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
                 .padding(horizontal = 13.dp, vertical = 7.dp),
-            color = if (on) C.Ink950 else C.Paper,
+            color = if (on) Color.White else Sport.InkText,
             style = MaterialTheme.typography.labelLarge,
         )
     }
@@ -1191,7 +1191,7 @@ private fun ChannelGrid(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (shown.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-            Text(emptyText, color = C.Muted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+            Text(emptyText, color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
         }
         items(shown, key = { it.id }) { ch ->
             val fav = ch.id in favs
@@ -1208,12 +1208,12 @@ private fun ChannelGrid(
 private fun Logo(ch: Live.Channel, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.07f))))
-            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
+            .background(Brush.verticalGradient(listOf(Color(0xFFF7F5FF), Color(0xFFEFEBFF))))
+            .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(5.dp))
-        else Text(ch.name.take(2), color = C.Paper.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
+        else Text(ch.name.take(2), color = Sport.InkText.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -1223,21 +1223,21 @@ private fun NowNext(ch: Live.Channel, guide: Live.Guide?, nowMs: Long) {
     val next = guide?.upcoming(ch.id, nowMs)?.firstOrNull { it.start > nowMs }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (cur != null) {
-            Text("الحين: ${cur.title}", color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text("الحين: ${cur.title}", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             Box(
                 Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.12f)),
             ) {
                 Box(
                     Modifier.fillMaxWidth(cur.progress(nowMs)).height(3.dp)
-                        .background(C.Gold, RoundedCornerShape(50)),
+                        .background(Sport.Pink, RoundedCornerShape(50)),
                 )
             }
         }
         if (next != null) {
             Text(
                 "بعده ⁦${clock(next.start)}⁩: ${next.title}",
-                color = C.Muted.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                color = Sport.InkMuted.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1,
             )
         }
     }
@@ -1257,16 +1257,16 @@ private fun ChannelRow(
             Logo(ch, 46.dp)
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
-                    if (Live.isLocked(ch)) Ic(Icons.Lock, 13.dp, C.Muted)
+                    Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
+                    if (Live.isLocked(ch)) Ic(Icons.Lock, 13.dp, Sport.InkMuted)
                 }
                 NowNext(ch, guide, nowMs)
             }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Focusable(onFav, shape = CircleShape, lift = 1.1f, ring = false) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Ic(Icons.Star, 18.dp, if (fav) C.Gold else C.Paper.copy(alpha = 0.3f))
+                        Ic(Icons.Star, 18.dp, if (fav) Sport.Amber else Sport.InkMuted)
                     }
                 }
             }
@@ -1284,31 +1284,28 @@ private fun ChannelCard(
             Modifier.fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        listOf(
-                            Sport.Emerald.copy(alpha = if (focused) 0.42f else 0.20f),
-                            Sport.CardHi, Sport.Card,
-                        ),
+                        listOf(Sport.Violet.copy(alpha = if (focused) 0.20f else 0.08f), Color.White, Color.White),
                     ),
-                    RoundedCornerShape(18.dp),
+                    RoundedCornerShape(20.dp),
                 )
-                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Lime else Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(20.dp))
                 .padding(15.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(ch, 52.dp)
                 Spacer(Modifier.weight(1f))
-                if (ch.num > 0) Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelLarge)
+                if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelLarge)
                 if (Live.isLocked(ch)) {
                     Spacer(Modifier.width(6.dp))
-                    Ic(Icons.Lock, 15.dp, C.Muted)
+                    Ic(Icons.Lock, 15.dp, Sport.InkMuted)
                 }
                 if (fav) {
                     Spacer(Modifier.width(6.dp))
-                    Ic(Icons.Star, 18.dp, C.Gold)
+                    Ic(Icons.Star, 18.dp, Sport.Amber)
                 }
             }
             VSpace(10.dp)
-            Text(ch.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             NowNext(ch, guide, nowMs)
         }
     }

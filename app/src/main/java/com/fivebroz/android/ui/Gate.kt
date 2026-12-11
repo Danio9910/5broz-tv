@@ -65,6 +65,7 @@ fun Field(
     arabic: Boolean = false, // search: ordinary text, and the keyboard opens in Arabic
     focusRequester: FocusRequester? = null,
     center: Boolean = true,
+    light: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val own = remember { FocusRequester() }
@@ -79,21 +80,21 @@ fun Field(
                 runCatching { req.requestFocus() }
                 keyboard?.show()
             }
-            .background(C.Ink800, RoundedCornerShape(12.dp))
-            .border(1.dp, if (focused) C.Paper.copy(alpha = 0.7f) else C.Paper.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+            .background(if (light) Color.White else C.Ink800, RoundedCornerShape(50))
+            .border(1.dp, if (light) (if (focused) Sport.Pink else Color(0xFFE2DEF2)) else if (focused) C.Paper.copy(alpha = 0.7f) else C.Paper.copy(alpha = 0.1f), RoundedCornerShape(50))
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = if (center) Alignment.Center else Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, color = C.Muted, style = MaterialTheme.typography.bodyLarge)
+            Text(placeholder, color = if (light) Sport.InkMuted else C.Muted, style = MaterialTheme.typography.bodyLarge)
         }
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            cursorBrush = SolidColor(C.Gold),
+            cursorBrush = SolidColor(if (light) Sport.Pink else C.Gold),
             textStyle = TextStyle(
-                color = C.Paper,
+                color = if (light) Sport.InkText else C.Paper,
                 fontSize = 17.sp,
                 fontFamily = Cairo,
                 textAlign = if (center) TextAlign.Center else TextAlign.Start,
