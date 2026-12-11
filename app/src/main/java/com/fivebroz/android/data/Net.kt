@@ -22,11 +22,23 @@ object Net {
 
     private val JSON = "application/json".toMediaType()
 
-    suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+    suspend fun get(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutSec: Long = 0,
+    ): String =
         withContext(Dispatchers.IO) {
             val b = Request.Builder().url(url)
             headers.forEach { (k, v) -> b.header(k, v) }
-            client.newCall(b.build()).execute().use { r ->
+            // A short fuse for guide lookups: one slow channel must never hold a whole screen.
+            val http = if (timeoutSec > 0) {
+                client.newBuilder()
+                    .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+                    .readTimeout(timeoutSec, TimeUnit.SECONDS)
+                    .callTimeout(timeoutSec + 2, TimeUnit.SECONDS)
+                    .build()
+            } else client
+            http.newCall(b.build()).execute().use { r ->
                 if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code}")
                 r.body?.string() ?: ""
             }

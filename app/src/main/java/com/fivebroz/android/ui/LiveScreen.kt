@@ -40,6 +40,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.fivebroz.android.data.Football
 import com.fivebroz.android.data.Live
 import com.fivebroz.android.data.LiveSetupServer
 import com.fivebroz.android.data.Net
@@ -245,7 +246,8 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var lineup by remember { mutableStateOf(Live.cached()) }
-    var guide by remember { mutableStateOf<Live.Guide?>(null) }
+    var guide by remember { mutableStateOf(Live.cachedGuide()) }
+    var guideLoading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var section by remember { mutableStateOf("matches") }
     var query by remember { mutableStateOf("") }
@@ -271,15 +273,29 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
             .onFailure { if (lineup == null) err = "ما قدرنا نجيب القنوات من مزوّدك. تأكد من النت أو من الاشتراك." }
         scope.launch { Live.refreshSubscription() }
     }
-    // the guide for the channels that matter: favourites, recent and every sports channel
+    // The guide for the channels that matter only — favourites, recent, sports — deduped
+    // by name (the same channel in SD/HD/4K is one schedule) and capped, so the matches
+    // table fills in seconds. The kept copy is already on screen; fresh programmes merge
+    // in channel by channel behind it. Never a blank spinner.
     LaunchedEffect(lineup, tick) {
         val l = lineup ?: return@LaunchedEffect
         val catName = l.categories.associate { it.id to it.name }
-        val wanted = LinkedHashMap<Long, Live.Channel>()
-        for (id in favs + Live.recentChannels()) l.channels.firstOrNull { it.id == id }?.let { wanted[id] = it }
-        for (ch in l.channels) if (Live.isSportsChannel(ch, catName[ch.category])) wanted[ch.id] = ch
-        for (ch in l.channels) { if (wanted.size >= 140) break; wanted.putIfAbsent(ch.id, ch) }
-        guide = runCatching { Live.guide(wanted.values.toList(), force = tick > 0) }.getOrNull()
+        val wanted = LinkedHashMap<String, Live.Channel>()
+        fun keyOf(ch: Live.Channel) = ch.name.lowercase()
+            .replace(Regex("""\b(hd|sd|fhd|uhd|4k|hevc|1080p|720p)\b"""), "")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        for (id in favs + Live.recentChannels()) {
+            l.channels.firstOrNull { it.id == id }?.let { wanted.putIfAbsent(keyOf(it), it) }
+        }
+        for (ch in l.channels) {
+            if (wanted.size >= 48) break
+            if (Live.isSportsChannel(ch, catName[ch.category])) wanted.putIfAbsent(keyOf(ch), ch)
+        }
+        guideLoading = true
+        runCatching {
+            Live.guideStreaming(wanted.values.toList(), force = tick > 0) { guide = it }
+        }
+        guideLoading = false
     }
 
     fun openChannel(list: List<Live.Channel>, ch: Live.Channel) {
@@ -318,9 +334,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
             }
         }
         when {
-            l == null && err == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
-            }
+            l == null && err == null -> ScheduleSkeleton(bottom)
             l == null -> Column(
                 Modifier.fillMaxSize().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -389,13 +403,13 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                         },
                     )
                     section == "matches" -> MatchesView(
-                        l, g, nowMs, bottom,
+                        l, g, nowMs, bottom, guideLoading,
                         onMatch = { m ->
                             if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
                         },
                     )
                     section == "guide" -> GuideView(
-                        l, g, visible, favs, nowMs, bottom,
+                        l, g, visible, favs, nowMs, bottom, guideLoading,
                         onOpen = { ch -> openChannel(visible, ch) },
                         onProgramme = { ch, p ->
                             when {
@@ -545,23 +559,80 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
     }
 }
 
+/** Card-shaped placeholders while the schedule fills — never a black screen and a spinner. */
+@Composable
+private fun ScheduleSkeleton(bottom: Dp) {
+    val tv = LocalIsTv.current
+    LazyVerticalGrid(
+        columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+        contentPadding = PaddingValues(
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("نجيب جدول المباريات…", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        items(6) { Skeleton(Modifier.fillMaxWidth().height(104.dp), RoundedCornerShape(16.dp)) }
+    }
+}
+
 @Composable
 private fun MatchesView(
-    lineup: Live.Lineup, guide: Live.Guide?, nowMs: Long, bottom: Dp,
+    lineup: Live.Lineup, guide: Live.Guide?, nowMs: Long, bottom: Dp, loading: Boolean = false,
     onMatch: (Live.Match) -> Unit,
 ) {
     val tv = LocalIsTv.current
     when {
-        guide == null -> Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-        ) {
-            CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
-            VSpace(14.dp)
-            Text("نجيب جدول المباريات من دليل مزوّدك…", color = C.Muted, textAlign = TextAlign.Center)
-        }
+        guide == null || (loading && Live.matches(lineup, guide, nowMs).isEmpty()) ->
+            ScheduleSkeleton(bottom)
         else -> {
-            val matches = remember(lineup, guide, nowMs / 60_000) { Live.matches(lineup, guide, nowMs) }
+            val all = remember(lineup, guide, nowMs / 60_000) { Live.matches(lineup, guide, nowMs) }
+            var filter by remember { mutableStateOf("all") }
+            // «مبارياتي» follows the leagues and clubs picked in the football section
+            val mineWords = remember {
+                (Football.followedTeams().flatMap { listOf(it.name, it.nameAr) } +
+                    Football.followedLeagues().flatMap { listOf(it.name, it.nameAr) })
+                    .filter { it.isNotBlank() }.map { it.lowercase() }
+            }
+            val matches = when (filter) {
+                "mine" -> all.filter { m ->
+                    val text = "${m.programme.title} ${m.channel.name}".lowercase()
+                    mineWords.any { it in text }
+                }
+                "upcoming" -> all.filter { it.programme.start > nowMs }
+                else -> all
+            }
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.padding(
+                        horizontal = if (tv) 48.dp else 14.dp, vertical = 4.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("all" to "الكل", "mine" to "مبارياتي", "upcoming" to "القادمة").forEach { (id, label) ->
+                        val on = filter == id
+                        Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) {
+                            Text(
+                                label,
+                                modifier = Modifier
+                                    .background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                color = if (on) C.Ink950 else C.Paper,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                    if (loading) {
+                        Text(
+                            "يحدّث…", color = C.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
             if (matches.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize().padding(32.dp),
@@ -588,6 +659,7 @@ private fun MatchesView(
                         MatchCard(m, nowMs) { onMatch(m) }
                     }
                 }
+            }
             }
         }
     }
@@ -641,15 +713,13 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
 @Composable
 private fun GuideView(
     lineup: Live.Lineup, guide: Live.Guide?, visible: List<Live.Channel>,
-    favs: List<Long>, nowMs: Long, bottom: Dp,
+    favs: List<Long>, nowMs: Long, bottom: Dp, loading: Boolean = false,
     onOpen: (Live.Channel) -> Unit,
     onProgramme: (Live.Channel, Live.Programme) -> Unit,
 ) {
     val tv = LocalIsTv.current
-    if (guide == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = C.Paper.copy(alpha = 0.7f), strokeWidth = 2.dp)
-        }
+    if (guide == null || (loading && guide.byChannel.values.all { it.isEmpty() })) {
+        ScheduleSkeleton(bottom)
         return
     }
     val rows = remember(visible, guide, favs) {

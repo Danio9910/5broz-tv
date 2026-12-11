@@ -181,6 +181,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Home("الرئيسية", Icons.Home),
     Search("بحث", Icons.Search),
     Live("مباشر", Icons.Tv),
+    Football("كرة القدم", Icons.Ball),
     Clips("مقاطع", Icons.Clips),
     Library("قائمتي", Icons.Library),
     Tonight("الليلة", Icons.Tonight),
@@ -195,11 +196,11 @@ enum class Tab(val label: String, val icon: ImageVector) {
  * - TV (lean back, remote): what is watched most first, «التنزيلات» last.
  */
 fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean): List<Tab> = when {
-    tv -> listOf(Tab.Home, Tab.Live, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
-    tablet -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
+    tv -> listOf(Tab.Home, Tab.Live, Tab.Football, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
+    tablet -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library, Tab.Downloads)
     !online -> listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library)
-    hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
-    else -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library)
+    hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library, Tab.Downloads)
+    else -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Football, Tab.Library)
 }
 
 /** Pages a phone or tablet opens from its home rather than from the bar. */
@@ -342,6 +343,10 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
             Tab.Live -> LiveScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp)
+            Tab.Football -> FootballScreen(
+                bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp,
+                onGoLive = { tab = Tab.Live },
+            )
             Tab.Downloads -> DownloadsScreen(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp) { tab = Tab.Home }
         }
     }
