@@ -41,10 +41,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        Football.init(ctx)
-        Live.init(ctx)
-    }
+    remember { Football.init(ctx); Live.init(ctx); true }
 
     var leagues by remember { mutableStateOf(Football.followedLeagues()) }
     var teams by remember { mutableStateOf(Football.followedTeams()) }
@@ -62,6 +59,33 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
 
     LaunchedEffect(Unit) {
         while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
+    }
+    // Goal alerts for followed clubs while this section is open: poll the
+    // house server's live scores every two minutes (its cache window), so
+    // the family's daily quota is shared, not burned per device. Background
+    // alerts with the app closed would need a push server — not claimed here.
+    var seenScores by remember { mutableStateOf<Map<Long, Pair<Int, Int>>>(emptyMap()) }
+    LaunchedEffect(leagues, teams) {
+        while (true) {
+            delay(120_000)
+            val live = runCatching { Football.liveScores(leagues) }.getOrDefault(emptyList())
+            val teamNames = teams.map { it.name.lowercase() }.toSet()
+            for (m in live) {
+                val hs = m.homeScore ?: continue
+                val aw = m.awayScore ?: continue
+                val prev = seenScores[m.id]
+                val mine = m.home.lowercase() in teamNames || m.away.lowercase() in teamNames
+                if (mine && prev != null && (hs > prev.first || aw > prev.second)) {
+                    notifyGoal(ctx, m)
+                }
+                seenScores = seenScores + (m.id to (hs to aw))
+            }
+            if (live.isNotEmpty()) {
+                val byId = matches.associateBy { it.id }.toMutableMap()
+                live.forEach { byId[it.id] = it }
+                matches = byId.values.sortedByDescending { it.isLive() }
+            }
+        }
     }
     LaunchedEffect(leagues, teams, tick) {
         loading = true
@@ -375,7 +399,10 @@ private fun MatchList(
         }
         item {
             Text(
-                "بيانات المباريات من TheSportsDB، والقناة والمعلق من دليل اشتراكك متى ذكرهما.",
+                if (Football.serverLive)
+                    "النتائج والجداول من مفتاح العائلة في API-Football عبر خادمنا، والقناة والمعلق من دليل اشتراكك متى ذكرهما."
+                else
+                    "بيانات المباريات من TheSportsDB، والقناة والمعلق من دليل اشتراكك متى ذكرهما.",
                 color = C.Muted, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
@@ -485,14 +512,14 @@ private fun MatchPage(
                 if (d.events.isEmpty() && d.stats.isEmpty() && d.lineup.isEmpty()) {
                     item {
                         Text(
-                            "التشكيلة والإحصائيات والأحداث تظهر هنا متى أعطاها المصدر، عادة قرب المباراة وبعدها. المصدر المجاني يعطي جزءاً منها فقط.",
+                            "التشكيلة والإحصائيات والأحداث تظهر هنا متى أعطاها المصدر، عادة قرب المباراة وبعدها.",
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 } else {
-                    item {
+                    if (d.partial) item {
                         Text(
-                            "المصدر المجاني يعطي جزءاً من التشكيلة والإحصائيات، فالمعروض قد لا يكون كاملاً.",
+                            "المصدر الاحتياطي يعطي جزءاً من التشكيلة والإحصائيات، فالمعروض قد لا يكون كاملاً.",
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -765,7 +792,8 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
             }
             item {
                 Text(
-                    "المصدر المجاني يعطي أول صفوف الترتيب فقط، فالمعروض قد لا يكون الجدول كاملاً.",
+                    if (Football.serverLive) "الترتيب كامل من API-Football ويتحدث كل ساعات."
+                        else "المصدر الاحتياطي يعطي أول صفوف الترتيب فقط، فالمعروض قد لا يكون الجدول كاملاً.",
                     color = C.Muted, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
@@ -823,11 +851,31 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
             }
             item {
                 Text(
-                    "الهدافون محسوبون من تفاصيل أهداف المباريات القريبة في المصدر المجاني، فالقائمة تقريبية لا رسمية كاملة.",
+                    if (Football.serverLive) "قائمة الهدافين الرسمية من API-Football."
+                        else "الهدافون محسوبون من تفاصيل أهداف المباريات القريبة في المصدر الاحتياطي، فالقائمة تقريبية لا رسمية كاملة.",
                     color = C.Muted, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
         }
     }
+}
+
+/** A goal in a followed club's live match, as a quiet high-priority note. */
+private fun notifyGoal(ctx: android.content.Context, m: Football.Match) {
+    val nm = ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
+        as android.app.NotificationManager
+    nm.createNotificationChannel(
+        android.app.NotificationChannel("football", "كرة القدم", android.app.NotificationManager.IMPORTANCE_HIGH),
+    )
+    val home = Football.arabicTeam(m.home).ifBlank { m.home }
+    val away = Football.arabicTeam(m.away).ifBlank { m.away }
+    val note = androidx.core.app.NotificationCompat.Builder(ctx, "football")
+        .setSmallIcon(com.fivebroz.android.R.mipmap.ic_launcher)
+        .setContentTitle("⚽ هدف! $home ${m.homeScore} – ${m.awayScore} $away")
+        .setContentText(m.leagueName)
+        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .build()
+    runCatching { nm.notify((m.id % 100_000).toInt(), note) }
 }
