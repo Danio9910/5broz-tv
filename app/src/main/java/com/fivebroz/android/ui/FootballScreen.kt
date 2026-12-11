@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -323,8 +327,8 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     SportBackdrop {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
-                .padding(top = if (tv) 24.dp else 12.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp)
+                .padding(top = if (tv) 10.dp else 12.dp, bottom = if (tv) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -344,17 +348,17 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             Text(
                 "يحدّث الجدول…",
                 color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = if (tv) 48.dp else 18.dp, vertical = 2.dp),
+                modifier = Modifier.padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, vertical = 2.dp),
             )
         }
         LazyRow(
-            contentPadding = PaddingValues(horizontal = if (tv) 48.dp else 18.dp),
+            contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 10.dp),
+            modifier = Modifier.padding(bottom = if (tv) 4.dp else 10.dp),
         ) {
             items(sections, key = { it.first }) { (id, name) ->
                 val on = id == section && query.isBlank()
-                Focusable({ query = ""; section = id }, shape = RoundedCornerShape(50), lift = 1.05f, focusRequester = if (id == "mine") entryFocus else null) { focused ->
+                Focusable({ query = ""; section = id }, shape = RoundedCornerShape(50), lift = if (tv) 1f else 1.05f, focusRequester = if (id == "mine") entryFocus else null) { focused ->
                     Text(
                         name, maxLines = 1,
                         modifier = Modifier
@@ -530,15 +534,16 @@ internal fun FootballMatchCard(
     stats: Pair<Football.TableRow?, Football.TableRow?>? = null,
     onClick: () -> Unit,
 ) {
+    val tv = LocalIsTv.current
     val live = m.isLive(nowMs)
     val accent = leagueAccent(m)
-    Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
+    Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = if (tv) 1f else 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
                 .background(Color(0xFF141416), RoundedCornerShape(22.dp))
                 .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(22.dp))
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+                .padding(horizontal = if (tv) 16.dp else 18.dp, vertical = if (tv) 12.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tv) 7.dp else 9.dp),
         ) {
             Box(
                 Modifier.fillMaxWidth().height(3.dp)
@@ -570,7 +575,7 @@ internal fun FootballMatchCard(
                 }
             }
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TeamColumn(m.home, m.homeBadge, 52.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
+                TeamColumn(m.home, m.homeBadge, if (tv) 44.dp else 52.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
                 Text(
                     if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
                     else "×",
@@ -583,7 +588,7 @@ internal fun FootballMatchCard(
                         )
                         .padding(horizontal = 14.dp, vertical = 5.dp),
                 )
-                TeamColumn(m.away, m.awayBadge, 52.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
+                TeamColumn(m.away, m.awayBadge, if (tv) 44.dp else 52.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
             }
             if (stats != null && (stats.first != null || stats.second != null)) {
                 Column(
@@ -760,12 +765,12 @@ internal fun HeroMatchCard(
     } else {
         Modifier.background(solid, RoundedCornerShape(24.dp))
     }
-    Focusable(onClick, shape = RoundedCornerShape(24.dp), lift = 1.015f) { focused ->
+    Focusable(onClick, shape = RoundedCornerShape(24.dp), lift = if (tv) 1f else 1.015f) { focused ->
         Column(
             Modifier.fillMaxWidth().then(bg)
                 .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
-                .padding(horizontal = if (tv) 28.dp else 18.dp, vertical = if (tv) 22.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = if (tv) 24.dp else 18.dp, vertical = if (tv) 16.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -796,7 +801,7 @@ internal fun HeroMatchCard(
             }
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TeamColumn(
-                    m.home, m.homeBadge, if (tv) 88.dp else 64.dp, Color.White,
+                    m.home, m.homeBadge, if (tv) 64.dp else 64.dp, Color.White,
                     if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                     Modifier.weight(1f),
                 )
@@ -804,11 +809,11 @@ internal fun HeroMatchCard(
                     if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
                     else "⁦${clock(m.start)}⁩",
                     color = Color.White,
-                    style = if (tv) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge,
-                    maxLines = 1, modifier = Modifier.padding(top = if (tv) 18.dp else 12.dp),
+                    style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineLarge,
+                    maxLines = 1, modifier = Modifier.padding(top = if (tv) 12.dp else 12.dp),
                 )
                 TeamColumn(
-                    m.away, m.awayBadge, if (tv) 88.dp else 64.dp, Color.White,
+                    m.away, m.awayBadge, if (tv) 64.dp else 64.dp, Color.White,
                     if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                     Modifier.weight(1f),
                 )
@@ -979,7 +984,7 @@ internal fun MatchList(
         if (loading) {
             LazyColumn(
                 contentPadding = PaddingValues(
-                    start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+                    start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -1002,15 +1007,18 @@ internal fun MatchList(
         }
         return
     }
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp,
+            top = 6.dp, bottom = bottom + 24.dp,
         ),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         if (hero != null) {
-            item(key = "hero-${hero.id}") {
+            item(key = "hero-${hero.id}", span = { GridItemSpan(maxLineSpan) }) {
                 HeroMatchCard(
                     hero, nowMs, channelsByMatch[hero.id],
                     tableByTeam[teamKey(hero.home)] to tableByTeam[teamKey(hero.away)],
@@ -1020,7 +1028,7 @@ internal fun MatchList(
         }
         val grouped = matches.filter { it.id != hero?.id }.groupBy { it.leagueId }
         grouped.forEach { (leagueId, leagueMatches) ->
-            item(key = "league-$leagueId") {
+            item(key = "league-$leagueId", span = { GridItemSpan(maxLineSpan) }) {
                 val first = leagueMatches.first()
                 val cat = Football.catalogue.firstOrNull { it.id == leagueId }
                 Row(
@@ -1042,11 +1050,11 @@ internal fun MatchList(
                     Text("⁦${leagueMatches.size}⁩ مباراة", color = Sport.Pink, style = MaterialTheme.typography.labelLarge)
                 }
             }
-            items(leagueMatches, key = { it.id }) { m ->
+            gridItems(leagueMatches, key = { it.id }) { m ->
                 FootballMatchCard(m, nowMs, channelsByMatch[m.id], tableByTeam[teamKey(m.home)] to tableByTeam[teamKey(m.away)]) { onMatch(m) }
             }
         }
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
                 if (Football.serverLive)
                     "النتائج والجداول من مفتاح العائلة في API-Football عبر خادمنا، والقناة والمعلق من دليل اشتراكك متى ذكرهما."
@@ -1149,7 +1157,7 @@ internal fun PitchLineup(m: Football.Match, teams: List<Football.TeamLineup>) {
             }
         }
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(if (tv) 640.dp else 580.dp)
+            Modifier.fillMaxWidth().height(if (tv) 460.dp else 580.dp)
                 .background(Color(0xFF0C4A2E), RoundedCornerShape(18.dp))
                 .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp)),
@@ -1188,8 +1196,8 @@ internal fun PitchLineup(m: Football.Match, teams: List<Football.TeamLineup>) {
                 pitchSpots(team, isHomeSide).forEach { (pl, x, y) ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(76.dp)
-                            .offset(x = w * x - 38.dp, y = h * y - 24.dp),
+                        modifier = Modifier.width(if (tv) 68.dp else 76.dp)
+                            .offset(x = w * x - if (tv) 34.dp else 38.dp, y = h * y - 24.dp),
                     ) {
                         Box(
                             Modifier.size(34.dp).background(color, CircleShape)
@@ -1232,15 +1240,20 @@ internal fun MatchPage(
     LaunchedEffect(m.id) {
         detail = runCatching { Football.detail(m) }.getOrNull()
     }
-    Dialog(onDismissRequest = onDismiss) {
+    val tv = LocalIsTv.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !tv),
+    ) {
         LazyColumn(
-            Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(0.92f)
+            Modifier.widthIn(max = if (tv) 920.dp else 680.dp)
+                .fillMaxWidth(if (tv) 0.94f else 1f).fillMaxHeight(if (tv) 0.94f else 0.92f)
                 .background(
                     Brush.verticalGradient(listOf(Color(0xFF17171A), Color(0xFF101012))),
                     RoundedCornerShape(24.dp),
                 )
                 .border(1.dp, leagueAccent(m).copy(alpha = 0.6f), RoundedCornerShape(24.dp))
-                .padding(22.dp),
+                .padding(if (tv) 20.dp else 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -1381,7 +1394,7 @@ internal fun MatchPage(
                         }
                     }
                 }
-                if ((pageTab == "overview" || pageTab == "lineups") && (d.teams.isNotEmpty() || d.lineup.isNotEmpty())) {
+                if ((pageTab == "lineups" || (pageTab == "overview" && !tv)) && (d.teams.isNotEmpty() || d.lineup.isNotEmpty())) {
                     item { SectionTitle("التشكيلات") }
                     if (d.teams.size >= 2) {
                         item { PitchLineup(m, d.teams) }
@@ -1462,7 +1475,7 @@ private fun FootballSearch(
     }
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1546,7 +1559,7 @@ private fun LeaguesView(
     val now = System.currentTimeMillis()
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1590,7 +1603,7 @@ private fun TeamsView(
     val tv = LocalIsTv.current
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1663,7 +1676,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
     }
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1745,7 +1758,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
     }
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),

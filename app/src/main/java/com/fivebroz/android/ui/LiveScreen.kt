@@ -91,7 +91,7 @@ fun SportHub(bottom: Dp = 0.dp) {
             ).forEach { (id, label) ->
                 val on = half == id
                 Focusable(
-                    { half = id }, shape = RoundedCornerShape(50), lift = 1.03f,
+                    { half = id }, shape = RoundedCornerShape(50), lift = if (tv) 1f else 1.03f,
                     modifier = if (tv) Modifier else Modifier.weight(1f),
                 ) {
                     Text(
@@ -114,8 +114,8 @@ fun SportHub(bottom: Dp = 0.dp) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (tv) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 48.dp)
-                        .padding(top = 24.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp)
+                        .padding(top = 16.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -421,8 +421,8 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val l = lineup
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
-                .padding(top = if (tv) 28.dp else 12.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp)
+                .padding(top = if (tv) 10.dp else 12.dp, bottom = if (tv) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -440,7 +440,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 Text(
                     if (days == 0) "اشتراكك يخلص اليوم" else "اشتراكك يخلص بعد ⁦$days⁩ يوم",
                     color = Color(0xFFF2C46B), style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = if (tv) 48.dp else 18.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, vertical = 2.dp),
                 )
             }
         }
@@ -476,9 +476,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                         listOf("manage" to "رتّب القائمة")
                 }
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = if (tv) 48.dp else 18.dp),
+                    contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 10.dp),
+                    modifier = Modifier.padding(bottom = if (tv) 4.dp else 10.dp),
                 ) {
                     items(sections, key = { it.first }) { (id, name) ->
                         val on = id == section && query.isBlank()
@@ -490,7 +490,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                                     pinFor = { section = id }
                                 } else section = id
                             },
-                            shape = RoundedCornerShape(50), lift = 1.04f,
+                            shape = RoundedCornerShape(50), lift = if (tv) 1f else 1.04f,
                             focusRequester = if (id == "matches-mine") entryFocus else null,
                         ) { focused ->
                             Row(
@@ -567,7 +567,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             if (tv && preview != null) {
                                 LivePreview(
                                     preview,
-                                    Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(240.dp),
+                                    Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp),
                                 )
                                 VSpace(12.dp)
                             }
@@ -635,7 +635,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
     val tv = LocalIsTv.current
     val live = m.programme.isLive(nowMs)
     val ended = m.programme.end <= nowMs
-    Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
+    Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = if (tv) 1f else 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
                 .background(Sport.Surface, RoundedCornerShape(18.dp))
@@ -692,9 +692,9 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
 private fun ScheduleSkeleton(bottom: Dp) {
     val tv = LocalIsTv.current
     LazyVerticalGrid(
-        columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+        columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -773,9 +773,9 @@ private fun MatchesView(
                 emptyText = "تابع دوري أو نادي من قسم كرة القدم، وتطلع مبارياته هنا بنفس البطاقات والإحصائيات.",
             )
             guideMatches.isNotEmpty() -> LazyVerticalGrid(
-                columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+                columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
                 contentPadding = PaddingValues(
-                    start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+                    start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -826,9 +826,13 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
     var reminded by remember(m.channel.id, m.programme.start) {
         mutableStateOf(Live.hasReminder(m.channel.id, m.programme.start))
     }
-    Dialog(onDismissRequest = onDismiss) {
+    val tv = LocalIsTv.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !tv),
+    ) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth()
+            Modifier.widthIn(max = if (tv) 760.dp else 560.dp).fillMaxWidth(if (tv) 0.9f else 1f)
                 .background(Color(0xFF141416), RoundedCornerShape(22.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -849,7 +853,7 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
             if (m.programme.desc.isNotBlank()) {
                 Text(m.programme.desc, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
             }
-            LivePreview(m.channel, Modifier.fillMaxWidth().height(190.dp))
+            LivePreview(m.channel, Modifier.fillMaxWidth().height(if (tv) 220.dp else 190.dp))
             Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
             GoldButton(
                 if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
@@ -897,7 +901,7 @@ private fun GuideView(
     }
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
@@ -985,7 +989,7 @@ private fun SearchResults(
     val nowMs = System.currentTimeMillis()
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1034,7 +1038,7 @@ private fun ManageView(
     val sub = Live.subscription
     LazyColumn(
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
@@ -1181,7 +1185,7 @@ private fun ChannelGrid(
     LazyVerticalGrid(
         columns = if (tv) GridCells.Adaptive(220.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
-            start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 2.dp),
@@ -1280,7 +1284,7 @@ private fun ChannelCard(
     ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
     onOpen: () -> Unit, onFav: () -> Unit, onFocus: () -> Unit,
 ) {
-    Focusable(onOpen, shape = RoundedCornerShape(18.dp), onLongClick = onFav, onFocus = onFocus) { focused ->
+    Focusable(onOpen, shape = RoundedCornerShape(18.dp), lift = 1f, onLongClick = onFav, onFocus = onFocus) { focused ->
         Column(
             Modifier.fillMaxWidth()
                 .background(
@@ -1288,10 +1292,10 @@ private fun ChannelCard(
                     RoundedCornerShape(20.dp),
                 )
                 .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(20.dp))
-                .padding(15.dp),
+                .padding(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Logo(ch, 52.dp)
+                Logo(ch, 44.dp)
                 Spacer(Modifier.weight(1f))
                 if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelLarge)
                 if (Live.isLocked(ch)) {
