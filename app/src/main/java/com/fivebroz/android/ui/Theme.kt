@@ -56,12 +56,12 @@ object Sport {
     val Card = Color(0xFF0D211B)
     val CardHi = Color(0xFF14352A)
     // Reference-inspired light sport surface: clean paper, white cards, hot pink.
-    val PaperBg = Color(0xFFF4F2FA)
-    val PaperCard = Color.White
-    val InkText = Color(0xFF17122B)
-    val InkMuted = Color(0xFF6E6884)
-    val Pink = Color(0xFFFF2E7E)
-    val VioletDeep = Color(0xFF3B0764)
+    val PaperBg = Color(0xFF060607)
+    val PaperCard = Color(0xFF141416)
+    val InkText = Color(0xFFF5F5F2)
+    val InkMuted = Color(0xFF9B9BA4)
+    val Pink = Color(0xFFE8FF00) // neon accent
+    val VioletDeep = Color(0xFFB7C400)
 }
 
 object C {

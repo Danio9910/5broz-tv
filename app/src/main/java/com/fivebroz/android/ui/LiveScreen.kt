@@ -83,8 +83,8 @@ fun SportHub(bottom: Dp = 0.dp) {
                 SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
                 Spacer(Modifier.weight(1f))
                 Row(
-                    Modifier.background(Color.White, RoundedCornerShape(50))
-                        .border(1.dp, Color(0xFFE2DEF2), RoundedCornerShape(50))
+                    Modifier.background(Color(0xFF141416), RoundedCornerShape(50))
+                        .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(50))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -98,12 +98,12 @@ fun SportHub(bottom: Dp = 0.dp) {
                                 label, maxLines = 1,
                                 modifier = Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39)))
-                                        else Brush.horizontalGradient(listOf(Color(0xFFF3F0FF), Color.White)),
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
+                                        else Brush.horizontalGradient(listOf(Color(0xFF1C1C20), Color(0xFF141416))),
                                         RoundedCornerShape(50),
                                     )
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
-                                color = if (on) Color.White else Sport.InkText,
+                                color = if (on) Color.Black else Sport.InkText,
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
@@ -464,11 +464,11 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             Row(
                                 Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Violet, Sport.Pink))
-                                        else Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f))),
+                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
+                                        else Brush.horizontalGradient(listOf(Color(0xFF1E1E22), Color(0xFF17171A))),
                                         RoundedCornerShape(50),
                                     )
-                                    .border(1.dp, if (on) Sport.Pink else Color(0xFFE2DEF2), RoundedCornerShape(50))
+                                    .border(1.dp, if (on) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(50))
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -476,7 +476,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                                 if (locked) Ic(Icons.Lock, 13.dp, if (on) Color.White else Sport.InkText)
                                 Text(
                                     name, maxLines = 1,
-                                    color = if (on) Color.White else Sport.InkText,
+                                    color = if (on) Color.Black else Sport.InkText,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
@@ -580,7 +580,7 @@ private fun PinDialog(onDismiss: () -> Unit, onOk: () -> Unit) {
     var wrong by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(Color.White, RoundedCornerShape(22.dp)).padding(24.dp),
+            Modifier.background(Color(0xFF141416), RoundedCornerShape(22.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -614,7 +614,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                     ),
                     RoundedCornerShape(22.dp),
                 )
-                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(22.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(22.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -753,7 +753,7 @@ private fun MatchesView(
                         modifier = Modifier
                             .background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
                             .padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = if (on) Color.White else Sport.InkText,
+                        color = if (on) Color.Black else Sport.InkText,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -832,7 +832,7 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                .background(Color.White, RoundedCornerShape(22.dp)).padding(20.dp),
+                .background(Color(0xFF141416), RoundedCornerShape(22.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -909,7 +909,7 @@ private fun GuideView(
             val programmes = guide.upcoming(ch.id, nowMs).take(4)
             val past = guide.of(ch.id).filter { it.end <= nowMs }.takeLast(1)
             Column(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(14.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(18.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Focusable({ onOpen(ch) }, shape = RoundedCornerShape(12.dp), lift = 1.01f) {
@@ -926,7 +926,7 @@ private fun GuideView(
                         Column(
                             Modifier.fillMaxWidth()
                                 .background(
-                                    if (live) Sport.Pink.copy(alpha = 0.12f) else Color(0xFFF7F5FF),
+                                    if (live) Sport.Pink.copy(alpha = 0.12f) else Color(0xFF1C1C20),
                                     RoundedCornerShape(10.dp),
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1044,7 +1044,7 @@ private fun ManageView(
     ) {
         item {
             Column(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(16.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(18.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("اشتراكك", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
@@ -1079,7 +1079,7 @@ private fun ManageView(
             items(favs, key = { "fav-$it" }) { id ->
                 val ch = lineup.channels.firstOrNull { it.id == id } ?: return@items
                 Row(
-                    Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
+                    Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(16.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1097,7 +1097,7 @@ private fun ManageView(
         item { SectionTitle("التصنيفات: إخفاء وقفل") }
         items(lineup.categories, key = { "cat-${it.id}" }) { cat ->
             Row(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(16.dp)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1120,7 +1120,7 @@ private fun ManageView(
         else lineup.channels.filter { it.name.contains(chQuery.trim(), ignoreCase = true) }.take(60)
         items(found, key = { "ch-${it.id}" }) { ch ->
             Row(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(16.dp)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1136,7 +1136,7 @@ private fun ManageView(
         }
         item {
             Column(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(16.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF141416), RoundedCornerShape(18.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("رمز قفل القنوات", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
@@ -1166,7 +1166,7 @@ private fun ToggleChip(text: String, on: Boolean, onClick: () -> Unit) {
             text, maxLines = 1,
             modifier = Modifier.background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
                 .padding(horizontal = 13.dp, vertical = 7.dp),
-            color = if (on) Color.White else Sport.InkText,
+            color = if (on) Color.Black else Sport.InkText,
             style = MaterialTheme.typography.labelLarge,
         )
     }
@@ -1208,8 +1208,8 @@ private fun ChannelGrid(
 private fun Logo(ch: Live.Channel, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFFF7F5FF), Color(0xFFEFEBFF))))
-            .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp)),
+            .background(Brush.verticalGradient(listOf(Color(0xFF1C1C20), Color(0xFF232328))))
+            .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(5.dp))
@@ -1284,11 +1284,11 @@ private fun ChannelCard(
             Modifier.fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        listOf(Sport.Violet.copy(alpha = if (focused) 0.20f else 0.08f), Color.White, Color.White),
+                        listOf(Sport.Violet.copy(alpha = if (focused) 0.20f else 0.08f), Color(0xFF141416), Color(0xFF101012)),
                     ),
                     RoundedCornerShape(20.dp),
                 )
-                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(20.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(20.dp))
                 .padding(15.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

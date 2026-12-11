@@ -43,12 +43,12 @@ import java.util.Locale
 internal fun SportBackdrop(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFFEDE9FF), Sport.PaperBg, Color(0xFFE7F7EF))),
+            Brush.verticalGradient(listOf(Color(0xFF1A1D00), Sport.PaperBg, Color(0xFF0A0F1E))),
         ),
     ) {
         Box(
             Modifier.align(Alignment.TopStart).size(420.dp).offset(x = (-140).dp, y = (-180).dp)
-                .background(Brush.radialGradient(listOf(Sport.Pink.copy(alpha = 0.20f), Color.Transparent)), CircleShape),
+                .background(Brush.radialGradient(listOf(Sport.Pink.copy(alpha = 0.14f), Color.Transparent)), CircleShape),
         )
         Box(
             Modifier.align(Alignment.TopEnd).size(380.dp).offset(x = 130.dp, y = (-160).dp)
@@ -183,6 +183,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             m.home.lowercase() in teamNames || m.away.lowercase() in teamNames
 
     val sections = listOf(
+        "live" to "🔴 مباشر الآن",
         "mine" to "مبارياتي",
         "today" to "اليوم",
         "upcoming" to "القادمة",
@@ -211,7 +212,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             )
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
                 Box(
-                    Modifier.size(42.dp).background(Color.White, CircleShape),
+                    Modifier.size(42.dp).background(Color(0xFF1E1E22), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Ic(Icons.Rewind, 18.dp, Sport.InkText) }
             }
@@ -235,13 +236,13 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                         name, maxLines = 1,
                         modifier = Modifier
                             .background(
-                                if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39)))
-                                else Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f))),
+                                if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
+                                else Brush.horizontalGradient(listOf(Color(0xFF1E1E22), Color(0xFF17171A))),
                                 RoundedCornerShape(50),
                             )
-                            .border(1.dp, if (on) Sport.Pink else Color(0xFFE2DEF2), RoundedCornerShape(50))
+                            .border(1.dp, if (on) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(50))
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = if (on) Color.White else Sport.InkText,
+                        color = if (on) Color.Black else Sport.InkText,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -268,6 +269,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             section == "scorers" -> ScorersView(leagues, bottom)
             else -> {
                 val shown = when (section) {
+                    "live" -> matches.filter { it.isLive(nowMs) }
                     "today" -> matches.filter { it.isToday(nowMs) }
                     "upcoming" -> matches.filter { it.start > nowMs && mine(it) }
                         .sortedBy { it.start }
@@ -361,8 +363,8 @@ internal fun FormDots(form: String) {
 private fun Badge(url: String?, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFFF7F5FF), Color(0xFFEFEBFF))))
-            .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp)),
+            .background(Brush.verticalGradient(listOf(Color(0xFF1C1C20), Color(0xFF232328))))
+            .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (url != null) AsyncImage(url, null, Modifier.fillMaxSize().padding(4.dp))
@@ -383,8 +385,8 @@ internal fun FootballMatchCard(
     Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(Color.White, RoundedCornerShape(22.dp))
-                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFFE6E1F5), RoundedCornerShape(22.dp))
+                .background(Color(0xFF141416), RoundedCornerShape(22.dp))
+                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(22.dp))
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
@@ -446,8 +448,8 @@ internal fun FootballMatchCard(
             if (stats != null && (stats.first != null || stats.second != null)) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFF3F0FF), accent.copy(alpha = 0.14f), Color(0xFFFFF1F6))), RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF1C1C20), accent.copy(alpha = 0.14f), Color(0xFF1C1C20))), RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -567,8 +569,33 @@ internal fun MatchList(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(matches, key = { it.id }) { m ->
-            FootballMatchCard(m, nowMs, channelsByMatch[m.id], tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]) { onMatch(m) }
+        val grouped = matches.groupBy { it.leagueId }
+        grouped.forEach { (leagueId, leagueMatches) ->
+            item(key = "league-$leagueId") {
+                val first = leagueMatches.first()
+                val cat = Football.catalogue.firstOrNull { it.id == leagueId }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier.size(34.dp).background(leagueAccent(first).copy(alpha = 0.22f), CircleShape)
+                            .border(1.dp, leagueAccent(first), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Ic(Icons.Ball, 18.dp, leagueAccent(first)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(cat?.label ?: first.leagueName, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        if (!cat?.country.isNullOrBlank()) {
+                            Text(cat!!.country, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                    }
+                    Text("⁦${leagueMatches.size}⁩ مباراة", color = Sport.Pink, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            items(leagueMatches, key = { it.id }) { m ->
+                FootballMatchCard(m, nowMs, channelsByMatch[m.id], tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]) { onMatch(m) }
+            }
         }
         item {
             Text(
@@ -593,6 +620,7 @@ internal fun MatchPage(
     onRemind: (Live.Channel) -> Unit,
 ) {
     var detail by remember(m.id) { mutableStateOf<Football.MatchDetail?>(null) }
+    var pageTab by remember(m.id) { mutableStateOf("overview") }
     var reminded by remember(m.id) { mutableStateOf(false) }
     LaunchedEffect(m.id) {
         detail = runCatching { Football.detail(m) }.getOrNull()
@@ -601,7 +629,7 @@ internal fun MatchPage(
         LazyColumn(
             Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(0.92f)
                 .background(
-                    Brush.verticalGradient(listOf(leagueAccent(m).copy(alpha = 0.20f), Color.White, Color.White)),
+                    Brush.verticalGradient(listOf(leagueAccent(m).copy(alpha = 0.20f), Color(0xFF141416), Color(0xFF101012))),
                     RoundedCornerShape(24.dp),
                 )
                 .border(1.dp, leagueAccent(m).copy(alpha = 0.6f), RoundedCornerShape(24.dp))
@@ -663,17 +691,47 @@ internal fun MatchPage(
                     }
                 }
             }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "overview" to "نظرة عامة", "events" to "الأحداث",
+                        "stats" to "الإحصائيات", "lineups" to "التشكيلات",
+                    ).forEach { (id, label) ->
+                        val on = pageTab == id
+                        Focusable({ pageTab = id }, shape = RoundedCornerShape(50), lift = 1.04f) {
+                            Text(
+                                label, maxLines = 1,
+                                modifier = Modifier
+                                    .background(if (on) Sport.Pink else Color(0xFF23232B), RoundedCornerShape(50))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                color = if (on) Color.Black else Sport.InkText,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+            }
             val d = detail
             if (d == null) {
                 item { Skeleton(Modifier.fillMaxWidth().height(90.dp), RoundedCornerShape(14.dp)) }
             } else {
-                if (d.events.isNotEmpty()) {
+                if ((pageTab == "overview" || pageTab == "events") && d.events.isNotEmpty()) {
                     item { SectionTitle("الأحداث") }
-                    items(d.events) { e ->
-                        Text(e, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
+                    items(if (pageTab == "overview") d.events.take(6) else d.events) { e ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(Color(0xFF141A2E), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(10.dp).background(Sport.Pink, CircleShape))
+                            Text(e, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-                if (d.stats.isNotEmpty()) {
+                if ((pageTab == "overview" || pageTab == "stats") && d.stats.isNotEmpty()) {
                     item { SectionTitle("الإحصائيات") }
                     items(d.stats) { (name, value) ->
                         val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(value).map { it.value.toFloat() }.toList()
@@ -681,7 +739,7 @@ internal fun MatchPage(
                         val away = nums.getOrNull(1) ?: 0f
                         val total = (home + away).takeIf { it > 0f } ?: 1f
                         Column(
-                            Modifier.fillMaxWidth().background(Color(0xFFF7F5FF), RoundedCornerShape(14.dp))
+                            Modifier.fillMaxWidth().background(Color(0xFF1C1C20), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -697,15 +755,58 @@ internal fun MatchPage(
                                 )
                                 Box(
                                     Modifier.weight((away / total).coerceAtLeast(0.03f)).height(7.dp)
-                                        .background(Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFFF5C39))), RoundedCornerShape(50)),
+                                        .background(Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000))), RoundedCornerShape(50)),
                                 )
                             }
                         }
                     }
                 }
-                if (d.lineup.isNotEmpty()) {
+                if ((pageTab == "overview" || pageTab == "lineups") && d.lineup.isNotEmpty()) {
                     item { SectionTitle("التشكيلة") }
-                    items(d.lineup) { p ->
+                    item {
+                        // Pitch with player dots (names from the source; no invented ratings)
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(listOf(Color(0xFF0B3D2A), Color(0xFF07231B))),
+                                    RoundedCornerShape(18.dp),
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            d.lineup.take(22).chunked(4).forEach { rowPlayers ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    rowPlayers.forEach { p ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Box(
+                                                Modifier.size(30.dp).background(Sport.Pink, CircleShape)
+                                                    .border(2.dp, Color.White, CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    p.take(1), color = Color.Black,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                )
+                                            }
+                                            Text(
+                                                p.substringBefore('·').trim(), color = Color.White,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1, textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pageTab == "lineups") items(d.lineup) { p ->
                         Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -800,7 +901,7 @@ private fun FollowRow(
     Focusable(onClick, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
         Row(
             Modifier.fillMaxWidth()
-                .background(Color.White, RoundedCornerShape(16.dp)).border(1.dp, Color(0xFFE6E1F5), RoundedCornerShape(16.dp))
+                .background(Color(0xFF141416), RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -815,7 +916,7 @@ private fun FollowRow(
             Text(
                 if (following) "تتابعها ✓" else "تابع",
                 Modifier.background(
-                    if (following) Sport.Pink.copy(alpha = 0.14f) else Color(0xFFF3F0FF),
+                    if (following) Sport.Pink.copy(alpha = 0.14f) else Color(0xFF1C1C20),
                     RoundedCornerShape(50),
                 ).padding(horizontal = 14.dp, vertical = 7.dp),
                 color = if (following) Sport.Pink else Sport.InkText,
@@ -929,9 +1030,9 @@ private fun LeaguePicker(
             Focusable({ onPick(l) }, shape = RoundedCornerShape(50), lift = 1.03f) {
                 Text(
                     l.label, maxLines = 1,
-                    modifier = Modifier.background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
+                    modifier = Modifier.background(if (on) Sport.Pink else Color(0xFF1E1E22), RoundedCornerShape(50))
                         .padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = if (on) Color.White else Sport.InkText,
+                    color = if (on) Color.Black else Sport.InkText,
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -981,7 +1082,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                     Modifier.fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(zone.copy(alpha = if (focused) 0.30f else 0.16f), Color.White, Color.White),
+                                listOf(zone.copy(alpha = if (focused) 0.30f else 0.16f), Color(0xFF141416), Color(0xFF101012)),
                             ),
                             RoundedCornerShape(12.dp),
                         )
@@ -1064,7 +1165,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                     Modifier.fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(medal.copy(alpha = if (focused) 0.30f else 0.16f), Color.White, Color.White),
+                                listOf(medal.copy(alpha = if (focused) 0.30f else 0.16f), Color(0xFF141416), Color(0xFF101012)),
                             ),
                             RoundedCornerShape(12.dp),
                         )
