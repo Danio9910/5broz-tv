@@ -302,7 +302,7 @@ private fun PhoneHome(
                 if (MemberRecs.items.isNotEmpty() && tab.isBlank()) item("recs") { RecsRow(g, onOpen) }
                 item("recap") { YearRecapCard(g, onOpen = onOpen) }
                 item("onthisday") { OnThisDayCard(g, onOpen) }
-                item("more") { MoreTiles(g, { onGo(Tab.Clips) }, { onGo(Tab.Tonight) }) }
+                item("more") { MoreTiles(g) { onGo(Tab.Tonight) } }
                 if (home.top10.isNotEmpty()) item("top10") {
                     PosterRow(top10Title(kids, family), home.top10, onOpen, g, ranked = true)
                 }
@@ -997,22 +997,20 @@ private fun PickCard(g: Dp, onPick: () -> Unit) {
     }
 }
 
-/** مقاطع and الليلة: two small glass tiles in the home instead of two places in the bar. */
+/** الليلة: one small glass tile in the home instead of a place in the bar. */
 @Composable
-private fun MoreTiles(g: Dp, onClips: () -> Unit, onTonight: () -> Unit) {
-    Row(Modifier.padding(horizontal = g, vertical = 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf(Triple(Icons.Clips, "مقاطع", "لقطات قصيرة من أفلامك") to onClips, Triple(Icons.Tonight, "الليلة", "اقتراحات السهرة") to onTonight).forEach { (t, go) ->
-            Focusable(go, Modifier.weight(1f), shape = RoundedCornerShape(16.dp), lift = 1.02f, ring = false) {
-                Column(
-                    Modifier.fillMaxWidth().background(C.Paper.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                        .border(0.5.dp, C.Paper.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                ) {
-                    Ic(t.first, 20.dp, C.Paper.copy(alpha = 0.85f))
-                    VSpace(8.dp)
-                    Text(t.second, style = MaterialTheme.typography.titleSmall, color = C.Paper)
-                    Text(t.third, style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1)
-                }
+private fun MoreTiles(g: Dp, onTonight: () -> Unit) {
+    Row(Modifier.padding(horizontal = g, vertical = 6.dp).fillMaxWidth()) {
+        Focusable(onTonight, Modifier.weight(1f), shape = RoundedCornerShape(16.dp), lift = 1.02f, ring = false) {
+            Column(
+                Modifier.fillMaxWidth().background(C.Paper.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                    .border(0.5.dp, C.Paper.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+            ) {
+                Ic(Icons.Tonight, 20.dp, C.Paper.copy(alpha = 0.85f))
+                VSpace(8.dp)
+                Text("الليلة", style = MaterialTheme.typography.titleSmall, color = C.Paper)
+                Text("اقتراحات السهرة", style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1)
             }
         }
     }

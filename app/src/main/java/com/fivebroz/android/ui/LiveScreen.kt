@@ -72,42 +72,67 @@ import java.util.Locale
 fun SportHub(bottom: Dp = 0.dp) {
     val tv = LocalIsTv.current
     var half by remember { mutableStateOf("watch") }
+    // Design system (anti-slop, written values): one accent (Sport.Pink neon
+    // yellow) for the active choice only, solid surfaces, radius 50 for chips
+    // and 22 for cards, spacing on a 4/8/12/18 scale, type roles from the
+    // theme scale. No gradients, no glow, no emoji, no identical-weight rows:
+    // title > switcher > chips > hero > list is the visual hierarchy.
+    @Composable
+    fun Switcher(modifier: Modifier = Modifier) {
+        Row(
+            modifier.background(Color(0xFF141416), RoundedCornerShape(50))
+                .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(50))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                "watch" to "شاهد الآن",
+                "football" to "كرة القدم",
+            ).forEach { (id, label) ->
+                val on = half == id
+                Focusable(
+                    { half = id }, shape = RoundedCornerShape(50), lift = 1.03f,
+                    modifier = if (tv) Modifier else Modifier.weight(1f),
+                ) {
+                    Text(
+                        label, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .then(if (tv) Modifier else Modifier.fillMaxWidth())
+                            .background(
+                                if (on) Sport.Pink else Sport.SurfaceHi,
+                                RoundedCornerShape(50),
+                            )
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        color = if (on) Color.Black else Sport.InkText,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
     SportBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
-                    .padding(top = if (tv) 24.dp else 12.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
-                Spacer(Modifier.weight(1f))
+            if (tv) {
                 Row(
-                    Modifier.background(Color(0xFF141416), RoundedCornerShape(50))
-                        .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(50))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 48.dp)
+                        .padding(top = 24.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    listOf(
-                        "watch" to "شاهد الآن",
-                        "football" to "كرة القدم",
-                    ).forEach { (id, label) ->
-                        val on = half == id
-                        Focusable({ half = id }, shape = RoundedCornerShape(50), lift = 1.03f) { focused ->
-                            Text(
-                                label, maxLines = 1,
-                                modifier = Modifier
-                                    .background(
-                                        if (on) Brush.linearGradient(listOf(Sport.Pink, Sport.Pink))
-                                        else Brush.linearGradient(listOf(Sport.SurfaceHi, Sport.SurfaceHi)),
-                                        RoundedCornerShape(50),
-                                    )
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                                color = if (on) Color.Black else Sport.InkText,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
+                    SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
+                    Spacer(Modifier.weight(1f))
+                    Switcher()
+                }
+            } else {
+                // Phone: title on its own line, switcher full width beneath it.
+                // Side by side, the switcher's far half was clipped off-screen.
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                        .padding(top = 12.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SportTitle("المباشر والكرة", "شاهد الحين · تابع فرقك وإحصائياتها")
+                    Switcher(Modifier.fillMaxWidth())
                 }
             }
             Box(Modifier.weight(1f)) {
@@ -310,7 +335,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     var guide by remember { mutableStateOf(Live.peekGuide()) }
     var guideLoading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    var section by remember { mutableStateOf("matches") }
+    var section by remember { mutableStateOf("matches-mine") }
     var query by remember { mutableStateOf("") }
     var favs by remember { mutableStateOf(Live.favourites()) }
     var hiddenCh by remember { mutableStateOf(Live.hiddenChannels) }
@@ -378,9 +403,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     }
 
     androidx.activity.compose.BackHandler(
-        enabled = query.isNotBlank() || section != "matches",
+        enabled = query.isNotBlank() || section != "matches-mine",
     ) {
-        if (query.isNotBlank()) query = "" else section = "matches"
+        if (query.isNotBlank()) query = "" else section = "matches-mine"
     }
     // Entry focus on TV: the first section chip, never the search field and
     // never nowhere (a page entered from the rail used to leave the remote
@@ -403,7 +428,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
         ) {
             Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true)
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
-                Box(Modifier.size(42.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(42.dp).background(Sport.SurfaceHi, CircleShape).border(1.dp, Color(0xFF2B2B30), CircleShape), contentAlignment = Alignment.Center) {
                     Ic(Icons.Rewind, 18.dp, Sport.InkText)
                 }
             }
@@ -438,7 +463,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 val sections = remember(l, visible, hiddenCat) {
                     val counts = visible.groupingBy { it.category }.eachCount()
                     listOf(
-                        "matches" to "مباريات اليوم",
+                        "matches-mine" to "مبارياتي",
+                        "matches-today" to "اليوم",
+                        "matches-upcoming" to "القادمة",
                         "guide" to "الدليل",
                         "fav" to "المفضلة",
                         "recent" to "آخر القنوات",
@@ -464,7 +491,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                                 } else section = id
                             },
                             shape = RoundedCornerShape(50), lift = 1.04f,
-                            focusRequester = if (id == "matches") entryFocus else null,
+                            focusRequester = if (id == "matches-mine") entryFocus else null,
                         ) { focused ->
                             Row(
                                 Modifier
@@ -498,8 +525,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
                         },
                     )
-                    section == "matches" -> MatchesView(
+                    section.startsWith("matches") -> MatchesView(
                         l, g, nowMs, bottom, guideLoading,
+                        filter = section.removePrefix("matches-"),
                         onMatch = { m ->
                             if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
                         },
@@ -682,6 +710,7 @@ private fun ScheduleSkeleton(bottom: Dp) {
 @Composable
 private fun MatchesView(
     lineup: Live.Lineup, guide: Live.Guide?, nowMs: Long, bottom: Dp, loading: Boolean = false,
+    filter: String = "mine",
     onMatch: (Live.Match) -> Unit,
     onOpenChannel: (Live.Channel) -> Unit = {},
 ) {
@@ -692,7 +721,6 @@ private fun MatchesView(
     val teams = remember { Football.followedTeams() }
     var football by remember { mutableStateOf(Football.peekMatches()) }
     var footballLoading by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf("mine") }
     var selected by remember { mutableStateOf<Football.Match?>(null) }
     LaunchedEffect(Unit) {
         footballLoading = true
@@ -723,30 +751,12 @@ private fun MatchesView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(horizontal = if (tv) 48.dp else 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            listOf("mine" to "مبارياتي", "today" to "اليوم", "upcoming" to "القادمة").forEach { (id, label) ->
-                val on = filter == id
-                Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) {
-                    Text(
-                        label,
-                        modifier = Modifier
-                            .background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = if (on) Color.Black else Sport.InkText,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-            if (loading || footballLoading) {
-                Text(
-                    "يحدّث…", color = Sport.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+        if (loading || footballLoading) {
+            Text(
+                "يحدّث…", color = Sport.InkMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = if (tv) 48.dp else 14.dp, vertical = 2.dp),
+            )
         }
         when {
             shown.isNotEmpty() || footballLoading -> MatchList(
@@ -1148,7 +1158,7 @@ private fun ToggleChip(text: String, on: Boolean, onClick: () -> Unit) {
     Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.04f) {
         Text(
             text, maxLines = 1,
-            modifier = Modifier.background(if (on) Sport.Pink else Color.White, RoundedCornerShape(50))
+            modifier = Modifier.background(if (on) Sport.Pink else Sport.SurfaceHi, RoundedCornerShape(50))
                 .padding(horizontal = 13.dp, vertical = 7.dp),
             color = if (on) Color.Black else Sport.InkText,
             style = MaterialTheme.typography.labelLarge,

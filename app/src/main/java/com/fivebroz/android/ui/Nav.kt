@@ -97,7 +97,6 @@ fun AppNav() {
     // Genre tiles on the home page open their own page.
     LocalGenreNav.value = { g -> nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
     LocalSeeAll.value = { title, more -> nav.navigate("more/${enc(more)}/${enc(title)}") }
-    LocalClips.value = { nav.navigate("clips") }
     // The update window: over whatever screen is open (not only the home page), once past the gate.
     if (Prefs.gatePassed) UpdateCheck()
     @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
@@ -155,9 +154,6 @@ fun AppNav() {
                 PersonScreen(dec(e.arguments?.getString("id") ?: ""), onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
             }
         }
-        composable("clips") {
-            ClipsScreen(onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
-        }
         composable("more/{more}/{title}") { e ->
             CompositionLocalProvider(LocalNavAnimScope provides this) {
                 ItemMenuHost({ nav.openTitle(it) }) {
@@ -182,7 +178,6 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Search("بحث", Icons.Search),
     Live("المباشر والكرة", Icons.Ball),
     Football("كرة القدم", Icons.Ball),
-    Clips("مقاطع", Icons.Clips),
     Library("قائمتي", Icons.Library),
     Tonight("الليلة", Icons.Tonight),
     Downloads("التنزيلات", Icons.Download),
@@ -191,14 +186,14 @@ enum class Tab(val label: String, val icon: ImageVector) {
 /**
  * The tabs each kind of device shows, in the order that suits how it's held:
  * - phone: only what is used every day (الرئيسية، بحث، قائمتي), plus «التنزيلات» once there is something
- *   downloaded or downloading (first, with no internet); مقاطع and الليلة open from the home;
+ *   downloaded or downloading (first, with no internet); الليلة opens from the home;
  * - tablet (travel, offline): the same with «التنزيلات» always;
  * - TV (lean back, remote): what is watched most first, «التنزيلات» last.
  */
 fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean): List<Tab> = when {
     // One sport home: «المباشر والكرة» holds watch-now/channels and football/stats
     // as two clear halves — two tabs for one job only confused the family.
-    tv -> listOf(Tab.Home, Tab.Live, Tab.Search, Tab.Library, Tab.Tonight, Tab.Clips, Tab.Downloads)
+    tv -> listOf(Tab.Home, Tab.Live, Tab.Search, Tab.Library, Tab.Tonight, Tab.Downloads)
     tablet -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
     !online -> listOf(Tab.Downloads, Tab.Home, Tab.Search, Tab.Library)
     hasDownloads -> listOf(Tab.Home, Tab.Search, Tab.Live, Tab.Library, Tab.Downloads)
@@ -206,7 +201,7 @@ fun tabsFor(tv: Boolean, tablet: Boolean, hasDownloads: Boolean, online: Boolean
 }
 
 /** Pages a phone or tablet opens from its home rather than from the bar. */
-val HomeReached = setOf(Tab.Clips, Tab.Tonight)
+val HomeReached = setOf(Tab.Tonight)
 
 /** A tab's icon; «التنزيلات» carries a small count while files are coming in. */
 @Composable
@@ -341,7 +336,6 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
         when (t) {
             Tab.Home -> HomeScreen(onOpen, onGo = { tab = it }) { menu = true }
             Tab.Search -> SearchScreen(onOpen)
-            Tab.Clips -> ClipsScreen(onOpen, onBack = if (isTv) null else ({ tab = Tab.Home }))
             Tab.Library -> LibraryScreen(onOpen)
             Tab.Tonight -> TonightScreen(onOpen)
             Tab.Live, Tab.Football -> SportHub(bottom = if (!isTv && !LocalIsTablet.current) BottomBarSpace else 0.dp)
@@ -674,7 +668,7 @@ private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, o
     val pill = RoundedCornerShape(50)
     var barW by remember { mutableStateOf(0) }
     val n = tabs.size
-    val idx = tabs.indexOf(tab) // -1 on a page reached from the home (مقاطع، الليلة): nothing is marked
+    val idx = tabs.indexOf(tab) // -1 on a page reached from the home (الليلة): nothing is marked
     // a small dot under the chosen tab that slides to the next one
     val at by androidx.compose.animation.core.animateFloatAsState(
         idx.coerceAtLeast(0).toFloat(), tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "tabDot",

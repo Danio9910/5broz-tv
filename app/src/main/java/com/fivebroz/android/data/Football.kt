@@ -129,7 +129,19 @@ object Football {
     private val teamAr = mapOf(
         "al-hilal" to "الهلال", "al-nassr" to "النصر", "al-ittihad" to "الاتحاد",
         "al-ahli" to "الأهلي", "al-shabab" to "الشباب", "al-ettifaq" to "الاتفاق",
-        "al-taawoun" to "التعاون", "al-fateh" to "الفتح", "al-qadsiah" to "القادسية",
+        "al-taawoun" to "التعاون", "al-fateh" to "الفتح", "al-fatah" to "الفتح",
+        "al-qadsiah" to "القادسية", "al-qadisiyah" to "القادسية", "al-qadisiya" to "القادسية",
+        "al-ahli saudi" to "الأهلي", "al-hilal saudi" to "الهلال",
+        "al-nassr saudi" to "النصر", "al-wehda" to "الوحدة", "al-raed" to "الرائد",
+        "al-tai" to "الطائي", "al-batin" to "الباطن", "al-adalah" to "العدالة",
+        "al-ain" to "العين", "al-orobah" to "العروبة", "al-jabalain" to "الجبلين",
+        "tottenham" to "توتنهام", "newcastle" to "نيوكاسل", "aston villa" to "أستون فيلا",
+        "west ham" to "وست هام", "brighton" to "برايتون", "everton" to "إيفرتون",
+        "leicester" to "ليستر", "wolverhampton" to "وولفرهامبتون", "nottingham" to "نوتنغهام",
+        "borussia dortmund" to "دورتموند", "rb leipzig" to "لايبزيغ", "bayer leverkusen" to "ليفركوزن",
+        "atletico madrid" to "أتلتيكو مدريد", "atlético madrid" to "أتلتيكو مدريد",
+        "inter" to "إنتر", "ac milan" to "ميلان", "juventus" to "يوفنتوس", "napoli" to "نابولي",
+        "roma" to "روما", "lazio" to "لاتسيو", "marseille" to "مارسيليا", "monaco" to "موناكو",
         "al-khaleej" to "الخليج", "al-fayha" to "الفيحاء", "damac" to "ضمك",
         "al-riyadh" to "الرياض", "al-kholood" to "الخلود", "al-hazem" to "الحزم",
         "neom" to "نيوم", "al-najma" to "النجمة", "al-okhdood" to "الأخدود",
@@ -142,7 +154,84 @@ object Football {
 
     fun arabicTeam(name: String): String {
         val key = name.lowercase().trim()
-        return teamAr.entries.firstOrNull { key.startsWith(it.key) }?.value ?: ""
+            .replace(Regex("""\s+(fc|cf|sc|afc|club)$"""), "").trim()
+        return teamAr.entries.firstOrNull { key == it.key || key.startsWith(it.key + " ") || key.startsWith(it.key + "-") }?.value ?: ""
+    }
+
+    /** Short display name: Arabic when known, else the English name without FC/CF noise. */
+    fun shortTeam(name: String): String =
+        arabicTeam(name).ifBlank {
+            name.trim().replace(Regex("""(?i)\s+(FC|CF|SC|AFC|Club)$"""), "").trim()
+        }
+
+    /** Known stadiums in Arabic; unknown ones shortened, never a long raw string. */
+    fun arabicVenue(venue: String): String {
+        val v = venue.trim()
+        val t = v.lowercase()
+        return when {
+            "alinma" in t -> "ملعب الإنماء"
+            "saud bin jalawi" in t -> "ملعب الأمير سعود بن جلوي"
+            "king abdullah sports city" in t || "al-jawhara" in t || "al jawhara" in t -> "مدينة الملك عبدالله الرياضية"
+            "king fahd" in t -> "ملعب الملك فهد الدولي"
+            "king saud university" in t || "ksu" in t -> "ملعب جامعة الملك سعود"
+            "prince faisal bin fahd" in t -> "ملعب الأمير فيصل بن فهد"
+            "prince mohammed bin fahd" in t -> "ملعب الأمير محمد بن فهد"
+            "prince abdullah al-faisal" in t || "abdullah al faisal" in t -> "ملعب الأمير عبدالله الفيصل"
+            "king abdulaziz" in t -> "ملعب مدينة الملك عبدالعزيز الرياضية"
+            "al-awwal park" in t || "al awwal park" in t -> "الأول بارك"
+            "kingdom arena" in t -> "المملكة أرينا"
+            "santiago bernabeu" in t || "bernabeu" in t -> "سانتياغو برنابيو"
+            "camp nou" in t || "spotify camp" in t -> "كامب نو"
+            "old trafford" in t -> "أولد ترافورد"
+            "anfield" in t -> "أنفيلد"
+            "emirates" in t -> "الإمارات"
+            "stamford bridge" in t -> "ستامفورد بريدج"
+            "etihad" in t -> "الاتحاد (مانشستر)"
+            "allianz arena" in t -> "أليانز أرينا"
+            "san siro" in t -> "سان سيرو"
+            "parc des princes" in t -> "حديقة الأمراء"
+            else -> v.replace(Regex("""(?i)\s+Stadium$"""), "").trim()
+        }
+    }
+
+    /** Event line in Arabic: type translated, team names Arabic, player kept. */
+    fun arabicEvent(e: String): String {
+        var s = e
+        val types = listOf(
+            "Normal Goal" to "هدف", "Own Goal" to "هدف عكسي",
+            "Penalty Goal" to "هدف من ركلة جزاء", "Missed Penalty" to "ركلة جزاء ضائعة",
+            "Yellow Card" to "بطاقة صفراء", "Red Card" to "بطاقة حمراء",
+            "Second Yellow" to "بطاقة صفراء ثانية",
+            "Substitution" to "تبديل", "Goal" to "هدف",
+            "Card" to "بطاقة", "Penalty" to "ركلة جزاء",
+        )
+        for ((en, ar) in types) s = s.replace(en, ar, ignoreCase = true)
+        for ((en, ar) in teamAr) {
+            s = Regex("(?i)" + Regex.escape(en) + "(\\s+(FC|CF|SC))?").replace(s, ar)
+        }
+        return s
+    }
+
+    /** Statistic name in Arabic. */
+    fun arabicStat(name: String): String = when (name.trim().lowercase()) {
+        "ball possession" -> "الاستحواذ"
+        "total shots" -> "التسديدات"
+        "shots on goal", "shots on target" -> "تسديدات على المرمى"
+        "shots off goal", "shots off target" -> "تسديدات خارج المرمى"
+        "blocked shots" -> "تسديدات محجوبة"
+        "corner kicks" -> "الركنيات"
+        "offsides" -> "التسلل"
+        "fouls" -> "الأخطاء"
+        "yellow cards" -> "بطاقات صفراء"
+        "red cards" -> "بطاقات حمراء"
+        "goalkeeper saves" -> "تصديات الحارس"
+        "total passes" -> "التمريرات"
+        "passes accurate" -> "تمريرات صحيحة"
+        "passes %" -> "دقة التمرير"
+        "expected goals", "xg" -> "الأهداف المتوقعة"
+        "shots insidebox" -> "تسديدات داخل المنطقة"
+        "shots outsidebox" -> "تسديدات خارج المنطقة"
+        else -> name
     }
 
     private fun epoch(y: Int, m: Int, d: Int): Long =
@@ -626,7 +715,7 @@ object Football {
                     val pair = statsArr.optJSONArray(i) ?: return@mapNotNull null
                     pair.optString(0).takeIf { it.isNotBlank() }?.let { it to pair.optString(1) }
                 }
-                return@withContext MatchDetail(strings("lineup"), stats, strings("events"), partial = false)
+                return@withContext MatchDetail(strings("lineup"), stats.map { arabicStat(it.first) to it.second }, strings("events").map { arabicEvent(it) }, partial = false)
             }
         }
         suspend fun rows(path: String, key: String): JSONArray = runCatching {
@@ -659,6 +748,6 @@ object Football {
             val minute = j.optString("intTime")
             if (what.isBlank()) null else if (minute.isNotBlank()) "⁦$minute'⁩ $what" else what
         }
-        MatchDetail(lineup, stats, events, partial = true)
+        MatchDetail(lineup, stats.map { arabicStat(it.first) to it.second }, events.map { arabicEvent(it) }, partial = true)
     }
 }
