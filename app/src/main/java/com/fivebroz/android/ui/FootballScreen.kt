@@ -1,6 +1,7 @@
 package com.fivebroz.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -13,7 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -145,6 +148,9 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
         "scorers" to "الهدافون",
     )
 
+    // Entry focus on TV lands on the first section chip, not the search field.
+    val entryFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (tv) runCatching { entryFocus.requestFocus() } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 18.dp)
@@ -182,7 +188,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
         ) {
             items(sections, key = { it.first }) { (id, name) ->
                 val on = id == section && query.isBlank()
-                Focusable({ query = ""; section = id }, shape = RoundedCornerShape(50), lift = 1.04f) {
+                Focusable({ query = ""; section = id }, shape = RoundedCornerShape(50), lift = 1.04f, focusRequester = if (id == "mine") entryFocus else null) {
                     Text(
                         name, maxLines = 1,
                         modifier = Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
@@ -225,6 +231,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
                     shown, nowMs, bottom, loading,
                     channelFor = ::channelFor,
                     onMatch = ::openMatch,
+                    leagues = leagues,
                     emptyText = when (section) {
                         "today" -> "ما فيه مباريات اليوم من دورياتك وأنديتك."
                         "results" -> "ما فيه نتائج قريبة بعد."
@@ -257,6 +264,49 @@ private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.US).forma
 private fun dayLabel(ms: Long): String =
     SimpleDateFormat("EEEE d MMMM", Locale("ar")).format(Date(ms))
 
+/** One accent per competition: lively and sporty, but the same everywhere it appears. */
+internal fun leagueAccent(m: Football.Match): Color {
+    val t = m.leagueName.lowercase()
+    return when {
+        "saudi" in t || "roshn" in t || " روشن" in t -> Color(0xFF2FBF71)
+        "premier" in t -> Color(0xFF9B5DE5)
+        "la liga" in t || "laliga" in t -> Color(0xFFFF7B54)
+        "champions" in t -> Color(0xFF3E7BFA)
+        "europa" in t -> Color(0xFFFF9F1C)
+        "bundesliga" in t -> Color(0xFFE5484D)
+        "serie a" in t -> Color(0xFF14B8A6)
+        "ligue" in t -> Color(0xFF38BDF8)
+        "world cup" in t -> Color(0xFFF2C46B)
+        "euro" in t -> Color(0xFF60A5FA)
+        "copa" in t -> Color(0xFF34D399)
+        else -> Color(0xFFF2C46B)
+    }
+}
+
+@Composable
+internal fun FormDots(form: String) {
+    if (form.isBlank()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        form.takeLast(5).forEach { c ->
+            val col = when (c.uppercaseChar()) {
+                'W' -> Color(0xFF2FBF71)
+                'L' -> Color(0xFFE5484D)
+                else -> Color(0xFF8A93A6)
+            }
+            Box(
+                Modifier.size(16.dp).background(col.copy(alpha = 0.2f), CircleShape)
+                    .border(1.dp, col.copy(alpha = 0.65f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    when (c.uppercaseChar()) { 'W' -> "ف"; 'L' -> "خ"; else -> "ت" },
+                    color = col, style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun Badge(url: String?, size: Dp) {
     Box(
@@ -270,24 +320,38 @@ private fun Badge(url: String?, size: Dp) {
 }
 
 @Composable
-private fun FootballMatchCard(
+internal fun FootballMatchCard(
     m: Football.Match,
     nowMs: Long,
     channel: Pair<Live.Channel, Live.Programme>?,
+    stats: Pair<Football.TableRow?, Football.TableRow?>? = null,
     onClick: () -> Unit,
 ) {
     val live = m.isLive(nowMs)
+    val accent = leagueAccent(m)
     Focusable(onClick, shape = RoundedCornerShape(16.dp)) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(if (focused) C.Ink700 else C.Ink900, RoundedCornerShape(16.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accent.copy(alpha = if (focused) 0.30f else 0.16f),
+                            if (focused) C.Ink700 else C.Ink900,
+                            if (focused) C.Ink700 else C.Ink900,
+                        ),
+                    ),
+                    RoundedCornerShape(16.dp),
+                )
+                .border(1.dp, accent.copy(alpha = if (focused) 0.85f else 0.35f), RoundedCornerShape(16.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(9.dp).background(accent, CircleShape))
                 Text(
-                    Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName,
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    (Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName) +
+                        if (m.round.isNotBlank()) " · ${m.round}" else "",
+                    color = accent, style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, modifier = Modifier.weight(1f),
                 )
                 when {
@@ -298,7 +362,7 @@ private fun FootballMatchCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(Modifier.size(7.dp).background(Color(0xFFE5484D), CircleShape))
-                        Text("مباشر الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
+                        Text(if (m.minute >= 0) "مباشر · الدقيقة ⁦${m.minute}⁩′" else "مباشر الحين", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.labelMedium)
                     }
                     m.finished -> Text("انتهت", color = C.Muted, style = MaterialTheme.typography.labelMedium)
                     else -> Text(
@@ -317,8 +381,14 @@ private fun FootballMatchCard(
                 Text(
                     if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
                     else "×",
-                    color = if (live) C.Gold else C.Muted,
-                    style = MaterialTheme.typography.titleMedium,
+                    color = if (live) Color.White else C.Muted,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier
+                        .background(
+                            if (live) Color(0xFFE5484D).copy(alpha = 0.85f) else accent.copy(alpha = 0.16f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
                 )
                 Text(
                     Football.arabicTeam(m.away).ifBlank { m.away },
@@ -327,21 +397,56 @@ private fun FootballMatchCard(
                 )
                 Badge(m.awayBadge, 40.dp)
             }
+            if (stats != null && (stats.first != null || stats.second != null)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    listOf(stats.first, stats.second).forEach { r ->
+                        if (r == null) {
+                            Text("—", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    "المركز ⁦${r.rank}⁩ · ⁦${r.points}⁩ نقطة",
+                                    color = C.Paper.copy(alpha = 0.9f),
+                                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                )
+                                FormDots(r.form)
+                            }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (channel != null) {
                     Text(
-                        "القناة: ${channel.first.name}",
-                        color = C.Paper.copy(alpha = 0.85f),
+                        "📺 ${channel.first.name}",
+                        color = C.Paper.copy(alpha = 0.9f),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
-                    Text(
-                        "المعلق: ${channel.second.commentator ?: "غير مذكور في الدليل"}",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                    )
+                    channel.second.commentator?.let {
+                        Text(
+                            "🎙 $it",
+                            color = accent, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        )
+                    }
                 } else if (!m.finished) {
                     Text(
                         "القناة تظهر من دليل اشتراكك قرب المباراة",
                         color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (m.venue.isNotBlank()) {
+                    Text(
+                        m.venue, color = C.Muted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
             }
@@ -350,7 +455,7 @@ private fun FootballMatchCard(
 }
 
 @Composable
-private fun MatchList(
+internal fun MatchList(
     matches: List<Football.Match>,
     nowMs: Long,
     bottom: Dp,
@@ -358,8 +463,22 @@ private fun MatchList(
     channelFor: (Football.Match) -> Pair<Live.Channel, Live.Programme>?,
     onMatch: (Football.Match) -> Unit,
     emptyText: String,
+    leagues: List<Football.League> = emptyList(),
 ) {
     val tv = LocalIsTv.current
+    // Rank/points/form on each card, from the same table data (cached for hours
+    // on the house server, so this does not burn the daily quota per device).
+    var tableByTeam by remember(leagues) {
+        mutableStateOf<Map<String, Football.TableRow>>(emptyMap())
+    }
+    LaunchedEffect(leagues) {
+        val out = HashMap<String, Football.TableRow>()
+        for (l in leagues.take(6)) {
+            runCatching { Football.table(l) }.getOrDefault(emptyList())
+                .forEach { out[it.team.lowercase()] = it }
+        }
+        if (out.isNotEmpty()) tableByTeam = out
+    }
     if (matches.isEmpty()) {
         if (loading) {
             LazyColumn(
@@ -395,7 +514,7 @@ private fun MatchList(
         modifier = Modifier.fillMaxSize(),
     ) {
         items(matches, key = { it.id }) { m ->
-            FootballMatchCard(m, nowMs, channelFor(m)) { onMatch(m) }
+            FootballMatchCard(m, nowMs, channelFor(m), tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]) { onMatch(m) }
         }
         item {
             Text(
@@ -411,7 +530,7 @@ private fun MatchList(
 }
 
 @Composable
-private fun MatchPage(
+internal fun MatchPage(
     m: Football.Match,
     nowMs: Long,
     channel: Pair<Live.Channel, Live.Programme>?,
@@ -464,7 +583,8 @@ private fun MatchPage(
                     )
                     if (channel != null) {
                         Text(
-                            "القناة: ${channel.first.name} · المعلق: ${channel.second.commentator ?: "غير مذكور في دليل المزوّد"}",
+                            "القناة: ${channel.first.name}" +
+                                (channel.second.commentator?.let { " · المعلق: $it" } ?: ""),
                             color = C.Paper.copy(alpha = 0.85f),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -770,13 +890,31 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
             }
         } else {
             items(rows, key = { it.rank }) { r ->
+                val zone = when {
+                    r.rank == 1 -> Color(0xFFF2C46B)
+                    r.rank <= 4 -> Color(0xFF3E7BFA)
+                    r.rank > rows.size - 3 && rows.size >= 10 -> Color(0xFFE5484D)
+                    else -> C.Muted
+                }
                 Row(
-                    Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(zone.copy(alpha = 0.16f), C.Ink900, C.Ink900),
+                            ),
+                            RoundedCornerShape(12.dp),
+                        )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("⁦${r.rank}⁩", color = C.Gold, style = MaterialTheme.typography.titleSmall)
+                    Box(
+                        Modifier.size(30.dp).background(zone.copy(alpha = 0.2f), CircleShape)
+                            .border(1.dp, zone.copy(alpha = 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("⁦${r.rank}⁩", color = zone, style = MaterialTheme.typography.titleSmall)
+                    }
                     Badge(r.badge, 34.dp)
                     Text(
                         Football.arabicTeam(r.team).ifBlank { r.team },
@@ -784,9 +922,10 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                         maxLines = 1, modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "لعب ⁦${r.played}⁩ · فاز ⁦${r.won}⁩ · تعادل ⁦${r.drawn}⁩ · خسر ⁦${r.lost}⁩",
+                        "لعب ⁦${r.played}⁩ · فاز ⁦${r.won}⁩ · تعادل ⁦${r.drawn}⁩ · خسر ⁦${r.lost}⁩ · فارق ⁦${if (r.goalDiff > 0) "+" else ""}${r.goalDiff}⁩",
                         color = C.Muted, style = MaterialTheme.typography.bodySmall,
                     )
+                    FormDots(r.form)
                     Text("⁦${r.points}⁩ نقطة", color = C.Paper, style = MaterialTheme.typography.titleSmall)
                 }
             }

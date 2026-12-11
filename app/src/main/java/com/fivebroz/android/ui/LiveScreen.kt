@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -219,6 +220,9 @@ private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
             factory = { c ->
                 PlayerView(c).apply {
                     useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                 }
@@ -307,6 +311,22 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
         if (Live.isLocked(ch) && !unlocked && Live.hasLockPin) pinFor = act else act()
     }
 
+    androidx.activity.compose.BackHandler(
+        enabled = query.isNotBlank() || section != "matches",
+    ) {
+        if (query.isNotBlank()) query = "" else section = "matches"
+    }
+    // Entry focus on TV: the first section chip, never the search field and
+    // never nowhere (a page entered from the rail used to leave the remote
+    // with no visible focus, or trapped in the search box).
+    val entryFocus = remember { FocusRequester() }
+    var entryDone by remember { mutableStateOf(false) }
+    LaunchedEffect(lineup != null) {
+        if (tv && lineup != null && !entryDone) {
+            entryDone = true
+            runCatching { entryFocus.requestFocus() }
+        }
+    }
     val l = lineup
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -376,6 +396,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                                 } else section = id
                             },
                             shape = RoundedCornerShape(50), lift = 1.04f,
+                            focusRequester = if (id == "matches") entryFocus else null,
                         ) {
                             Row(
                                 Modifier.background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
@@ -408,6 +429,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                         onMatch = { m ->
                             if (m.programme.isLive(nowMs)) openChannel(visible, m.channel) else selectedMatch = m
                         },
+                        onOpenChannel = { ch -> openChannel(visible, ch) },
                     )
                     section == "guide" -> GuideView(
                         l, g, visible, favs, nowMs, bottom, guideLoading,
@@ -540,10 +562,12 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("الساعة ⁦${clock(m.programme.start)}⁩", color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-                Text(
-                    "المعلق: ${m.programme.commentator ?: "غير مذكور في الدليل"}",
-                    color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                )
+                m.programme.commentator?.let {
+                    Text(
+                        "🎙 $it",
+                        color = C.Gold, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    )
+                }
             }
             if (live) {
                 Box(
@@ -584,85 +608,136 @@ private fun ScheduleSkeleton(bottom: Dp) {
 private fun MatchesView(
     lineup: Live.Lineup, guide: Live.Guide?, nowMs: Long, bottom: Dp, loading: Boolean = false,
     onMatch: (Live.Match) -> Unit,
+    onOpenChannel: (Live.Channel) -> Unit = {},
 ) {
     val tv = LocalIsTv.current
-    when {
-        guide == null || (loading && Live.matches(lineup, guide, nowMs).isEmpty()) ->
-            ScheduleSkeleton(bottom)
-        else -> {
-            val all = remember(lineup, guide, nowMs / 60_000) { Live.matches(lineup, guide, nowMs) }
-            var filter by remember { mutableStateOf("all") }
-            // «مبارياتي» follows the leagues and clubs picked in the football section
-            val mineWords = remember {
-                (Football.followedTeams().flatMap { listOf(it.name, it.nameAr) } +
-                    Football.followedLeagues().flatMap { listOf(it.name, it.nameAr) })
-                    .filter { it.isNotBlank() }.map { it.lowercase() }
-            }
-            val matches = when (filter) {
-                "mine" -> all.filter { m ->
-                    val text = "${m.programme.title} ${m.channel.name}".lowercase()
-                    mineWords.any { it in text }
-                }
-                "upcoming" -> all.filter { it.programme.start > nowMs }
-                else -> all
-            }
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.padding(
-                        horizontal = if (tv) 48.dp else 14.dp, vertical = 4.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("all" to "الكل", "mine" to "مبارياتي", "upcoming" to "القادمة").forEach { (id, label) ->
-                        val on = filter == id
-                        Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) {
-                            Text(
-                                label,
-                                modifier = Modifier
-                                    .background(if (on) C.Gold else C.Ink800, RoundedCornerShape(50))
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                                color = if (on) C.Ink950 else C.Paper,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                    if (loading) {
-                        Text(
-                            "يحدّث…", color = C.Muted,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
-            if (matches.isEmpty()) {
-                Column(
-                    Modifier.fillMaxSize().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("ما لقينا مباريات في دليل مزوّدك اليوم.", color = C.Paper, textAlign = TextAlign.Center)
-                    VSpace(8.dp)
-                    Text(
-                        "بعض المزوّدين ما يعطون دليل برامج كامل. القنوات الرياضية تلقاها في «الكل» وتصنيفاتها.",
-                        color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
-                    contentPadding = PaddingValues(
-                        start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(matches, key = { "${it.channel.id}-${it.programme.start}" }) { m ->
-                        MatchCard(m, nowMs) { onMatch(m) }
-                    }
-                }
-            }
+    val ctx = LocalContext.current
+    remember { Football.init(ctx); true }
+    val leagues = remember { Football.followedLeagues() }
+    val teams = remember { Football.followedTeams() }
+    var football by remember { mutableStateOf(Football.cachedMatches()) }
+    var footballLoading by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("mine") }
+    var selected by remember { mutableStateOf<Football.Match?>(null) }
+    LaunchedEffect(Unit) {
+        footballLoading = true
+        runCatching { Football.matches(leagues, teams) { football = it } }
+        footballLoading = false
+    }
+
+    // Channel + commentator for a football match, from the provider guide.
+    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? {
+        val g = guide ?: return null
+        val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
+            .filter { it.isNotBlank() }.map { it.lowercase() }
+        var best: Pair<Live.Channel, Live.Programme>? = null
+        for (ch in lineup.channels) {
+            for (prog in g.of(ch.id)) {
+                if (Live.isJunkTitle(prog.title)) continue
+                if (kotlin.math.abs(prog.start - m.start) > 45 * 60_000L) continue
+                val title = prog.title.lowercase()
+                val hits = names.count { it in title }
+                if (hits > 0 && (best == null || hits > 1)) best = ch to prog
             }
         }
+        return best
+    }
+
+    val leagueIds = leagues.map { it.id }.toSet()
+    val teamNames = teams.map { it.name.lowercase() }.toSet()
+    fun mine(m: Football.Match): Boolean =
+        m.leagueId in leagueIds || m.home.lowercase() in teamNames || m.away.lowercase() in teamNames
+    val shown = when (filter) {
+        "today" -> football.filter { it.isToday(nowMs) }
+        "upcoming" -> football.filter { it.start > nowMs && mine(it) }.sortedBy { it.start }
+        else -> football.filter { mine(it) && it.start > nowMs - 130 * 60_000L }
+    }.sortedWith(compareByDescending<Football.Match> { it.isLive(nowMs) }.thenBy { it.start })
+
+    // Guide-only fallback, real match titles only (no Test Channel / End of Transmission).
+    val guideMatches = remember(lineup, guide, nowMs / 60_000) {
+        guide?.let { Live.matches(lineup, it, nowMs) }.orEmpty()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = if (tv) 48.dp else 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("mine" to "⚽ مبارياتي", "today" to "اليوم", "upcoming" to "القادمة").forEach { (id, label) ->
+                val on = filter == id
+                Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) {
+                    Text(
+                        label,
+                        modifier = Modifier
+                            .background(if (on) Color(0xFF2FBF71) else C.Ink800, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = if (on) Color(0xFF06281A) else C.Paper,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            if (loading || footballLoading) {
+                Text(
+                    "يحدّث…", color = C.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        when {
+            shown.isNotEmpty() || footballLoading -> MatchList(
+                shown, nowMs, bottom, footballLoading,
+                channelFor = ::channelFor,
+                onMatch = { m ->
+                    val found = channelFor(m)
+                    if (found != null && m.isLive(nowMs)) onOpenChannel(found.first)
+                    else selected = m
+                },
+                leagues = leagues,
+                emptyText = "تابع دوري أو نادي من قسم كرة القدم، وتطلع مبارياته هنا بنفس البطاقات والإحصائيات.",
+            )
+            guideMatches.isNotEmpty() -> LazyVerticalGrid(
+                columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+                contentPadding = PaddingValues(
+                    start = if (tv) 48.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        "من دليل مزوّدك اليوم:",
+                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                items(guideMatches, key = { "${it.channel.id}-${it.programme.start}" }) { m ->
+                    MatchCard(m, nowMs) { onMatch(m) }
+                }
+            }
+            else -> Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text("ما فيه مباريات معروضة الحين.", color = C.Paper, textAlign = TextAlign.Center)
+                VSpace(8.dp)
+                Text(
+                    "تابع دورياتك وأنديتك في قسم كرة القدم، وتظهر مبارياتها هنا وفي كرة القدم بنفس الشكل. القنوات الرياضية في «الكل».",
+                    color = C.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+
+    selected?.let { m ->
+        MatchPage(
+            m, nowMs, channelFor(m),
+            onDismiss = { selected = null },
+            onOpenChannel = { ch -> selected = null; onOpenChannel(ch) },
+            onRemind = { ch ->
+                Live.toggleReminder(Live.Reminder(ch.id, ch.name, "${m.home} × ${m.away}", m.start))
+            },
+        )
     }
 }
 
@@ -686,10 +761,12 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
                 }
             }
             Text("الساعة ⁦${clock(m.programme.start)}⁩ · ${countdownText(m.programme.start, nowMs)}", color = C.Gold, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "المعلق: ${m.programme.commentator ?: "غير مذكور في دليل المزوّد"}",
-                color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
-            )
+            m.programme.commentator?.let {
+                Text(
+                    "🎙 المعلق: $it",
+                    color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             if (m.programme.desc.isNotBlank()) {
                 Text(m.programme.desc, color = C.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
             }

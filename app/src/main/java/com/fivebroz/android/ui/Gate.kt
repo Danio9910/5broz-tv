@@ -28,7 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -63,6 +70,7 @@ fun Field(
     val own = remember { FocusRequester() }
     val req = focusRequester ?: own
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val fr = Modifier.focusRequester(req)
     Box(
         modifier
@@ -102,7 +110,19 @@ fun Field(
                 hintLocales = if (arabic) androidx.compose.ui.text.intl.LocaleList("ar") else null,
             ),
             keyboardActions = KeyboardActions(onDone = { onDone() }, onSearch = { onDone() }),
-            modifier = Modifier.fillMaxWidth().then(fr).onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.fillMaxWidth().then(fr)
+                // A single-line field swallows DPAD up/down as cursor moves, which trapped
+                // the remote in the search box (Live/Football on TV: the menu below was
+                // unreachable). Up/down leave the field; left/right keep editing the text.
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionDown -> { focusManager.moveFocus(FocusDirection.Down); true }
+                        Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
+                        else -> false
+                    }
+                }
+                .onFocusChanged { focused = it.isFocused },
         )
     }
 }

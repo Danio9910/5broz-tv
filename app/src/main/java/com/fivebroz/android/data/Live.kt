@@ -475,6 +475,18 @@ object Live {
         "ديربي", "كلاسيكو", "match", "final", "semi-final", "quarter",
     )
 
+    /** Guide filler that is not a programme at all — never shown as a match. */
+    private val junkTitles = listOf(
+        "end of transmission", "test channel", "test card", "no programme", "no program",
+        "no information", "off air", "off-air", "closedown", "to be announced", "tba",
+        "انتهى البث", "نهاية البث", "قناة اختبار", "لا يوجد برنامج", "بدون عنوان",
+    )
+
+    fun isJunkTitle(title: String): Boolean {
+        val t = title.trim().lowercase()
+        return t.length < 3 || junkTitles.any { it in t }
+    }
+
     fun isSportsChannel(ch: Channel, categoryName: String?): Boolean {
         val text = "${ch.name} ${categoryName ?: ""}".lowercase()
         return sportWords.any { it in text }
@@ -495,8 +507,12 @@ object Live {
             val sports = isSportsChannel(ch, catName[ch.category])
             for (p in programmes) {
                 if (p.end < now - 30 * 60_000L || p.start > dayEnd) continue
-                val titled = matchWords.any { it in p.title.lowercase() }
-                if (sports || titled) out += Match(ch, p)
+                if (isJunkTitle(p.title)) continue
+                val titled = matchWords.any { it in p.title.lowercase() } ||
+                    "×" in p.title || " - " in p.title || " – " in p.title
+                // A sports channel alone does not make every filler slot a match:
+                // the title itself must read like one.
+                if (titled) out += Match(ch, p)
             }
         }
         // the same match on several channels stays several cards: each is a way to watch it
@@ -515,7 +531,7 @@ object Live {
         for ((id, programmes) in guide.byChannel) {
             val ch = byId[id] ?: continue
             for (p in programmes) {
-                if (p.end < now) continue
+                if (p.end < now || isJunkTitle(p.title)) continue
                 if (q in p.title.lowercase() || q in p.desc.lowercase()) out += Match(ch, p)
             }
         }
