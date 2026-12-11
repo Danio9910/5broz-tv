@@ -45,7 +45,7 @@ internal fun SportBackdrop(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) { content() }
 }
 
-/** Section title: one solid accent rule, quiet subtitle. */ section title with a vivid accent bar. */
+/** Section title: one solid accent rule, quiet subtitle. */
 @Composable
 internal fun SportTitle(title: String, subtitle: String) {
     val tv = LocalIsTv.current
