@@ -694,6 +694,7 @@ private fun MatchesView(
                     else selected = m
                 },
                 leagues = leagues,
+                channelKey = guide?.at,
                 emptyText = "تابع دوري أو نادي من قسم كرة القدم، وتطلع مبارياته هنا بنفس البطاقات والإحصائيات.",
             )
             guideMatches.isNotEmpty() -> LazyVerticalGrid(

@@ -232,6 +232,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
                     channelFor = ::channelFor,
                     onMatch = ::openMatch,
                     leagues = leagues,
+                    channelKey = guide?.at,
                     emptyText = when (section) {
                         "today" -> "ما فيه مباريات اليوم من دورياتك وأنديتك."
                         "results" -> "ما فيه نتائج قريبة بعد."
@@ -464,6 +465,7 @@ internal fun MatchList(
     onMatch: (Football.Match) -> Unit,
     emptyText: String,
     leagues: List<Football.League> = emptyList(),
+    channelKey: Any? = null,
 ) {
     val tv = LocalIsTv.current
     // Rank/points/form on each card, from the same table data (cached for hours
@@ -471,9 +473,15 @@ internal fun MatchList(
     var tableByTeam by remember(leagues) {
         mutableStateOf<Map<String, Football.TableRow>>(emptyMap())
     }
-    LaunchedEffect(leagues) {
+    // Channel matching scans the whole guide; do it once per list/guide
+    // version, never per card per recomposition (weak TVs must stay smooth).
+    val channelsByMatch = remember(matches, channelKey) {
+        matches.associate { it.id to channelFor(it) }
+    }
+    LaunchedEffect(leagues, matches) {
         val out = HashMap<String, Football.TableRow>()
-        for (l in leagues.take(6)) {
+        val wanted = leagues.filter { l -> matches.any { it.leagueId == l.id } }.take(4)
+        for (l in wanted) {
             runCatching { Football.table(l) }.getOrDefault(emptyList())
                 .forEach { out[it.team.lowercase()] = it }
         }
@@ -514,7 +522,7 @@ internal fun MatchList(
         modifier = Modifier.fillMaxSize(),
     ) {
         items(matches, key = { it.id }) { m ->
-            FootballMatchCard(m, nowMs, channelFor(m), tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]) { onMatch(m) }
+            FootballMatchCard(m, nowMs, channelsByMatch[m.id], tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]) { onMatch(m) }
         }
         item {
             Text(
