@@ -440,7 +440,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 Text(
                     if (days == 0) "اشتراكك يخلص اليوم" else "اشتراكك يخلص بعد ⁦$days⁩ يوم",
                     color = Color(0xFFF2C46B), style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 2.dp, bottom = 2.dp),
                 )
             }
         }
