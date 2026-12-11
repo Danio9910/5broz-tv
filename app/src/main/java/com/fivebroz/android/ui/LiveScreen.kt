@@ -245,6 +245,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val tv = LocalIsTv.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    remember { Football.init(ctx); true }
     var lineup by remember { mutableStateOf(Live.cached()) }
     var guide by remember { mutableStateOf(Live.cachedGuide()) }
     var guideLoading by remember { mutableStateOf(false) }

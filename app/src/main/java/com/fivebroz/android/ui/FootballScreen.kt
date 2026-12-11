@@ -41,10 +41,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        Football.init(ctx)
-        Live.init(ctx)
-    }
+    remember { Football.init(ctx); Live.init(ctx); true }
 
     var leagues by remember { mutableStateOf(Football.followedLeagues()) }
     var teams by remember { mutableStateOf(Football.followedTeams()) }
