@@ -93,6 +93,7 @@ object Football {
         val rank: Int, val team: String, val badge: String?,
         val played: Int, val won: Int, val drawn: Int, val lost: Int,
         val goalDiff: Int, val points: Int, val form: String,
+        val goalsFor: Int = -1, val goalsAgainst: Int = -1,
     )
 
     data class Scorer(val player: String, val team: String, val goals: Int)
@@ -545,6 +546,7 @@ object Football {
                     won = j.optInt("won"), drawn = j.optInt("drawn"), lost = j.optInt("lost"),
                     goalDiff = j.optInt("goalDiff"), points = j.optInt("points"),
                     form = j.optString("form"),
+                    goalsFor = j.optInt("goalsFor", -1), goalsAgainst = j.optInt("goalsAgainst", -1),
                 )
             }.sortedBy { it.rank }
             if (rows.isNotEmpty()) return@withContext rows
@@ -567,6 +569,7 @@ object Football {
                     goalDiff = j.optInt("intGoalDifference"),
                     points = j.optInt("intPoints"),
                     form = j.optString("strForm"),
+                    goalsFor = j.optInt("intGoalsFor", -1), goalsAgainst = j.optInt("intGoalsAgainst", -1),
                 )
             }.sortedBy { it.rank }
         }.getOrDefault(emptyList())

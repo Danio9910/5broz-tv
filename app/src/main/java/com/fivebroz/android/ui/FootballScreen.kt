@@ -292,6 +292,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                     onMatch = ::openMatch,
                     leagues = leagues,
                     channelKey = guideIndex,
+                    allMatches = matches,
                     emptyText = when (section) {
                         "today" -> "ما فيه مباريات اليوم من دورياتك وأنديتك."
                         "results" -> "ما فيه نتائج قريبة بعد."
@@ -516,6 +517,268 @@ internal fun FootballMatchCard(
     }
 }
 
+
+/**
+ * البطاقة البارزة (4.91): one solid, disciplined colour per competition —
+ * the user knows the tournament from its colour before its name. Only a
+ * derby/summit earns a calm two-team gradient. No rainbow, no glow, no slop:
+ * solid is more mature and lighter (explicit promise to Adnan). No predictions.
+ */
+internal fun leagueSolid(m: Football.Match): Color {
+    val t = m.leagueName.lowercase()
+    return when {
+        m.leagueId == 4668L || "saudi" in t || "roshn" in t -> Color(0xFF0E7A3E) // روشن أخضر
+        m.leagueId == 4328L || "premier" in t -> Color(0xFF3D195B) // الإنجليزي بنفسجي
+        m.leagueId == 4480L || "champions" in t -> Color(0xFF0A1E5E) // الأبطال أزرق ليلي
+        m.leagueId == 4335L || "la liga" in t || "laliga" in t -> Color(0xFFB33A12) // الإسباني برتقالي
+        m.leagueId == 4332L || "serie a" in t -> Color(0xFF075E8C) // الإيطالي أزرق سماوي
+        m.leagueId == 4331L || "bundesliga" in t -> Color(0xFF9E1B1B) // الألماني أحمر
+        m.leagueId == 4334L || "ligue" in t -> Color(0xFF16296B) // الفرنسي كحلي
+        m.leagueId == 4481L || "europa" in t -> Color(0xFF8A3B10)
+        m.leagueId == 4429L || "world cup" in t -> Color(0xFF6E5510) // كأس العالم ذهبي داكن
+        m.leagueId == 4490L || "euro" in t -> Color(0xFF1D4E9E) // اليورو
+        m.leagueId == 4499L || "copa" in t -> Color(0xFF046A4A)
+        else -> Color(0xFF26262B)
+    }
+}
+
+/** Known club colours, for summit gradients only. Unknown club = no gradient. */
+private fun teamSolid(name: String): Color? {
+    val t = name.lowercase()
+    return when {
+        "al-ittihad" in t -> Color(0xFF8A6D00)
+        "al-ahli" in t -> Color(0xFF0B6B3A)
+        "al-hilal" in t -> Color(0xFF123E8C)
+        "al-nassr" in t -> Color(0xFF8A6D00)
+        "al-shabab" in t -> Color(0xFF333333)
+        "real madrid" in t -> Color(0xFF4A4A52)
+        "barcelona" in t -> Color(0xFF6E1230)
+        "liverpool" in t -> Color(0xFF8C1620)
+        "manchester united" in t -> Color(0xFF8C1620)
+        "manchester city" in t -> Color(0xFF2A6FA1)
+        "arsenal" in t -> Color(0xFF9E1B1B)
+        "chelsea" in t -> Color(0xFF123E8C)
+        "bayern" in t -> Color(0xFF9E1B1B)
+        "paris" in t -> Color(0xFF16296B)
+        "inter" in t -> Color(0xFF123E8C)
+        "milan" in t -> Color(0xFF7A1620)
+        "juventus" in t -> Color(0xFF26262B)
+        "atlético" in t || "atletico" in t -> Color(0xFF9E1B1B)
+        "dortmund" in t -> Color(0xFF8A6D00)
+        else -> null
+    }
+}
+
+private val DERBIES = listOf(
+    "al-ittihad" to "al-ahli", "al-hilal" to "al-nassr", "al-hilal" to "al-ittihad",
+    "al-nassr" to "al-ahli", "real madrid" to "barcelona",
+    "manchester united" to "liverpool", "manchester city" to "manchester united",
+    "arsenal" to "chelsea", "inter" to "milan", "bayern" to "dortmund",
+    "atlético" to "real madrid", "atletico" to "real madrid",
+)
+
+internal fun isDerby(m: Football.Match): Boolean {
+    val h = m.home.lowercase(); val a = m.away.lowercase()
+    return DERBIES.any { (x, y) -> (x in h && y in a) || (y in h && x in a) }
+}
+
+/** Summit = derby, both in the top four, or a late knockout round. */
+internal fun isSummit(
+    m: Football.Match,
+    stats: Pair<Football.TableRow?, Football.TableRow?>?,
+): Boolean {
+    if (isDerby(m)) return true
+    val r = m.round.lowercase()
+    if ("final" in r || "semi" in r || "quarter" in r) return true
+    val hr = stats?.first?.rank ?: 99
+    val ar = stats?.second?.rank ?: 99
+    return hr <= 4 && ar <= 4
+}
+
+@Composable
+internal fun HeroMatchCard(
+    m: Football.Match,
+    nowMs: Long,
+    channel: Pair<Live.Channel, Live.Programme>?,
+    stats: Pair<Football.TableRow?, Football.TableRow?>?,
+    allMatches: List<Football.Match>,
+    onClick: () -> Unit,
+) {
+    val tv = LocalIsTv.current
+    val live = m.isLive(nowMs)
+    val summit = isSummit(m, stats)
+    val solid = leagueSolid(m)
+    val homeCol = teamSolid(m.home)
+    val awayCol = teamSolid(m.away)
+    // Live events, progressive: the card paints from cache first; the server
+    // detail is cached 5 minutes upstream, so this stays inside the quota.
+    var events by remember(m.id) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(m.id, live) {
+        if (live) events = runCatching { Football.detail(m).events.takeLast(3) }.getOrDefault(emptyList())
+    }
+    // Head-to-head from fixtures already on the device — no extra request.
+    val h2h = remember(m.id, allMatches) {
+        allMatches.filter {
+            it.finished && it.id != m.id && it.homeScore != null && it.awayScore != null &&
+                ((it.home == m.home && it.away == m.away) || (it.home == m.away && it.away == m.home))
+        }.sortedByDescending { it.start }.take(8)
+    }
+    val bg = if (summit && homeCol != null && awayCol != null) {
+        Modifier.background(Brush.horizontalGradient(listOf(homeCol, awayCol)), RoundedCornerShape(24.dp))
+    } else {
+        Modifier.background(solid, RoundedCornerShape(24.dp))
+    }
+    Focusable(onClick, shape = RoundedCornerShape(24.dp), lift = 1.015f) { focused ->
+        Column(
+            Modifier.fillMaxWidth().then(bg)
+                .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                .padding(horizontal = if (tv) 28.dp else 18.dp, vertical = if (tv) 22.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    (Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName) +
+                        if (m.round.isNotBlank()) " · ${m.round}" else "",
+                    color = Color.White, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1, modifier = Modifier.weight(1f),
+                )
+                if (summit) Text(
+                    if (isDerby(m)) "ديربي" else "قمة",
+                    color = Color.Black, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.background(Color.White, RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+                when {
+                    live -> Text(
+                        if (m.minute >= 0) "مباشر · الدقيقة ⁦${m.minute}⁩′" else "مباشر الحين",
+                        color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.background(Sport.Red, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    m.finished -> Text("انتهت", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+                    else -> Text(
+                        "${dayLabel(m.start)} · ⁦${clock(m.start)}⁩",
+                        color = Color.White, style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Badge(m.homeBadge, if (tv) 88.dp else 68.dp)
+                Text(
+                    Football.arabicTeam(m.home).ifBlank { m.home },
+                    color = Color.White,
+                    style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                    maxLines = 1, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                )
+                Text(
+                    if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
+                    else "⁦${clock(m.start)}⁩",
+                    color = Color.White,
+                    style = if (tv) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge,
+                    maxLines = 1,
+                )
+                Text(
+                    Football.arabicTeam(m.away).ifBlank { m.away },
+                    color = Color.White,
+                    style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                    maxLines = 1, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                )
+                Badge(m.awayBadge, if (tv) 88.dp else 68.dp)
+            }
+            val meta = listOfNotNull(
+                m.venue.takeIf { it.isNotBlank() },
+                channel?.first?.name,
+                channel?.second?.commentator?.let { "المعلق: $it" },
+            )
+            if (meta.isNotEmpty()) Text(
+                meta.joinToString(" · "),
+                color = Color.White.copy(alpha = 0.88f),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+            )
+            if (stats != null && (stats.first != null || stats.second != null)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        listOf(stats.first, stats.second).forEach { r ->
+                            if (r == null) Text("—", color = Color.White.copy(alpha = 0.7f))
+                            else Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    "المركز ⁦${r.rank}⁩ · ⁦${r.points}⁩ نقطة",
+                                    color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                )
+                                FormDots(r.form)
+                            }
+                        }
+                    }
+                    val hf = stats.first?.goalsFor ?: -1
+                    val af = stats.second?.goalsFor ?: -1
+                    val ha = stats.first?.goalsAgainst ?: -1
+                    val aa = stats.second?.goalsAgainst ?: -1
+                    if (hf >= 0 && af >= 0) HeroBar("قوة الهجوم · سجل", hf, af)
+                    if (ha >= 0 && aa >= 0) HeroBar("صلابة الدفاع · استقبل", ha, aa, lowerBetter = true)
+                    if (h2h.isNotEmpty()) {
+                        var hw = 0; var aw = 0; var dr = 0
+                        h2h.forEach { g ->
+                            val hs = g.homeScore!!; val aws = g.awayScore!!
+                            when {
+                                hs == aws -> dr++
+                                (g.home == m.home) == (hs > aws) -> hw++
+                                else -> aw++
+                            }
+                        }
+                        Text(
+                            "آخر ⁦${h2h.size}⁩ مواجهات: فاز ${Football.arabicTeam(m.home).ifBlank { m.home }} ⁦$hw⁩ · تعادل ⁦$dr⁩ · فاز ${Football.arabicTeam(m.away).ifBlank { m.away }} ⁦$aw⁩",
+                            color = Color.White.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (live && events.isNotEmpty()) {
+                events.forEach { e ->
+                    Text(e, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBar(label: String, home: Int, away: Int, lowerBetter: Boolean = false) {
+    val total = (home + away).coerceAtLeast(1).toFloat()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("⁦$home⁩", color = Color.White, style = MaterialTheme.typography.titleSmall)
+            Text(label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+            Text("⁦$away⁩", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // For defence, conceding less is the longer bar.
+            val hShare = if (lowerBetter) (away / total) else (home / total)
+            val aShare = if (lowerBetter) (home / total) else (away / total)
+            Box(
+                Modifier.weight(hShare.coerceAtLeast(0.04f)).height(7.dp)
+                    .background(Color.White, RoundedCornerShape(50)),
+            )
+            Box(
+                Modifier.weight(aShare.coerceAtLeast(0.04f)).height(7.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MatchList(
     matches: List<Football.Match>,
@@ -527,6 +790,7 @@ internal fun MatchList(
     emptyText: String,
     leagues: List<Football.League> = emptyList(),
     channelKey: Any? = null,
+    allMatches: List<Football.Match> = matches,
 ) {
     val tv = LocalIsTv.current
     // Rank/points/form on each card, from the same table data (cached for hours
@@ -553,6 +817,25 @@ internal fun MatchList(
                 .forEach { out[it.team.lowercase()] = it }
         }
         if (out.isNotEmpty()) tableByTeam = out
+    }
+    // البطاقة البارزة: tonight's summit first — live, then derby/summit
+    // today, then the nearest big match. Ordinary matches stay calm below.
+    val hero = remember(matches, tableByTeam, nowMs / 60_000) {
+        val window = matches.filter {
+            it.isLive(nowMs) || (it.start in nowMs - 3_600_000L..nowMs + 36 * 3_600_000L)
+        }
+        fun score(m: Football.Match): Int {
+            var v = 0
+            if (m.isLive(nowMs)) v += 100
+            if (isDerby(m)) v += 80
+            val st = tableByTeam[m.home.lowercase()] to tableByTeam[m.away.lowercase()]
+            if (isSummit(m, st)) v += 40
+            if (m.isToday(nowMs)) v += 20
+            v -= ((m.start - nowMs).coerceAtLeast(0) / 3_600_000L).toInt().coerceAtMost(36)
+            return v
+        }
+        window.maxByOrNull { score(it) }
+            ?: matches.filter { it.start > nowMs }.minByOrNull { it.start }
     }
     if (matches.isEmpty()) {
         if (loading) {
@@ -588,7 +871,16 @@ internal fun MatchList(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        val grouped = matches.groupBy { it.leagueId }
+        if (hero != null) {
+            item(key = "hero-${hero.id}") {
+                HeroMatchCard(
+                    hero, nowMs, channelsByMatch[hero.id],
+                    tableByTeam[hero.home.lowercase()] to tableByTeam[hero.away.lowercase()],
+                    allMatches,
+                ) { onMatch(hero) }
+            }
+        }
+        val grouped = matches.filter { it.id != hero?.id }.groupBy { it.leagueId }
         grouped.forEach { (leagueId, leagueMatches) ->
             item(key = "league-$leagueId") {
                 val first = leagueMatches.first()
