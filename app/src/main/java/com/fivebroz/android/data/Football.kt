@@ -22,15 +22,17 @@ import java.util.TimeZone
  * football apps — built on TheSportsDB's free public tier (no account, no key of ours),
  * merged with the household IPTV guide for channel + commentator.
  *
- * Honest limits of the free tier, surfaced in the UI instead of hidden: results are
- * truncated (a table shows its first rows, a lineup its first names), there is no live
- * score feed, and there is no ready scorers list. A paid source (API-Football Pro) would
- * lift all three; until then the section says what it knows and what it does not.
- * No content is copied from OneFootball/433 or any other app.
+ * Data comes first from the house server (/api/football), which proxies the family's
+ * own API-Football free key (100 requests/day, cached hard on the server) — live
+ * scores, full tables, official scorers, lineups/events/statistics. When the key is
+ * absent or the daily quota is spent, everything falls back to TheSportsDB's free
+ * public tier, whose truncation the UI labels honestly. The key never ships in the
+ * app. No content is copied from OneFootball/433 or any other app.
  */
 object Football {
 
     private const val BASE = "https://www.thesportsdb.com/api/v1/json/123"
+    private val LIVE_STATES = listOf("1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT")
 
     data class League(
         val id: Long,
@@ -68,11 +70,17 @@ object Football {
         val status: String,
         val venue: String,
         val round: String,
+        /** API-Football fixture id when the house server supplied this match. */
+        val apiId: Long = 0,
+        val minute: Int = -1,
     ) {
-        val finished: Boolean get() = homeScore != null && awayScore != null &&
-            status.lowercase() !in listOf("ns", "not started", "")
+        val finished: Boolean get() = status.uppercase() in listOf("FT", "AET", "PEN") ||
+            (homeScore != null && awayScore != null &&
+                status.lowercase() !in listOf("ns", "not started", "") &&
+                status.uppercase() !in LIVE_STATES)
         fun isLive(now: Long = System.currentTimeMillis()): Boolean =
-            now in start until start + 130 * 60_000L && !finished
+            status.uppercase() in LIVE_STATES ||
+                (now in start until start + 130 * 60_000L && !finished)
         fun isToday(now: Long = System.currentTimeMillis()): Boolean {
             val a = Calendar.getInstance().apply { timeInMillis = now }
             val b = Calendar.getInstance().apply { timeInMillis = start }
@@ -260,7 +268,8 @@ object Football {
                         .put("hb", m.homeBadge ?: "").put("ab", m.awayBadge ?: "")
                         .put("start", m.start)
                         .put("hs", m.homeScore ?: -1).put("as", m.awayScore ?: -1)
-                        .put("status", m.status).put("venue", m.venue).put("round", m.round),
+                        .put("status", m.status).put("venue", m.venue).put("round", m.round)
+                        .put("apiId", m.apiId).put("minute", m.minute),
                 )
             }
             cacheFile().writeText(JSONObject().put("at", System.currentTimeMillis()).put("matches", arr).toString())
@@ -276,6 +285,7 @@ object Football {
             j.optLong("start"),
             j.optInt("hs", -1).takeIf { it >= 0 }, j.optInt("as", -1).takeIf { it >= 0 },
             j.optString("status"), j.optString("venue"), j.optString("round"),
+            j.optLong("apiId"), j.optInt("minute", -1),
         )
     }
 
@@ -324,6 +334,66 @@ object Football {
         (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseEvent) }
     }.getOrDefault(emptyList())
 
+
+    // ---- house server first (API-Football via /api/football), TheSportsDB fallback ----
+
+    /** True once the house server answered with real data this session. */
+    @Volatile var serverLive: Boolean = false
+        private set
+
+    private suspend fun server(path: String): JSONObject? = runCatching {
+        val token = runCatching { Prefs.houseToken }.getOrDefault("")
+        if (token.isBlank()) return null
+        val o = JSONObject(
+            Net.get(
+                "${Net.SITE}/api/health?football=1&$path",
+                headers = mapOf("x-house" to token),
+                timeoutSec = 10,
+            ),
+        )
+        if (o.optBoolean("ok")) o.also { serverLive = true } else null
+    }.getOrNull()
+
+    private fun serverMatch(j: JSONObject): Match? {
+        val start = j.optLong("start")
+        if (start <= 0) return null
+        val apiId = j.optLong("apiId")
+        return Match(
+            // negative id space for server matches, so they never collide with
+            // TheSportsDB ids in caches and lists
+            id = if (apiId > 0) -apiId else j.optLong("id"),
+            leagueId = j.optLong("leagueId"),
+            leagueName = j.optString("league"),
+            home = j.optString("home"),
+            away = j.optString("away"),
+            homeBadge = j.str("homeBadge"),
+            awayBadge = j.str("awayBadge"),
+            start = start,
+            homeScore = j.optInt("homeScore", -1).takeIf { it >= 0 },
+            awayScore = j.optInt("awayScore", -1).takeIf { it >= 0 },
+            status = j.optString("status"),
+            venue = j.optString("venue"),
+            round = j.optString("round"),
+            apiId = apiId,
+            minute = j.optInt("minute", -1),
+        )
+    }
+
+    private fun serverMatches(o: JSONObject?): List<Match> {
+        val arr = o?.optJSONArray("matches") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::serverMatch) }
+    }
+
+    /**
+     * Live scores for followed clubs, for goal alerts while the section is open.
+     * One server call, cached two minutes upstream — polling faster than that
+     * would only burn the family's daily quota.
+     */
+    suspend fun liveScores(leagues: List<League>): List<Match> = withContext(Dispatchers.IO) {
+        val ids = leagues.take(16).joinToString(",") { it.id.toString() }
+        serverMatches(server("type=live&leagues=$ids")).filter { it.isLive() }
+    }
+
     /**
      * Fixtures for everything followed: next + recent per league, next + last per club.
      * Progress is reported as each source lands, so the schedule fills instead of waiting.
@@ -336,6 +406,25 @@ object Football {
         val byId = LinkedHashMap<Long, Match>()
         cachedMatches().forEach { byId[it.id] = it }
         if (byId.isNotEmpty()) withContext(Dispatchers.Main) { onProgress(sorted(byId.values)) }
+
+        // House server first: today's live scores + each followed league's
+        // fixtures in two cached calls. Only if it has no key/quota do we
+        // spend the slower per-league TheSportsDB fan-out below.
+        val leagueIds = leagues.take(12).joinToString(",") { it.id.toString() }
+        if (leagueIds.isNotBlank()) {
+            val fromServer = serverMatches(server("type=fixtures&leagues=$leagueIds")) +
+                serverMatches(server("type=today&leagues=$leagueIds"))
+            if (fromServer.isNotEmpty()) {
+                fromServer.forEach { byId[it.id] = it }
+                val now = System.currentTimeMillis()
+                val kept = sorted(byId.values).filter {
+                    it.start > now - 7 * 86_400_000L && it.start < now + 62 * 86_400_000L
+                }
+                saveMatches(kept)
+                withContext(Dispatchers.Main) { onProgress(kept) }
+                return@withContext kept
+            }
+        }
 
         val jobs = ArrayList<suspend () -> List<Match>>()
         leagues.take(12).forEach { l ->
@@ -432,8 +521,21 @@ object Football {
         return if (c.get(Calendar.MONTH) >= Calendar.JULY) "$y-${y + 1}" else "${y - 1}-$y"
     }
 
-    /** League table. The free tier truncates it; the UI labels that honestly. */
+    /** League table: full from the house server, truncated free fallback labelled in UI. */
     suspend fun table(league: League): List<TableRow> = withContext(Dispatchers.IO) {
+        server("type=standings&league=${league.id}")?.optJSONArray("table")?.let { arr ->
+            val rows = (0 until arr.length()).mapNotNull { i ->
+                val j = arr.optJSONObject(i) ?: return@mapNotNull null
+                TableRow(
+                    rank = j.optInt("rank", i + 1), team = j.optString("team"),
+                    badge = j.str("badge"), played = j.optInt("played"),
+                    won = j.optInt("won"), drawn = j.optInt("drawn"), lost = j.optInt("lost"),
+                    goalDiff = j.optInt("goalDiff"), points = j.optInt("points"),
+                    form = j.optString("form"),
+                )
+            }.sortedBy { it.rank }
+            if (rows.isNotEmpty()) return@withContext rows
+        }
         runCatching {
             val o = JSONObject(
                 Net.get("$BASE/lookuptable.php?l=${league.id}&s=${season()}", timeoutSec = 8),
@@ -462,6 +564,14 @@ object Football {
      * no scorers endpoint, so this is partial by construction and labelled as such.
      */
     suspend fun scorers(league: League): List<Scorer> = withContext(Dispatchers.IO) {
+        server("type=scorers&league=${league.id}")?.optJSONArray("scorers")?.let { arr ->
+            val rows = (0 until arr.length()).mapNotNull { i ->
+                val j = arr.optJSONObject(i) ?: return@mapNotNull null
+                Scorer(j.optString("player"), j.optString("team"), j.optInt("goals"))
+                    .takeIf { it.player.isNotBlank() }
+            }
+            if (rows.isNotEmpty()) return@withContext rows
+        }
         runCatching {
             val o = JSONObject(Net.get("$BASE/eventspastleague.php?id=${league.id}", timeoutSec = 8))
             val arr = o.optJSONArray("events") ?: JSONArray()
@@ -489,6 +599,20 @@ object Football {
 
     /** Lineup, statistics and events for one match — partial on the free tier. */
     suspend fun detail(match: Match): MatchDetail = withContext(Dispatchers.IO) {
+        if (match.apiId > 0) {
+            server("type=detail&fixture=${match.apiId}")?.optJSONObject("detail")?.let { d ->
+                fun strings(key: String): List<String> {
+                    val a = d.optJSONArray(key) ?: return emptyList()
+                    return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+                }
+                val statsArr = d.optJSONArray("stats") ?: JSONArray()
+                val stats = (0 until statsArr.length()).mapNotNull { i ->
+                    val pair = statsArr.optJSONArray(i) ?: return@mapNotNull null
+                    pair.optString(0).takeIf { it.isNotBlank() }?.let { it to pair.optString(1) }
+                }
+                return@withContext MatchDetail(strings("lineup"), stats, strings("events"), partial = false)
+            }
+        }
         suspend fun rows(path: String, key: String): JSONArray = runCatching {
             JSONObject(Net.get("$BASE/$path", timeoutSec = 8)).optJSONArray(key) ?: JSONArray()
         }.getOrDefault(JSONArray())
