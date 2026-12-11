@@ -89,8 +89,8 @@ fun SportHub(bottom: Dp = 0.dp) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        "watch" to "📺 شاهد الآن والقنوات",
-                        "football" to "⚽ كرة القدم والإحصائيات",
+                        "watch" to "شاهد الآن",
+                        "football" to "كرة القدم",
                     ).forEach { (id, label) ->
                         val on = half == id
                         Focusable({ half = id }, shape = RoundedCornerShape(50), lift = 1.03f) { focused ->
@@ -98,8 +98,8 @@ fun SportHub(bottom: Dp = 0.dp) {
                                 label, maxLines = 1,
                                 modifier = Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
-                                        else Brush.horizontalGradient(listOf(Color(0xFF1C1C20), Color(0xFF141416))),
+                                        if (on) Brush.linearGradient(listOf(Sport.Pink, Sport.Pink))
+                                        else Brush.linearGradient(listOf(Sport.SurfaceHi, Sport.SurfaceHi)),
                                         RoundedCornerShape(50),
                                     )
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -345,6 +345,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     // in channel by channel behind it. Never a blank spinner.
     LaunchedEffect(lineup, tick) {
         val l = lineup ?: return@LaunchedEffect
+        // Selecting the 48 guide channels regex-normalises thousands of names;
+        // that belongs off the main thread or the tab entry stutters.
+        val wanted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val catName = l.categories.associate { it.id to it.name }
         val wanted = LinkedHashMap<String, Live.Channel>()
         fun keyOf(ch: Live.Channel) = ch.name.lowercase()
@@ -356,6 +359,8 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
         for (ch in l.channels) {
             if (wanted.size >= 48) break
             if (Live.isSportsChannel(ch, catName[ch.category])) wanted.putIfAbsent(keyOf(ch), ch)
+        }
+        wanted
         }
         guideLoading = true
         runCatching {
@@ -433,9 +438,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                 val sections = remember(l, visible, hiddenCat) {
                     val counts = visible.groupingBy { it.category }.eachCount()
                     listOf(
-                        "matches" to "⚽ مباريات اليوم",
+                        "matches" to "مباريات اليوم",
                         "guide" to "الدليل",
-                        "fav" to "⭐ المفضلة",
+                        "fav" to "المفضلة",
                         "recent" to "آخر القنوات",
                         "all" to "كل القنوات",
                     ) + l.categories
@@ -464,8 +469,8 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             Row(
                                 Modifier
                                     .background(
-                                        if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
-                                        else Brush.horizontalGradient(listOf(Color(0xFF1E1E22), Color(0xFF17171A))),
+                                        if (on) Brush.linearGradient(listOf(Sport.Pink, Sport.Pink))
+                                        else Brush.linearGradient(listOf(Sport.SurfaceHi, Sport.SurfaceHi)),
                                         RoundedCornerShape(50),
                                     )
                                     .border(1.dp, if (on) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(50))
@@ -605,15 +610,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
     Focusable(onClick, shape = RoundedCornerShape(20.dp), lift = 1.025f) { focused ->
         Column(
             Modifier.fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            (if (live) Sport.Red else Sport.Violet).copy(alpha = if (focused) 0.22f else 0.12f),
-                            Color.White, Color.White,
-                        ),
-                    ),
-                    RoundedCornerShape(22.dp),
-                )
+                .background(Sport.Surface, RoundedCornerShape(18.dp))
                 .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(22.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -642,7 +639,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                 Text("الساعة ⁦${clock(m.programme.start)}⁩", color = Sport.InkText, style = MaterialTheme.typography.bodySmall)
                 m.programme.commentator?.let {
                     Text(
-                        "🎙 $it",
+                        "المعلق: $it",
                         color = Sport.Pink, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
@@ -654,7 +651,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
                 ) {
                     Box(
                         Modifier.fillMaxWidth(m.programme.progress(nowMs)).height(4.dp)
-                            .background(Brush.horizontalGradient(listOf(Sport.Lime, Sport.Emerald, Sport.Cyan)), RoundedCornerShape(50)),
+                            .background(Sport.Pink, RoundedCornerShape(50)),
                     )
                 }
             }
@@ -705,24 +702,10 @@ private fun MatchesView(
     }
 
     // Channel + commentator for a football match, from the provider guide.
-    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? {
-        val g = guide ?: return null
-        val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
-            .filter { it.isNotBlank() }.map { it.lowercase() }
-        var best: Pair<Live.Channel, Live.Programme>? = null
-        val byId = lineup.channels.associateBy { it.id }
-        for ((chId, programmes) in g.byChannel) {
-            val ch = byId[chId] ?: continue
-            for (prog in programmes) {
-                if (Live.isJunkTitle(prog.title)) continue
-                if (kotlin.math.abs(prog.start - m.start) > 45 * 60_000L) continue
-                val title = prog.title.lowercase()
-                val hits = names.count { it in title }
-                if (hits > 0 && (best == null || hits > 1)) best = ch to prog
-            }
-        }
-        return best
+    val guideIndex by produceState(GuideIndex(null, null), lineup, guide) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { GuideIndex(lineup, guide) }
     }
+    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? = guideIndex.channelFor(m)
 
     val leagueIds = leagues.map { it.id }.toSet()
     val teamNames = teams.map { it.name.lowercase() }.toSet()
@@ -745,7 +728,7 @@ private fun MatchesView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("mine" to "⚽ مبارياتي", "today" to "اليوم", "upcoming" to "القادمة").forEach { (id, label) ->
+            listOf("mine" to "مبارياتي", "today" to "اليوم", "upcoming" to "القادمة").forEach { (id, label) ->
                 val on = filter == id
                 Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) {
                     Text(
@@ -775,7 +758,7 @@ private fun MatchesView(
                     else selected = m
                 },
                 leagues = leagues,
-                channelKey = guide?.at,
+                channelKey = guideIndex,
                 emptyText = "تابع دوري أو نادي من قسم كرة القدم، وتطلع مبارياته هنا بنفس البطاقات والإحصائيات.",
             )
             guideMatches.isNotEmpty() -> LazyVerticalGrid(
@@ -845,7 +828,7 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
             Text("الساعة ⁦${clock(m.programme.start)}⁩ · ${countdownText(m.programme.start, nowMs)}", color = Sport.Pink, style = MaterialTheme.typography.bodyMedium)
             m.programme.commentator?.let {
                 Text(
-                    "🎙 المعلق: $it",
+                    "المعلق: $it",
                     color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -1208,11 +1191,15 @@ private fun ChannelGrid(
 private fun Logo(ch: Live.Channel, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF1C1C20), Color(0xFF232328))))
+            .background(Sport.SurfaceHi)
             .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        if (ch.logo != null) AsyncImage(ch.logo, null, Modifier.fillMaxSize().padding(5.dp))
+        if (ch.logo != null) AsyncImage(
+            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                .data(ch.logo).size(144).crossfade(false).build(),
+            contentDescription = null, modifier = Modifier.fillMaxSize().padding(5.dp),
+        )
         else Text(ch.name.take(2), color = Sport.InkText.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -1283,9 +1270,7 @@ private fun ChannelCard(
         Column(
             Modifier.fillMaxWidth()
                 .background(
-                    Brush.linearGradient(
-                        listOf(Sport.Violet.copy(alpha = if (focused) 0.20f else 0.08f), Color(0xFF141416), Color(0xFF101012)),
-                    ),
+                    Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                     RoundedCornerShape(20.dp),
                 )
                 .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(20.dp))

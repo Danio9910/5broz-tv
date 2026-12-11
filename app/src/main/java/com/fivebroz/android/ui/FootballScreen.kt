@@ -38,39 +38,59 @@ import java.util.Locale
  * tables, scorers, results and a match page. Pressing a match that has started opens
  * its channel in «مباشر» at once.
  */
-/** Stadium-night backdrop: deep pitch gradient + two soft floodlight glows. Static brushes only. */
+/** Flat near-black sport surface. No glow blobs, no decorative gradients:
+ *  the colour comes from league accents and badges, like a real scores app. */
 @Composable
 internal fun SportBackdrop(content: @Composable () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF1A1D00), Sport.PaperBg, Color(0xFF0A0F1E))),
-        ),
-    ) {
-        Box(
-            Modifier.align(Alignment.TopStart).size(420.dp).offset(x = (-140).dp, y = (-180).dp)
-                .background(Brush.radialGradient(listOf(Sport.Pink.copy(alpha = 0.14f), Color.Transparent)), CircleShape),
-        )
-        Box(
-            Modifier.align(Alignment.TopEnd).size(380.dp).offset(x = 130.dp, y = (-160).dp)
-                .background(Brush.radialGradient(listOf(Sport.Violet.copy(alpha = 0.22f), Color.Transparent)), CircleShape),
-        )
-        content()
-    }
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) { content() }
 }
 
-/** Big sporty section title with a vivid accent bar. */
+/** Section title: one solid accent rule, quiet subtitle. */ section title with a vivid accent bar. */
 @Composable
 internal fun SportTitle(title: String, subtitle: String) {
     val tv = LocalIsTv.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier.width(6.dp).height(if (tv) 44.dp else 36.dp)
-                .background(Brush.verticalGradient(listOf(Sport.Pink, Sport.Violet, Sport.Cyan)), RoundedCornerShape(50)),
+                .background(Sport.Pink, RoundedCornerShape(50)),
         )
         Column {
             Text(title, color = Sport.InkText, style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall)
-            Text(subtitle, color = Sport.Pink, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(subtitle, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
+    }
+}
+
+
+/**
+ * Channel matching for a list of matches, done once per guide version on a
+ * background thread. The old path rebuilt a map of every channel in the
+ * subscription for every match, on the main thread, on every guide progress
+ * update — that was the multi-second freeze when opening the tab on a phone.
+ * The index (channel by id + pre-lowered programme titles) is built once;
+ * matching itself never touches composition.
+ */
+internal class GuideIndex(lineup: Live.Lineup?, guide: Live.Guide?) {
+    private val byId: Map<Long, Live.Channel> = lineup?.channels?.associateBy { it.id } ?: emptyMap()
+    private val programmes: List<Triple<Live.Channel, Live.Programme, String>> =
+        if (guide == null) emptyList() else guide.byChannel.flatMap { (chId, progs) ->
+            val ch = byId[chId] ?: return@flatMap emptyList()
+            progs.filter { !Live.isJunkTitle(it.title) }
+                .map { Triple(ch, it, it.title.lowercase()) }
+        }
+
+    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? {
+        if (programmes.isEmpty()) return null
+        val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
+            .filter { it.isNotBlank() }.map { it.lowercase() }
+        var best: Pair<Live.Channel, Live.Programme>? = null
+        var bestHits = 0
+        for ((ch, prog, title) in programmes) {
+            if (kotlin.math.abs(prog.start - m.start) > 45 * 60_000L) continue
+            val hits = names.count { it in title }
+            if (hits > bestHits) { bestHits = hits; best = ch to prog; if (hits >= 2) break }
+        }
+        return best
     }
 }
 
@@ -141,30 +161,19 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     LaunchedEffect(tick) {
         runCatching { Live.lineup() }.onSuccess { lineup = it }
         val l = lineup ?: return@LaunchedEffect
-        val catName = l.categories.associate { it.id to it.name }
-        val sports = l.channels.filter { Live.isSportsChannel(it, catName[it.category]) }
-            .distinctBy { it.name.lowercase() }.take(48)
+        val sports = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val catName = l.categories.associate { it.id to it.name }
+            l.channels.filter { Live.isSportsChannel(it, catName[it.category]) }
+                .distinctBy { it.name.lowercase() }.take(48)
+        }
         runCatching { Live.guideStreaming(sports) { guide = it } }
     }
 
-    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? {
-        val l = lineup ?: return null
-        val g = guide ?: return null
-        val names = listOf(m.home, m.away, Football.arabicTeam(m.home), Football.arabicTeam(m.away))
-            .filter { it.isNotBlank() }.map { it.lowercase() }
-        var best: Pair<Live.Channel, Live.Programme>? = null
-        val byId = l.channels.associateBy { it.id }
-        for ((chId, programmes) in g.byChannel) {
-            val ch = byId[chId] ?: continue
-            for (p in programmes) {
-                if (kotlin.math.abs(p.start - m.start) > 45 * 60_000L) continue
-                val title = p.title.lowercase()
-                val hits = names.count { it in title }
-                if (hits > 0 && (best == null || hits > 1)) best = ch to p
-            }
-        }
-        return best
+    // Index built once per lineup/guide version, never per match.
+    val guideIndex by produceState(GuideIndex(null, null), lineup, guide) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { GuideIndex(lineup, guide) }
     }
+    fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? = guideIndex.channelFor(m)
 
     fun openMatch(m: Football.Match) {
         val found = channelFor(m)
@@ -183,7 +192,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             m.home.lowercase() in teamNames || m.away.lowercase() in teamNames
 
     val sections = listOf(
-        "live" to "🔴 مباشر الآن",
+        "live" to "مباشر الآن",
         "mine" to "مبارياتي",
         "today" to "اليوم",
         "upcoming" to "القادمة",
@@ -236,8 +245,8 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                         name, maxLines = 1,
                         modifier = Modifier
                             .background(
-                                if (on) Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000)))
-                                else Brush.horizontalGradient(listOf(Color(0xFF1E1E22), Color(0xFF17171A))),
+                                if (on) Brush.linearGradient(listOf(Sport.Pink, Sport.Pink))
+                                else Brush.linearGradient(listOf(Sport.SurfaceHi, Sport.SurfaceHi)),
                                 RoundedCornerShape(50),
                             )
                             .border(1.dp, if (on) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(50))
@@ -282,7 +291,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                     channelFor = ::channelFor,
                     onMatch = ::openMatch,
                     leagues = leagues,
-                    channelKey = guide?.at,
+                    channelKey = guideIndex,
                     emptyText = when (section) {
                         "today" -> "ما فيه مباريات اليوم من دورياتك وأنديتك."
                         "results" -> "ما فيه نتائج قريبة بعد."
@@ -363,11 +372,15 @@ internal fun FormDots(form: String) {
 private fun Badge(url: String?, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF1C1C20), Color(0xFF232328))))
+            .background(Sport.SurfaceHi)
             .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        if (url != null) AsyncImage(url, null, Modifier.fillMaxSize().padding(4.dp))
+        if (url != null) AsyncImage(
+            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                .data(url).size(144).crossfade(false).build(),
+            contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp),
+        )
         else Ic(Icons.Ball, size * 0.55f, Sport.InkMuted)
     }
 }
@@ -391,8 +404,8 @@ internal fun FootballMatchCard(
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(6.dp)
-                    .background(Brush.horizontalGradient(listOf(accent, Sport.Pink, Sport.Amber)), RoundedCornerShape(50)),
+                Modifier.fillMaxWidth().height(3.dp)
+                    .background(accent, RoundedCornerShape(50)),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(accent, CircleShape))
@@ -404,7 +417,7 @@ internal fun FootballMatchCard(
                 )
                 when {
                     live -> Row(
-                        Modifier.background(Brush.horizontalGradient(listOf(Sport.Red, Color(0xFFB91C1C))), RoundedCornerShape(50))
+                        Modifier.background(Sport.Red, RoundedCornerShape(50))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -448,7 +461,7 @@ internal fun FootballMatchCard(
             if (stats != null && (stats.first != null || stats.second != null)) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF1C1C20), accent.copy(alpha = 0.14f), Color(0xFF1C1C20))), RoundedCornerShape(14.dp))
+                        .background(Sport.SurfaceHi, RoundedCornerShape(12.dp))
                         .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -476,13 +489,13 @@ internal fun FootballMatchCard(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (channel != null) {
                     Text(
-                        "📺 ${channel.first.name}",
+                        channel.first.name,
                         color = Sport.InkText,
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                     channel.second.commentator?.let {
                         Text(
-                            "🎙 $it",
+                            "المعلق: $it",
                             color = accent, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         )
                     }
@@ -523,8 +536,14 @@ internal fun MatchList(
     }
     // Channel matching scans the whole guide; do it once per list/guide
     // version, never per card per recomposition (weak TVs must stay smooth).
-    val channelsByMatch = remember(matches, channelKey) {
-        matches.associate { it.id to channelFor(it) }
+    // Matching runs off the main thread; cards paint immediately and the
+    // channel/commentator line fills in when the background pass lands.
+    val channelsByMatch by produceState<Map<Long, Pair<Live.Channel, Live.Programme>?>>(
+        emptyMap(), matches, channelKey,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            matches.associate { it.id to channelFor(it) }
+        }
     }
     LaunchedEffect(leagues, matches) {
         val out = HashMap<String, Football.TableRow>()
@@ -629,7 +648,7 @@ internal fun MatchPage(
         LazyColumn(
             Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(0.92f)
                 .background(
-                    Brush.verticalGradient(listOf(leagueAccent(m).copy(alpha = 0.20f), Color(0xFF141416), Color(0xFF101012))),
+                    Brush.verticalGradient(listOf(Color(0xFF17171A), Color(0xFF101012))),
                     RoundedCornerShape(24.dp),
                 )
                 .border(1.dp, leagueAccent(m).copy(alpha = 0.6f), RoundedCornerShape(24.dp))
@@ -751,11 +770,11 @@ internal fun MatchPage(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(
                                     Modifier.weight((home / total).coerceAtLeast(0.03f)).height(7.dp)
-                                        .background(Brush.horizontalGradient(listOf(Sport.Violet, Sport.Royal)), RoundedCornerShape(50)),
+                                        .background(Sport.VioletDeep, RoundedCornerShape(50)),
                                 )
                                 Box(
                                     Modifier.weight((away / total).coerceAtLeast(0.03f)).height(7.dp)
-                                        .background(Brush.horizontalGradient(listOf(Sport.Pink, Color(0xFFC6E000))), RoundedCornerShape(50)),
+                                        .background(Sport.Pink, RoundedCornerShape(50)),
                                 )
                             }
                         }
@@ -1081,9 +1100,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
                 Row(
                     Modifier.fillMaxWidth()
                         .background(
-                            Brush.horizontalGradient(
-                                listOf(zone.copy(alpha = if (focused) 0.30f else 0.16f), Color(0xFF141416), Color(0xFF101012)),
-                            ),
+                            Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                             RoundedCornerShape(12.dp),
                         )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1164,9 +1181,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                 Row(
                     Modifier.fillMaxWidth()
                         .background(
-                            Brush.horizontalGradient(
-                                listOf(medal.copy(alpha = if (focused) 0.30f else 0.16f), Color(0xFF141416), Color(0xFF101012)),
-                            ),
+                            Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                             RoundedCornerShape(12.dp),
                         )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1187,7 +1202,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
                             color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         )
                     }
-                    Text("⚽ ⁦${s.goals}⁩", color = medal, style = MaterialTheme.typography.titleMedium)
+                    Text("⁦${s.goals}⁩ هدف", color = medal, style = MaterialTheme.typography.titleMedium)
                 }
                 }
             }

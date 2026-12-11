@@ -60,8 +60,11 @@ object Sport {
     val PaperCard = Color(0xFF141416)
     val InkText = Color(0xFFF5F5F2)
     val InkMuted = Color(0xFF9B9BA4)
-    val Pink = Color(0xFFE8FF00) // neon accent
-    val VioletDeep = Color(0xFFB7C400)
+    val Pink = Color(0xFFD9E021) // the one sport accent, used sparingly
+    val VioletDeep = Color(0xFF8B93F8)
+    val Hairline = Color(0xFF26262B)
+    val Surface = Color(0xFF141416)
+    val SurfaceHi = Color(0xFF1C1C20)
 }
 
 object C {
