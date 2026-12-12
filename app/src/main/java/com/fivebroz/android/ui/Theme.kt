@@ -12,6 +12,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.isSp
 import androidx.compose.ui.unit.sp
 import com.fivebroz.android.R
 
@@ -28,11 +29,18 @@ object Look {
     )
     var accent by androidx.compose.runtime.mutableStateOf(accents[1].second)
     var amoled by androidx.compose.runtime.mutableStateOf(false)
+    /** Accessibility (Settings): 0 عادي, 1 كبير, 2 أكبر — scales every text style. */
+    var fontStep by androidx.compose.runtime.mutableIntStateOf(0)
+    /** Accessibility: brighter secondary text, stronger borders/focus. */
+    var highContrast by androidx.compose.runtime.mutableStateOf(false)
+    val fontScale: Float get() = when (fontStep) { 1 -> 1.15f; 2 -> 1.3f; else -> 1f }
 
     fun load() {
         val i = com.fivebroz.android.data.Prefs.accent.let { if (it < 0) (if (com.fivebroz.android.data.Prefs.profileKids) 6 else 1) else it } // white by default now (Apple TV-calm)
         accent = accents.getOrNull(i)?.second ?: accents[1].second
         amoled = com.fivebroz.android.data.Prefs.amoled
+        fontStep = com.fivebroz.android.data.Prefs.fontScaleStep
+        highContrast = com.fivebroz.android.data.Prefs.highContrast
     }
 }
 
@@ -59,10 +67,10 @@ object Sport {
     val PaperBg = Color(0xFF060607)
     val PaperCard = Color(0xFF141416)
     val InkText = Color(0xFFF5F5F2)
-    val InkMuted = Color(0xFF9B9BA4)
+    val InkMuted: Color get() = if (Look.highContrast) Color(0xFFD6D6DE) else Color(0xFF9B9BA4)
     val Pink = Color(0xFFD9E021) // the one sport accent, used sparingly
     val VioletDeep = Color(0xFF8B93F8)
-    val Hairline = Color(0xFF26262B)
+    val Hairline: Color get() = if (Look.highContrast) Color(0xFF4A4A52) else Color(0xFF26262B)
     val Surface = Color(0xFF141416)
     val SurfaceHi = Color(0xFF1C1C20)
 }
@@ -74,7 +82,7 @@ object C {
     val Ink700 = Color(0xFF26262B)
     val Ink600 = Color(0xFF3A3A42)
     val Paper = Color(0xFFF4F1EA)
-    val Muted = Color(0xFFA9A9B2) // secondary text: readable on a modest screen in daylight
+    val Muted: Color get() = if (Look.highContrast) Color(0xFFDEDEE6) else Color(0xFFA9A9B2) // secondary text
     val Gold: Color get() = Look.accent
     val Danger = Color(0xFFE07A6B)
 }
@@ -101,6 +109,11 @@ val LocalIsTablet = staticCompositionLocalOf { false }
 @Composable
 fun FiveBrozTheme(content: @Composable () -> Unit) {
     val base = TextStyle(fontFamily = Cairo, color = C.Paper)
+    val fs = Look.fontScale
+    fun TextStyle.scaled(): TextStyle = copy(
+        fontSize = if (fontSize.isSp) (fontSize.value * fs).sp else fontSize,
+        lineHeight = if (lineHeight.isSp) (lineHeight.value * fs).sp else lineHeight,
+    )
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = C.Gold,
@@ -112,23 +125,23 @@ fun FiveBrozTheme(content: @Composable () -> Unit) {
         ),
         typography = Typography(
             // Two weights only (regular + semibold): quieter, more expensive-looking.
-            displayLarge = base.copy(fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 46.sp),
-            headlineMedium = base.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 34.sp),
-            titleLarge = base.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp),
-            titleMedium = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
-            bodyLarge = base.copy(fontSize = 15.sp, lineHeight = 25.sp),
-            bodyMedium = base.copy(fontSize = 13.sp, lineHeight = 21.sp),
-            labelLarge = base.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-            labelMedium = base.copy(fontSize = 12.sp),
+            displayLarge = base.copy(fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 46.sp).scaled(),
+            headlineMedium = base.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 34.sp).scaled(),
+            titleLarge = base.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp).scaled(),
+            titleMedium = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp).scaled(),
+            bodyLarge = base.copy(fontSize = 15.sp, lineHeight = 25.sp).scaled(),
+            bodyMedium = base.copy(fontSize = 13.sp, lineHeight = 21.sp).scaled(),
+            labelLarge = base.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium).scaled(),
+            labelMedium = base.copy(fontSize = 12.sp).scaled(),
             // The rest set too: left to Material's defaults they had no colour, so outside a
             // Surface they came out black on the dark page (e.g. the import screen's title).
-            displayMedium = base.copy(fontSize = 32.sp, fontWeight = FontWeight.SemiBold, lineHeight = 42.sp),
-            displaySmall = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp),
-            headlineLarge = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp),
-            headlineSmall = base.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp),
-            titleSmall = base.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-            bodySmall = base.copy(fontSize = 12.sp, lineHeight = 19.sp),
-            labelSmall = base.copy(fontSize = 11.sp),
+            displayMedium = base.copy(fontSize = 32.sp, fontWeight = FontWeight.SemiBold, lineHeight = 42.sp).scaled(),
+            displaySmall = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp).scaled(),
+            headlineLarge = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp).scaled(),
+            headlineSmall = base.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp).scaled(),
+            titleSmall = base.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp).scaled(),
+            bodySmall = base.copy(fontSize = 12.sp, lineHeight = 19.sp).scaled(),
+            labelSmall = base.copy(fontSize = 11.sp).scaled(),
         ),
         content = content,
     )

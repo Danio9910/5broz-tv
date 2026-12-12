@@ -24,6 +24,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +35,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,12 +62,15 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.fivebroz.android.data.ArabicErrors
+import com.fivebroz.android.data.Football
 import com.fivebroz.android.data.Live
 import com.fivebroz.android.data.Net
 import com.fivebroz.android.data.Prefs
 import com.fivebroz.android.ui.C
 import com.fivebroz.android.ui.FiveBrozTheme
 import com.fivebroz.android.ui.Focusable
+import com.fivebroz.android.ui.GuideIndex
 import com.fivebroz.android.ui.Ic
 import com.fivebroz.android.ui.Icons
 import kotlinx.coroutines.Dispatchers
@@ -87,9 +94,10 @@ import kotlin.math.abs
  *
  * Navigation is one rule on every device: one tile is active and every command goes to it.
  * TV: arrows move the frame, OK opens the channel list for the active tile, CH +/− and
- * number keys change its channel, MENU opens its options. Phone/tablet: tap a tile to
- * activate it, swipe on it to change its channel, long-press for options, double-tap to
- * fill the screen with it.
+ * number keys change its channel, MENU opens its options (including swapping this tile
+ * with any other). Phone/tablet: tap a tile to activate it, drag it onto a neighbour to
+ * swap places (both keep playing, no reconnect), swipe a single screen to change its
+ * channel, long-press for options, double-tap to fill the screen with it.
  */
 @OptIn(UnstableApi::class)
 class LivePlayerActivity : ComponentActivity() {
@@ -148,7 +156,7 @@ class LivePlayerActivity : ComponentActivity() {
             val ch = lineup.getOrNull(channelIndex) ?: return
             val url = if (tiles.size == 1) catchupUrl ?: Live.url(ch, hls) else Live.url(ch, hls)
             if (url == null) {
-                failed = "سجّل اشتراكك من «مباشر»"
+                failed = "ما فيه اشتراك مربوط على هالجهاز. اربط اشتراكك من «المباشر والكرة» أول، وبعدها افتح القناة."
                 loading = false
                 return
             }
@@ -200,6 +208,7 @@ class LivePlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Prefs.init(applicationContext)
         Live.init(applicationContext)
+        Football.init(applicationContext)
         isTv = packageManager.hasSystemFeature("android.software.leanback")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -267,10 +276,17 @@ class LivePlayerActivity : ComponentActivity() {
         }
     }
 
+    /** The tile that is heard: pinned or active, but never an analyst (stats) tile. */
+    private fun heardIndex(): Int {
+        val wanted = if (audioPin in tiles.indices) audioPin else active
+        if (tiles.getOrNull(wanted)?.isStats == false) return wanted
+        return tiles.indexOfFirst { !it.isStats }.coerceAtLeast(0)
+    }
+
     /** One sound only: the pinned tile, or the active one. Every picture keeps playing. */
     private fun applyAudio() {
-        val heard = if (audioPin in tiles.indices) audioPin else active
-        tiles.forEachIndexed { i, t -> t.player.volume = if (i == heard) 1f else 0f }
+        val heard = heardIndex()
+        tiles.forEachIndexed { i, t -> t.player.volume = if (i == heard && !t.isStats) 1f else 0f }
     }
 
     private fun activate(i: Int) {
@@ -295,7 +311,7 @@ class LivePlayerActivity : ComponentActivity() {
         }
         tile.attempts++
         if (tile.attempts > 6) {
-            tile.failed = "القناة ما تشتغل الحين"
+            tile.failed = ArabicErrors.describe("channel")
             tile.loading = false
             return
         }
@@ -384,13 +400,18 @@ class LivePlayerActivity : ComponentActivity() {
         showInfo()
     }
 
+    /**
+     * Swap two tiles' places. The Tile objects themselves move, so both
+     * streams keep playing through the swap — no reconnect, no frozen frame,
+     * no extra connection from the subscription.
+     */
     private fun swapTiles(a: Int, b: Int) {
         if (a !in tiles.indices || b !in tiles.indices || a == b) return
-        val tmp = tiles[a].channelIndex
-        tiles[a].channelIndex = tiles[b].channelIndex
-        tiles[b].channelIndex = tmp
-        tiles[a].play()
-        tiles[b].play()
+        val tmp = tiles[a]
+        tiles[a] = tiles[b]
+        tiles[b] = tmp
+        if (audioPin == a) audioPin = b else if (audioPin == b) audioPin = a
+        if (expanded == a) expanded = b else if (expanded == b) expanded = a
         activate(b)
     }
 
@@ -457,20 +478,7 @@ class LivePlayerActivity : ComponentActivity() {
 
     /** Move the active frame spatially, the way the tiles sit on screen. */
     private fun moveActive(dx: Int, dy: Int) {
-        val n = tiles.size
-        if (n <= 1) return
-        val cols = when {
-            expanded >= 0 -> 1
-            n == 2 -> if (landscape) 2 else 1
-            n == 3 -> if (landscape) 2 else 1
-            else -> 2
-        }
-        val rows = (n + cols - 1) / cols
-        var col = active % cols
-        var row = active / cols
-        col = (col + dx).coerceIn(0, cols - 1)
-        row = (row + dy).coerceIn(0, rows - 1)
-        val target = (row * cols + col).coerceAtMost(n - 1)
+        val target = TileNav.move(tiles.size, landscape, active, dx, dy)
         if (target != active) activate(target)
     }
 
@@ -540,7 +548,7 @@ class LivePlayerActivity : ComponentActivity() {
 
     @Composable
     private fun TileGrid() {
-        val heard = if (audioPin in tiles.indices) audioPin else active
+        val heard = heardIndex()
         val shown = when {
             inPip -> listOf(heard.coerceIn(0, tiles.lastIndex))
             expanded in tiles.indices -> listOf(expanded)
@@ -585,10 +593,18 @@ class LivePlayerActivity : ComponentActivity() {
         val tile = tiles.getOrNull(i) ?: return
         val ch = lineup.getOrNull(tile.channelIndex)
         val isActive = i == active && tiles.size > 1
-        val heard = (if (audioPin in tiles.indices) audioPin else active) == i
+        val heard = heardIndex() == i && !tile.isStats
         var dragX by remember(i) { mutableFloatStateOf(0f) }
+        var dragY by remember(i) { mutableFloatStateOf(0f) }
         Box(
             modifier
+                .zIndex(if (dragX != 0f || dragY != 0f) 2f else 0f)
+                .graphicsLayer {
+                    // The tile follows the finger while dragging; it snaps back
+                    // (or swaps) on release. Draw-only: no recomposition storm.
+                    translationX = dragX
+                    translationY = dragY
+                }
                 .background(Color.Black)
                 .then(
                     if (isActive) Modifier.border(3.dp, C.Gold) else Modifier.border(1.dp, Color.White.copy(alpha = 0.14f)),
@@ -607,17 +623,25 @@ class LivePlayerActivity : ComponentActivity() {
                         onLongPress = { if (catchupUrl == null) optionsFor = i },
                     )
                 }
-                .pointerInput(i, tiles.size) {
+                .pointerInput(i, tiles.size, expanded) {
                     detectDragGestures(
                         onDragEnd = {
-                            if (abs(dragX) > 120f && catchupUrl == null) {
+                            if (catchupUrl == null && tiles.size > 1 && expanded < 0) {
+                                // Drag onto a neighbour: swap places, both keep playing.
+                                val target = TileNav.dragTarget(tiles.size, landscape, i, dragX, dragY)
+                                if (target >= 0) swapTiles(i, target) else activate(i)
+                            } else if (abs(dragX) > 120f && catchupUrl == null) {
+                                // One screen (or one expanded): swipe changes its channel.
                                 activate(i)
                                 zap(if (dragX < 0) 1 else -1)
                             }
-                            dragX = 0f
+                            dragX = 0f; dragY = 0f
                         },
-                        onDragCancel = { dragX = 0f },
-                    ) { _, drag -> dragX += drag.x }
+                        onDragCancel = { dragX = 0f; dragY = 0f },
+                    ) { _, drag ->
+                        if (tiles.size > 1 && expanded < 0) { dragX += drag.x; dragY += drag.y }
+                        else dragX += drag.x
+                    }
                 },
         ) {
             if (tile.isStats) {
@@ -669,35 +693,135 @@ class LivePlayerActivity : ComponentActivity() {
     }
 
 
-    /** Analyst tile: what's on this channel now and next, from the kept guide. */
+    /**
+     * Analyst tile: the full match picture beside the live tiles — score,
+     * minute, events and statistics from the house server's stored data
+     * (Football.detail, cached), refreshed every minute while it is on
+     * screen. The match is the one the guide matching ties to this channel;
+     * when no match can be tied honestly, it shows the channel's guide and
+     * says so instead of inventing numbers.
+     */
     @Composable
     private fun StatsTile(ch: Live.Channel?, modifier: Modifier) {
+        var match by remember(ch?.id) { mutableStateOf<Football.Match?>(null) }
+        var detail by remember(ch?.id) { mutableStateOf<Football.MatchDetail?>(null) }
+        var loading by remember(ch?.id) { mutableStateOf(true) }
+        LaunchedEffect(ch?.id) {
+            val channel = ch ?: run { loading = false; return@LaunchedEffect }
+            // Tie this channel to a match with the same layered matching the
+            // football section uses (both teams in the guide title, aliases,
+            // broadcaster, time window), off the main thread.
+            val found = withContext(Dispatchers.Default) {
+                Football.warmMatches()
+                val guide = Live.cachedGuide()
+                val index = GuideIndex(Live.Lineup(emptyList(), lineup, 0L), guide)
+                val now = System.currentTimeMillis()
+                Football.cachedMatches()
+                    .filter { !it.finished && it.start < now + 30 * 60_000L && it.start > now - 3 * 3600_000L }
+                    .mapNotNull { m -> index.channelMatch(m)?.let { cm -> if (cm.first.id == channel.id) m to cm.third else null } }
+                    .maxByOrNull { it.second }?.first
+            }
+            match = found
+            loading = false
+            if (found == null) return@LaunchedEffect
+            while (true) {
+                val m = match ?: break
+                runCatching { Football.detail(m) }.onSuccess { detail = it }
+                delay(60_000)
+                // Fresh score/minute from the server's cached live feed.
+                val leagues = Football.followedLeagues()
+                runCatching { Football.liveScores(leagues) }.getOrDefault(emptyList())
+                    .firstOrNull { it.id == m.id }?.let { match = it }
+            }
+        }
         val guide = remember(ch?.id) { Live.cachedGuide() }
-        val programmes = ch?.let { guide?.upcoming(it.id)?.take(4) }.orEmpty()
+        val programmes = ch?.let { guide?.upcoming(it.id)?.take(3) }.orEmpty()
         Column(
-            modifier.background(C.Ink900).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier.background(C.Ink900).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Text("إحصائيات ومعلومات", color = C.Gold, style = MaterialTheme.typography.labelLarge)
-            Text(
-                ch?.name ?: "",
-                color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-            )
-            if (programmes.isEmpty()) {
-                Text(
-                    "دليل هالقناة ما وصل بعد. افتح «كرة القدم» لتشكيلة وإحصائيات المباراة.",
+            Text("شاشة المحلل", color = C.Gold, style = MaterialTheme.typography.labelLarge)
+            val m = match
+            when {
+                loading -> Text(
+                    "نربط هالقناة بمباراتها ونجيب إحصائياتها…",
                     color = C.Muted, style = MaterialTheme.typography.bodyMedium,
                 )
-            } else {
-                programmes.forEach { p ->
-                    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                m == null -> {
+                    Text(ch?.name ?: "", color = C.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(
-                        "⁦${fmt.format(java.util.Date(p.start))}⁩ ${p.title}",
-                        color = if (p.isLive()) C.Paper else C.Muted,
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                        "ما قدرنا نربط هالقناة بمباراة معروفة بثقة، فما نعرض أرقاماً مخمّنة. " +
+                            "افتح «المباشر والكرة» واربط القناة يدوياً من صفحة المباراة، وبعدها تطلع الإحصائيات هنا.",
+                        color = C.Muted, style = MaterialTheme.typography.bodyMedium,
                     )
-                    p.commentator?.let {
-                        Text("المعلق: $it", color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                    programmes.forEach { p ->
+                        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                        Text(
+                            "⁦${fmt.format(java.util.Date(p.start))}⁩ ${p.title}",
+                            color = if (p.isLive()) C.Paper else C.Muted,
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        Football.leagueLabel(m.leagueId, m.leagueName),
+                        color = C.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (m.homeBadge != null) AsyncImage(m.homeBadge, null, Modifier.size(34.dp))
+                        Text(
+                            Football.shortTeam(m.home), color = C.Paper,
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "⁦${m.homeScore ?: 0} – ${m.awayScore ?: 0}⁩",
+                            color = C.Gold, style = MaterialTheme.typography.headlineMedium,
+                        )
+                        Text(
+                            Football.shortTeam(m.away), color = C.Paper,
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (m.awayBadge != null) AsyncImage(m.awayBadge, null, Modifier.size(34.dp))
+                    }
+                    Text(
+                        when {
+                            m.finished -> "انتهت المباراة"
+                            m.minute > 0 -> "مباشر · الدقيقة ⁦${m.minute}⁩"
+                            m.isLive() -> "مباشر الآن"
+                            else -> "تبدأ ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(m.start))}"
+                        } + if (detail?.partial == true) " · بيانات المصدر الاحتياطي جزئية" else "",
+                        color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                    val d = detail
+                    if (d == null) {
+                        Text("نجيب الأحداث والإحصائيات…", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        if (d.events.isNotEmpty()) {
+                            Text("الأحداث", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                            d.events.takeLast(6).reversed().forEach { e ->
+                                Text(e, color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            }
+                        }
+                        val wanted = listOf("الاستحواذ", "التسديدات", "تسديدات على المرمى", "الركنيات", "الأخطاء", "التسلل", "تصديات الحارس", "دقة التمرير", "الأهداف المتوقعة")
+                        val stats = d.stats.sortedBy { (name, _) -> wanted.indexOf(name).let { if (it < 0) 99 else it } }
+                        if (stats.isNotEmpty()) {
+                            Text("الإحصائيات", color = C.Paper, style = MaterialTheme.typography.titleSmall)
+                            stats.take(8).forEach { (name, value) ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(name, color = C.Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text("⁦$value⁩", color = C.Paper, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (d.events.isEmpty() && stats.isEmpty()) {
+                            Text(
+                                "إحصائيات هالمباراة ما وصلت من المصدر بعد. النتيجة فوق محدثة، وجرّب بعد دقيقة.",
+                                color = C.Muted, style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
             }
@@ -823,17 +947,27 @@ class LivePlayerActivity : ComponentActivity() {
                         optionsFor = -1
                         showInfo()
                     }
-                    if (i != active) {
-                        OptionRow("بدّل مكانها مع الشاشة النشطة") {
+                    tiles.indices.filter { it != i }.forEach { other ->
+                        OptionRow("بدّل مكانها مع الشاشة ${other + 1}") {
                             optionsFor = -1
-                            swapTiles(i, active)
+                            swapTiles(i, other)
                         }
                     }
                     OptionRow(
-                        if (tiles[i].isStats) "ارجعها قناة شغالة" else "خلّها شاشة إحصائيات ومعلومات",
+                        if (tiles[i].isStats) "ارجعها قناة شغالة" else "خلّها شاشة محلل (نتيجة وإحصائيات)",
                     ) {
                         tiles[i].isStats = !tiles[i].isStats
-                        if (!tiles[i].isStats) tiles[i].play()
+                        if (tiles[i].isStats) {
+                            // Analyst tile frees its subscription connection;
+                            // the channel tiles keep playing live.
+                            tiles[i].retryJob?.cancel()
+                            tiles[i].player.stop()
+                            tiles[i].loading = false
+                        } else {
+                            tiles[i].play()
+                        }
+                        if (audioPin == i && tiles[i].isStats) audioPin = -1
+                        applyAudio()
                         optionsFor = -1
                         showInfo()
                     }
@@ -995,7 +1129,7 @@ class LivePlayerActivity : ComponentActivity() {
                         Text(
                             when {
                                 controlsOn -> "الأسهم بين الأزرار · OK للتنفيذ · رجوع للخروج"
-                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · تحت: الأزرار · OK: القنوات · القائمة: خيارات"
+                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · OK: القنوات · القائمة: خيارات وتبديل الشاشات"
                                 else -> "فوق وتحت: القنوات · تحت مرة ثانية: الأزرار · OK: كل القنوات"
                             },
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,

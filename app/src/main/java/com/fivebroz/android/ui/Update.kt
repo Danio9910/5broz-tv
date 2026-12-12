@@ -210,7 +210,11 @@ fun UpdateCheck() {
             if (found != null) break
             delay(if (attempt == 0) 5_000L else 20_000L) // the network may not be up yet
         }
-        var v = found ?: run { if (manual) UpdateBus.result = "ما قدرنا نوصل للموقع، تأكد من النت."; return@LaunchedEffect }
+        com.fivebroz.android.data.SourceHealth.record(
+            ctx, "update", found != null,
+            if (found != null) "وصل رد الموقع" else com.fivebroz.android.data.ArabicErrors.describe("update"),
+        )
+        var v = found ?: run { if (manual) UpdateBus.result = com.fivebroz.android.data.ArabicErrors.describe("update"); return@LaunchedEffect }
         lastCheck = System.currentTimeMillis()
         if (BuildConfig.DEBUG) {
             // The emulator test can point the download at a deliberately slow file.

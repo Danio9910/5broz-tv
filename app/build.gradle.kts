@@ -16,8 +16,8 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 126
-        versionName = "4.96"
+        versionCode = 127
+        versionName = "4.97"
     }
 
     // Signing key: CI decodes it from the KEYSTORE_BASE64 secret into
@@ -116,6 +116,12 @@ val fetchFaceModel by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(fetchFaceModel) }
 
+// Reliability gate: the release build (what CI publishes) first runs the unit
+// tests — remote tile geometry, channel matching, lineups, alert diff — so a
+// broken invariant blocks the APK instead of reaching the family's devices.
+// (Workflow files cannot be pushed by the agent; this keeps the gate in code.)
+tasks.named("assembleRelease") { dependsOn("testDebugUnitTest") }
+
 // TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
 val torrServerRelease = "MatriX.152"
 val torrServerBins = mapOf(
@@ -205,4 +211,6 @@ dependencies {
     // real-device frame timing per screen (JankStats)
     implementation("androidx.metrics:metrics-performance:1.0.0-beta01")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
+    // Unit tests: remote grid geometry, channel matching, lineups, alerts diff.
+    testImplementation("junit:junit:4.13.2")
 }

@@ -55,7 +55,10 @@ class MainActivity : ComponentActivity() {
         val app = applicationContext
         Thread {
             Thread.sleep(3000)
-            runCatching { NewEpisodesWorker.schedule(app); ContinueWidget.refresh(app) }
+            runCatching {
+                NewEpisodesWorker.schedule(app); ContinueWidget.refresh(app)
+                if (Prefs.footballAlerts) com.fivebroz.android.data.FootballAlerts.schedule(app)
+            }
         }.start()
         // A title link (TV home screen) only opens for a device that's already set up.
         // Benchmark builds only (CI comparisons): start as the guest profile with no access-code screen.

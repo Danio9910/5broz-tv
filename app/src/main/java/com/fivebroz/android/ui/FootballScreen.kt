@@ -29,7 +29,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.fivebroz.android.data.ArabicErrors
 import com.fivebroz.android.data.Football
+import com.fivebroz.android.data.FootballAlerts
+import com.fivebroz.android.data.Prefs
 import com.fivebroz.android.data.Live
 import com.fivebroz.android.player.LivePlayerActivity
 import kotlinx.coroutines.delay
@@ -224,6 +227,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     var teams by remember { mutableStateOf(Football.followedTeams()) }
     var matches by remember { mutableStateOf(Football.peekMatches()) }
     var loading by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf("mine") }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Football.Match?>(null) }
@@ -237,26 +241,20 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     LaunchedEffect(Unit) {
         while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
     }
-    // Goal alerts for followed clubs while this section is open: poll the
-    // house server's live scores every two minutes (its cache window), so
-    // the family's daily quota is shared, not burned per device. Background
-    // alerts with the app closed would need a push server — not claimed here.
-    var seenScores by remember { mutableStateOf<Map<Long, Pair<Int, Int>>>(emptyMap()) }
+    // Goal/kickoff alerts while this section is open, through the same
+    // persisted diff the background worker uses (FootballAlerts), so a goal
+    // is announced once across both. Polling matches the house server's
+    // two-minute cache, so the family's daily quota is shared, not burned.
     LaunchedEffect(leagues, teams) {
         while (true) {
             delay(120_000)
             val live = runCatching { Football.liveScores(leagues) }.getOrDefault(emptyList())
-            val teamNames = teams.map { it.name.lowercase() }.toSet()
-            for (m in live) {
-                val hs = m.homeScore ?: continue
-                val aw = m.awayScore ?: continue
-                val prev = seenScores[m.id]
-                val mine = m.home.lowercase() in teamNames || m.away.lowercase() in teamNames
-                if (mine && prev != null && (hs > prev.first || aw > prev.second)) {
-                    notifyGoal(ctx, m)
-                }
-                seenScores = seenScores + (m.id to (hs to aw))
+            val leagueIds2 = leagues.map { it.id }.toSet()
+            val teamNames2 = teams.map { it.name.lowercase() }.toSet()
+            val mineLive = live.filter {
+                it.leagueId in leagueIds2 || it.home.lowercase() in teamNames2 || it.away.lowercase() in teamNames2
             }
+            if (Prefs.footballAlerts) FootballAlerts.check(ctx, mineLive)
             if (live.isNotEmpty()) {
                 val byId = matches.associateBy { it.id }.toMutableMap()
                 live.forEach { byId[it.id] = it }
@@ -273,7 +271,8 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     }
     LaunchedEffect(leagues, teams, tick) {
         loading = true
-        runCatching { Football.matches(leagues, teams) { matches = it } }
+        val got = runCatching { Football.matches(leagues, teams) { matches = it } }.getOrNull()
+        loadFailed = got.isNullOrEmpty() && matches.isEmpty()
         loading = false
     }
     LaunchedEffect(tick) {
@@ -376,6 +375,32 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             }
         }
 
+        if (loadFailed && query.isBlank()) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = 8.dp)
+                    .background(Sport.Surface, RoundedCornerShape(12.dp))
+                    .border(1.dp, Sport.Hairline, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    ArabicErrors.describe("football"),
+                    color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Focusable({ tick++ }, shape = RoundedCornerShape(50), lift = 1.03f) { focused ->
+                    Text(
+                        "أعد المحاولة",
+                        Modifier.background(if (focused) Sport.InkText else Sport.SurfaceHi, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = if (focused) Color.Black else Sport.InkText,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
         when {
             query.isNotBlank() -> FootballSearch(
                 query, leagues, teams, bottom,
@@ -437,7 +462,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                 } else onGoLive()
             },
             onRemind = { ch ->
-                Live.toggleReminder(Live.Reminder(ch.id, ch.name, "${m.home} × ${m.away}", m.start))
+                Live.toggleReminder(Live.Reminder(ch.id, ch.name, "${Football.shortTeam(m.home)} × ${Football.shortTeam(m.away)}", m.start))
             },
         )
     }
@@ -552,7 +577,7 @@ internal fun FootballMatchCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(accent, CircleShape))
                 Text(
-                    (Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName) +
+                    Football.leagueLabel(m.leagueId, m.leagueName) +
                         if (m.round.isNotBlank()) " · ${m.round}" else "",
                     color = accent, style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, modifier = Modifier.weight(1f),
@@ -774,7 +799,7 @@ internal fun HeroMatchCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    (Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName) +
+                    Football.leagueLabel(m.leagueId, m.leagueName) +
                         if (m.round.isNotBlank()) " · ${m.round}" else "",
                     color = Color.White, style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, modifier = Modifier.weight(1f),
@@ -1042,7 +1067,7 @@ internal fun MatchList(
                         contentAlignment = Alignment.Center,
                     ) { Ic(Icons.Ball, 18.dp, leagueAccent(first)) }
                     Column(Modifier.weight(1f)) {
-                        Text(cat?.label ?: first.leagueName, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(cat?.label ?: Football.leagueLabel(first.leagueId, first.leagueName), color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         if (!cat?.country.isNullOrBlank()) {
                             Text(cat!!.country, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
@@ -1081,7 +1106,7 @@ private fun onShirt(c: Color): Color {
 }
 
 /** (x, y) fractions on the pitch for one team; home defends the bottom goal. */
-private fun pitchSpots(t: Football.TeamLineup, home: Boolean): List<Triple<Football.PlayerLine, Float, Float>> {
+internal fun pitchSpots(t: Football.TeamLineup, home: Boolean): List<Triple<Football.PlayerLine, Float, Float>> {
     val start = t.start.take(11)
     val gridded = start.mapNotNull { pl ->
         val g = pl.grid.split(":").mapNotNull { it.trim().toIntOrNull() }
@@ -1259,7 +1284,7 @@ internal fun MatchPage(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        Football.catalogue.firstOrNull { it.id == m.leagueId }?.label ?: m.leagueName,
+                        Football.leagueLabel(m.leagueId, m.leagueName),
                         color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
                     )
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1819,23 +1844,4 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
             }
         }
     }
-}
-
-/** A goal in a followed club's live match, as a quiet high-priority note. */
-private fun notifyGoal(ctx: android.content.Context, m: Football.Match) {
-    val nm = ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
-        as android.app.NotificationManager
-    nm.createNotificationChannel(
-        android.app.NotificationChannel("football", "كرة القدم", android.app.NotificationManager.IMPORTANCE_HIGH),
-    )
-    val home = Football.arabicTeam(m.home).ifBlank { m.home }
-    val away = Football.arabicTeam(m.away).ifBlank { m.away }
-    val note = androidx.core.app.NotificationCompat.Builder(ctx, "football")
-        .setSmallIcon(com.fivebroz.android.R.mipmap.ic_launcher)
-        .setContentTitle("⚽ هدف! $home ${m.homeScore} – ${m.awayScore} $away")
-        .setContentText(m.leagueName)
-        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-        .setAutoCancel(true)
-        .build()
-    runCatching { nm.notify((m.id % 100_000).toInt(), note) }
 }

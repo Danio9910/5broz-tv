@@ -235,6 +235,18 @@ object Prefs {
     var amoled: Boolean
         get() = sp.getBoolean(k("amoled"), false)
         set(v) = sp.edit().putBoolean(k("amoled"), v).apply()
+    /** Accessibility: interface text size step 0=عادي 1=كبير 2=أكبر (per profile). */
+    var fontScaleStep: Int
+        get() = sp.getInt(k("fontStep"), 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt(k("fontStep"), v.coerceIn(0, 2)).apply()
+    /** Accessibility: brighter secondary text and stronger focus borders. */
+    var highContrast: Boolean
+        get() = sp.getBoolean(k("contrast"), false)
+        set(v) = sp.edit().putBoolean(k("contrast"), v).apply()
+    /** Goal/kickoff alerts for followed clubs & leagues, checked locally (see FootballAlerts). */
+    var footballAlerts: Boolean
+        get() = sp.getBoolean(k("fbAlerts"), true)
+        set(v) = sp.edit().putBoolean(k("fbAlerts"), v).apply()
     /** Home cards: "poster" (tall) or "wide" (landscape). */
     var cardStyle: String
         get() = sp.getString(k("cards"), "poster") ?: "poster"

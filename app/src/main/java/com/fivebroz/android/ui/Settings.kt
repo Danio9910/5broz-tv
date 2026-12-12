@@ -102,6 +102,39 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
+            Section("إمكانية الوصول", "حجم خط الواجهة وتباين النصوص الثانوية وإطار التركيز، لهذا الملف.") {
+                FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
+                    listOf("خط عادي" to 0, "خط كبير" to 1, "خط أكبر" to 2).forEach { (label, step) ->
+                        Choice(label, Prefs.fontScaleStep == step) {
+                            Prefs.fontScaleStep = step; Look.load(); changed()
+                        }
+                    }
+                    Choice("تباين عالٍ", Prefs.highContrast) {
+                        Prefs.highContrast = !Prefs.highContrast; Look.load(); changed()
+                    }
+                }
+            }
+
+            Section(
+                "تنبيهات كرة القدم",
+                "هدف وبداية مباراة لأنديتك وبطولاتك حتى والتطبيق مغلق. الفحص محلي كل ربع ساعة تقريباً " +
+                    "وقت المباريات فقط، فالتنبيه قد يتأخر حتى ربع ساعة — ليس دفعاً فورياً. ما يشتغل إلا بإذن الإشعارات.",
+            ) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
+                    Choice("تنبيهات الأهداف والبداية", Prefs.footballAlerts) {
+                        Prefs.footballAlerts = !Prefs.footballAlerts
+                        if (Prefs.footballAlerts) {
+                            com.fivebroz.android.Notify.askWhenUseful(ctx)
+                            com.fivebroz.android.data.FootballAlerts.schedule(ctx)
+                        } else {
+                            com.fivebroz.android.data.FootballAlerts.cancel(ctx)
+                        }
+                        changed()
+                    }
+                }
+            }
+
             if (!Prefs.profileKids && !Prefs.profileFamily) Section("أقسام الرئيسية", "اللي تشيله يختفي من البار العلوي. «الكل» يبقى دائماً.") {
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
                     TabNames.filter { it.first.isNotBlank() }.forEach { (key, name) ->
@@ -213,6 +246,39 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                     com.fivebroz.android.Notify.askWhenUseful(ctx)
                     com.fivebroz.android.player.DownloadService.testNotify(ctx)
                 }, filled = false)
+            }
+            Section("حالة المصادر", "آخر مرة ردّ فيها كل مصدر يعتمد عليه التطبيق، وكم أخذ. إذا مصدر متعطل، يبان هنا سببه والخطوة.") {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                com.fivebroz.android.data.SourceHealth.sources.forEach { (key, label) ->
+                    val e = com.fivebroz.android.data.SourceHealth.read(ctx, key)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            Modifier.size(10.dp).background(
+                                when { e == null -> C.Muted; e.ok -> androidx.compose.ui.graphics.Color(0xFF5DBB8A); else -> C.Danger },
+                                CircleShape,
+                            ),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(label, color = C.Paper, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                when {
+                                    e == null -> "ما فحصناه بعد على هالجهاز."
+                                    else -> {
+                                        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                                        "آخر فحص ${fmt.format(java.util.Date(e.at))}" +
+                                            (if (e.ms >= 0) " · أخذ ${e.ms}ms" else "") +
+                                            (if (e.detail.isNotBlank()) " — ${e.detail}" else "")
+                                    }
+                                },
+                                color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
             }
             Section("عن التطبيق") {
                 Text("5broz — الإصدار ${com.fivebroz.android.BuildConfig.VERSION_NAME}", color = C.Muted)

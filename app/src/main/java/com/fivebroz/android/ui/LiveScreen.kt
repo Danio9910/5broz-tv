@@ -361,7 +361,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
         }
         runCatching { Live.lineup(force = tick > 0) }
             .onSuccess { lineup = it }
-            .onFailure { if (lineup == null) err = "ما قدرنا نجيب القنوات من مزوّدك. تأكد من النت أو من الاشتراك." }
+            .onFailure { e -> if (lineup == null) err = com.fivebroz.android.data.ArabicErrors.describe("lineup", e.message) }
         scope.launch { Live.refreshSubscription() }
     }
     // The guide for the channels that matter only — favourites, recent, sports — deduped

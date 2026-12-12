@@ -434,6 +434,11 @@ object Live {
         }
         Guide(merged, System.currentTimeMillis()).also {
             guideMem = it
+            val withProgrammes = merged.values.count { it.isNotEmpty() }
+            SourceHealth.record(
+                app, "live-guide", withProgrammes > 0,
+                if (withProgrammes > 0) "وصل جدول $withProgrammes قناة" else ArabicErrors.describe("guide"),
+            )
             saveGuideFile(it)
             withContext(Dispatchers.Main) { onProgress(it) }
         }

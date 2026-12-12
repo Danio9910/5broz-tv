@@ -207,6 +207,16 @@ object Football {
             name.trim().replace(Regex("""(?i)\s+(FC|CF|SC|AFC|Club)$"""), "").trim()
         }
 
+    /**
+     * One Arabic name per competition, everywhere it appears (cards, hero,
+     * notifications, analyst tile): the catalogue label when known, else the
+     * source name as-is. Screens must not invent their own variant.
+     */
+    fun leagueLabel(leagueId: Long, leagueName: String): String =
+        catalogue.firstOrNull { it.id == leagueId }?.label
+            ?: catalogue.firstOrNull { it.name.equals(leagueName.trim(), ignoreCase = true) }?.label
+            ?: leagueName.trim()
+
     /** Known stadiums in Arabic; unknown ones shortened, never a long raw string. */
     fun arabicVenue(venue: String): String {
         val v = venue.trim()
@@ -487,18 +497,30 @@ object Football {
     @Volatile var serverLive: Boolean = false
         private set
 
-    private suspend fun server(path: String): JSONObject? = runCatching {
-        val token = runCatching { Prefs.houseToken }.getOrDefault("")
-        if (token.isBlank()) return null
-        val o = JSONObject(
-            Net.get(
-                "${Net.SITE}/api/health?football=1&$path",
-                headers = mapOf("x-house" to token),
-                timeoutSec = 10,
-            ),
-        )
-        if (o.optBoolean("ok")) o.also { serverLive = true } else null
-    }.getOrNull()
+    private suspend fun server(path: String): JSONObject? {
+        val t0 = System.currentTimeMillis()
+        val out = runCatching {
+            val token = runCatching { Prefs.houseToken }.getOrDefault("")
+            if (token.isBlank()) return@runCatching null
+            val o = JSONObject(
+                Net.get(
+                    "${Net.SITE}/api/health?football=1&$path",
+                    headers = mapOf("x-house" to token),
+                    timeoutSec = 10,
+                ),
+            )
+            if (o.optBoolean("ok")) o.also { serverLive = true } else null
+        }.getOrNull()
+        // Visible in Settings -> «حالة المصادر»: a dead source is named, not silent.
+        runCatching {
+            SourceHealth.record(
+                app, "football", out != null,
+                if (out != null) "يرد بالبيانات الحية" else ArabicErrors.describe("football"),
+                System.currentTimeMillis() - t0,
+            )
+        }
+        return out
+    }
 
     private fun serverMatch(j: JSONObject): Match? {
         val start = j.optLong("start")
@@ -745,8 +767,23 @@ object Football {
         }.getOrDefault(emptyList())
     }
 
+    /** Detail kept briefly in memory: the analyst tile and match page share one fetch. */
+    private val detailCache = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, MatchDetail>>()
+
     /** Lineup, statistics and events for one match — partial on the free tier. */
     suspend fun detail(match: Match): MatchDetail = withContext(Dispatchers.IO) {
+        val cacheKey = if (match.apiId > 0) match.apiId else match.id
+        detailCache[cacheKey]?.let { (at, d) ->
+            if (System.currentTimeMillis() - at < 60_000L) return@withContext d
+        }
+        val fresh = detailUncached(match)
+        if (fresh.stats.isNotEmpty() || fresh.events.isNotEmpty() || fresh.teams.isNotEmpty()) {
+            detailCache[cacheKey] = System.currentTimeMillis() to fresh
+        }
+        fresh
+    }
+
+    private suspend fun detailUncached(match: Match): MatchDetail = withContext(Dispatchers.IO) {
         if (match.apiId > 0) {
             server("type=detail&fixture=${match.apiId}")?.optJSONObject("detail")?.let { d ->
                 fun strings(key: String): List<String> {
