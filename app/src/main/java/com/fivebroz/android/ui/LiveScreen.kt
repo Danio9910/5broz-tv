@@ -715,23 +715,7 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
 @Composable
 private fun ScheduleSkeleton(bottom: Dp) {
     val tv = LocalIsTv.current
-    val currentId = remember(shown) { Live.lastChannel }
-    val currentIndex = shown.indexOfFirst { it.id == currentId }
-    val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = if (currentIndex > 0) currentIndex else 0,
-    )
-    LaunchedEffect(shown, currentId) {
-        if (currentIndex >= 0) runCatching { gridState.scrollToItem(currentIndex) }
-    }
-    if (currentIndex >= 0) {
-        Text(
-            "● آخر قناة شاهدتها مميزة بإطار وشارة «آخر قناة» ومرّرنا إليها تلقائياً · النجمة ★ بجانب أي قناة تفضّلها",
-            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = 6.dp),
-        )
-    }
     LazyVerticalGrid(
-        state = gridState,
         columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
             start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
@@ -1222,7 +1206,23 @@ private fun ChannelGrid(
     onFocus: (Live.Channel) -> Unit,
 ) {
     val tv = LocalIsTv.current
+    val currentId = remember(shown) { Live.lastChannel }
+    val currentIndex = shown.indexOfFirst { it.id == currentId }
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = if (currentIndex > 0) currentIndex else 0,
+    )
+    LaunchedEffect(shown, currentId) {
+        if (currentIndex >= 0) runCatching { gridState.scrollToItem(currentIndex) }
+    }
+    if (currentIndex >= 0) {
+        Text(
+            "● آخر قناة شاهدتها مميزة بإطار وشارة «آخر قناة» ومرّرنا إليها تلقائياً · النجمة ★ بجانب أي قناة تفضّلها",
+            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = 6.dp),
+        )
+    }
     LazyVerticalGrid(
+        state = gridState,
         columns = if (tv) GridCells.Adaptive(220.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
             start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
