@@ -24,6 +24,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +72,7 @@ import com.fivebroz.android.data.Net
 import com.fivebroz.android.data.Prefs
 import com.fivebroz.android.ui.C
 import com.fivebroz.android.ui.FiveBrozTheme
+import com.fivebroz.android.ui.Field
 import com.fivebroz.android.ui.Focusable
 import com.fivebroz.android.ui.GuideIndex
 import com.fivebroz.android.ui.Ic
@@ -200,6 +204,9 @@ class LivePlayerActivity : ComponentActivity() {
     private var catchupUrl: String? = null
     private var catchupTitle: String? = null
     private var isTv = false
+    private var categories: List<Live.Category> = emptyList()
+    /** New tile waiting for its first channel choice; cancelling closes it. */
+    private var pickerIsNewTile = false
 
     private val activeTile: Tile? get() = tiles.getOrNull(active)
     private val activeChannel: Live.Channel? get() = activeTile?.let { lineup.getOrNull(it.channelIndex) }
@@ -219,7 +226,18 @@ class LivePlayerActivity : ComponentActivity() {
         catchupUrl = intent.getStringExtra("catchupUrl")
         catchupTitle = intent.getStringExtra("catchupTitle")
         val wantedId = intent.getLongExtra("channelId", -1)
-        if (lineup.isEmpty() || (wantedId > 0 && lineup.none { it.id == wantedId })) {
+        // The picker must browse the WHOLE subscription, not only the list the
+        // channel was tapped from (a category/favourites subset made splitting
+        // feel random). Merge the handed-over list into the full cached lineup.
+        val full = Live.cached()
+        if (full != null && full.channels.isNotEmpty()) {
+            categories = full.categories
+            val startCh = if (wantedId > 0) lineup.firstOrNull { it.id == wantedId }
+                else lineup.getOrNull(intent.getIntExtra("index", 0))
+            lineup = full.channels.filter { it.id !in Live.hiddenChannels && it.category !in Live.hiddenCategories }
+            if (startCh != null && lineup.none { it.id == startCh.id }) lineup = listOf(startCh) + lineup
+            if (wantedId <= 0 && startCh != null) intent.putExtra("index", lineup.indexOfFirst { it.id == startCh.id }.coerceAtLeast(0))
+        } else if (lineup.isEmpty() || (wantedId > 0 && lineup.none { it.id == wantedId })) {
             lineup = Live.cached()?.channels.orEmpty()
         }
         val startIndex = if (wantedId > 0) {
@@ -324,14 +342,24 @@ class LivePlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Set one tile's channel and remember it for that slot; other tiles never stop. */
+    private fun setTileChannel(i: Int, idx: Int) {
+        val tile = tiles.getOrNull(i) ?: return
+        if (idx !in lineup.indices) return
+        previousIndex = tile.channelIndex
+        tile.isStats = false
+        tile.channelIndex = idx
+        Live.setTileChannel(i, lineup[idx].id)
+        tile.play()
+        applyAudio()
+        if (i == active) refreshNow()
+        showInfo()
+    }
+
     private fun zap(step: Int) {
         val tile = activeTile ?: return
         if (lineup.size < 2 || catchupUrl != null) return
-        previousIndex = tile.channelIndex
-        tile.channelIndex = (tile.channelIndex + step + lineup.size) % lineup.size
-        tile.play()
-        refreshNow()
-        showInfo()
+        setTileChannel(active, (tile.channelIndex + step + lineup.size) % lineup.size)
     }
 
     private fun goPrevious() {
@@ -357,10 +385,7 @@ class LivePlayerActivity : ComponentActivity() {
             val target = lineup.indexOfFirst { it.num == num }
             val tile = activeTile ?: return@launch
             if (target >= 0 && target != tile.channelIndex) {
-                previousIndex = tile.channelIndex
-                tile.channelIndex = target
-                tile.play()
-                refreshNow()
+                setTileChannel(active, target)
             } else if (target < 0) {
                 Toast.makeText(this@LivePlayerActivity, "ما فيه قناة بهالرقم هنا", Toast.LENGTH_SHORT).show()
             }
@@ -380,13 +405,22 @@ class LivePlayerActivity : ComponentActivity() {
         } else {
             Toast.makeText(this, "كل شاشة اتصال من اشتراكك، وكلها شغالة", Toast.LENGTH_SHORT).show()
         }
-        val used = tiles.map { it.channelIndex }.toSet()
-        val next = lineup.indices.firstOrNull { it !in used } ?: 0
-        val tile = Tile(next)
+        // Never a random channel: the slot's remembered channel plays at once,
+        // otherwise the picker opens for THIS tile while the others keep playing.
+        val slot = tiles.size
+        val remembered = lineup.indexOfFirst { it.id == Live.tileChannel(slot) }
+        val tile = Tile(if (remembered >= 0) remembered else activeTile?.channelIndex ?: 0)
         tiles += tile
         applyQuality()
-        tile.play()
         activate(tiles.lastIndex)
+        if (remembered >= 0) {
+            tile.play()
+            Toast.makeText(this, "شاشة ${slot + 1}: آخر قناة اخترتها لها · غيّرها من «غيّر القناة»", Toast.LENGTH_SHORT).show()
+        } else {
+            tile.loading = false
+            pickerIsNewTile = true
+            pickerFor = tiles.lastIndex
+        }
     }
 
     private fun closeTile(i: Int) {
@@ -499,8 +533,7 @@ class LivePlayerActivity : ComponentActivity() {
         }
         if (pickerFor >= 0 || optionsFor >= 0) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
-                pickerFor = -1
-                optionsFor = -1
+                if (pickerFor >= 0) closePicker(cancelled = true) else optionsFor = -1
                 return true
             }
             return super.onKeyDown(keyCode, event)
@@ -685,8 +718,25 @@ class LivePlayerActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Ic(if (heard) Icons.Sound else Icons.Mute, 14.dp, if (heard) C.Gold else C.Paper.copy(alpha = 0.6f))
-                    Text(ch.name, color = C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text("شاشة ${i + 1} · ${ch.name}", color = C.Paper, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     if (audioPin == i) Text("الصوت مثبّت هنا", color = C.Gold, style = MaterialTheme.typography.labelSmall)
+                    if (!isTv) {
+                        // Touch: flip this tile's channel, or browse/search for any channel.
+                        Text(
+                            "‹", color = C.Paper, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.clickable { activate(i); zap(-1) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            "›", color = C.Paper, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.clickable { activate(i); zap(1) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            "غيّر القناة", color = C.Ink950, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.background(C.Gold, RoundedCornerShape(50))
+                                .clickable { activate(i); pickerIsNewTile = false; pickerFor = i }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -828,65 +878,152 @@ class LivePlayerActivity : ComponentActivity() {
         }
     }
 
+    private fun closePicker(cancelled: Boolean) {
+        val i = pickerFor
+        pickerFor = -1
+        if (cancelled && pickerIsNewTile && i in tiles.indices && tiles.size > 1) closeTile(i)
+        pickerIsNewTile = false
+    }
+
     /** Channel list for one tile: OK on the TV, or the options menu on touch. */
     @Composable
     private fun ChannelPicker() {
-        val tile = tiles.getOrNull(pickerFor) ?: return
+        val tileIndex = pickerFor
+        val tile = tiles.getOrNull(tileIndex) ?: return
+        var query by remember(tileIndex) { mutableStateOf("") }
+        var filter by remember(tileIndex) { mutableStateOf("all") }
+        var favs by remember(tileIndex) { mutableStateOf(Live.favourites()) }
+        val shown = remember(query, filter, favs) {
+            val base = when (filter) {
+                "fav" -> favs.mapNotNull { id -> lineup.firstOrNull { it.id == id } }
+                "recent" -> Live.recentChannels().mapNotNull { id -> lineup.firstOrNull { it.id == id } }
+                "all" -> lineup
+                else -> lineup.filter { it.category == filter }
+            }
+            if (query.isBlank()) base
+            else base.filter { it.name.contains(query.trim(), ignoreCase = true) || it.num.toString() == query.trim() }
+        }
+        val listState = rememberLazyListState()
+        LaunchedEffect(filter, query) {
+            val cur = shown.indexOfFirst { it.id == lineup.getOrNull(tile.channelIndex)?.id }
+            if (cur > 0) runCatching { listState.scrollToItem(cur) }
+        }
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
                 .focusProperties { canFocus = false }
-                .clickable(remember { MutableInteractionSource() }, indication = null) { pickerFor = -1 },
+                .clickable(remember { MutableInteractionSource() }, indication = null) { closePicker(cancelled = true) },
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth(if (isTv) 0.55f else 0.92f)
-                    .fillMaxHeight(0.86f)
+                Modifier.widthIn(max = 640.dp).fillMaxWidth(if (isTv) 0.62f else 0.94f)
+                    .fillMaxHeight(0.9f)
                     .background(C.Ink900, RoundedCornerShape(20.dp)).padding(18.dp),
             ) {
                 Text(
-                    "اختر قناة الشاشة ${pickerFor + 1}",
+                    "اختر قناة الشاشة ${tileIndex + 1} · بقية الشاشات شغالة",
                     color = C.Paper, style = MaterialTheme.typography.titleMedium,
                 )
+                Text(
+                    "ابحث أو صفِّ بالتصنيف أو المفضلة، واضغط القناة فتشتغل في هذه الشاشة فقط. النجمة ★ تفضّل القناة.",
+                    color = C.Muted, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                )
+                Field(query, { query = it }, "ابحث باسم القناة أو رقمها", onDone = {}, arabic = true, center = false, light = true)
                 Spacer(Modifier.height(10.dp))
+                val filters = listOf("all" to "كل القنوات", "fav" to "★ المفضلة", "recent" to "آخر القنوات") +
+                    categories.filter { c -> lineup.any { it.category == c.id } }.map { it.id to it.name }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(filters, key = { it.first }) { (id, name) ->
+                        val on = id == filter
+                        Focusable({ filter = id }, shape = RoundedCornerShape(50), lift = 1.03f) { focused ->
+                            Text(
+                                name, maxLines = 1,
+                                modifier = Modifier
+                                    .background(if (on) C.Gold else C.Ink700, RoundedCornerShape(50))
+                                    .border(if (focused) 2.dp else 0.dp, C.Paper, RoundedCornerShape(50))
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                color = if (on) C.Ink950 else C.Paper,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (shown.isEmpty()) {
+                    Text(
+                        when {
+                            query.isNotBlank() -> "ما فيه قناة بهالاسم هنا. جرّب اسماً أقصر أو امسح البحث."
+                            filter == "fav" -> "ما عندك مفضلة بعد. اضغط النجمة ★ بجانب أي قناة في «كل القنوات»."
+                            else -> "ما فيه قنوات بهالاختيار."
+                        },
+                        color = C.Muted, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
                 val entry = remember { FocusRequester() }
                 LaunchedEffect(Unit) { if (isTv) runCatching { entry.requestFocus() } }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(lineup, key = { _, ch -> ch.id }) { idx, ch ->
-                        Focusable(
-                            {
-                                previousIndex = tile.channelIndex
-                                tile.channelIndex = idx
-                                tile.play()
-                                pickerFor = -1
-                                activate(active)
-                            },
-                            shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.01f,
-                            focusRequester = if (idx == tile.channelIndex) entry else null,
-                        ) { focused ->
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .background(
-                                        when {
-                                            idx == tile.channelIndex -> C.Gold.copy(alpha = 0.16f)
-                                            focused -> C.Ink700
-                                            else -> Color.Transparent
-                                        },
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (ch.logo != null) {
-                                    AsyncImage(ch.logo, null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(shown, key = { _, ch -> ch.id }) { _, ch ->
+                        val idx = lineup.indexOfFirst { it.id == ch.id }
+                        val isCurrent = idx == tile.channelIndex && !pickerIsNewTile
+                        val fav = ch.id in favs
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Focusable(
+                                {
+                                    pickerIsNewTile = false
+                                    pickerFor = -1
+                                    activate(tileIndex)
+                                    setTileChannel(tileIndex, idx)
+                                },
+                                shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.01f,
+                                focusRequester = if (isCurrent) entry else null,
+                                modifier = Modifier.weight(1f),
+                            ) { focused ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .background(
+                                            when {
+                                                isCurrent -> C.Gold.copy(alpha = 0.18f)
+                                                focused -> C.Ink700
+                                                else -> Color.Transparent
+                                            },
+                                            RoundedCornerShape(10.dp),
+                                        )
+                                        .border(if (focused) 2.dp else 0.dp, C.Gold, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (ch.logo != null) {
+                                        AsyncImage(ch.logo, null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(ch.name, color = C.Paper, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                        if (isCurrent) Text("● قناة هذه الشاشة الحالية", color = C.Gold, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (ch.num > 0) {
+                                        Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
-                                Text(
-                                    ch.name, color = C.Paper,
-                                    style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (ch.num > 0) {
-                                    Text("⁦${ch.num}⁩", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Focusable(
+                                {
+                                    Live.toggleFavourite(ch.id)
+                                    favs = Live.favourites()
+                                    Toast.makeText(
+                                        this@LivePlayerActivity,
+                                        if (fav) "أُزيلت من المفضلة" else "★ أُضيفت إلى المفضلة",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                                shape = CircleShape, lift = 1.1f,
+                            ) {
+                                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                    Ic(Icons.Star, 20.dp, if (fav) C.Gold else C.Muted)
                                 }
                             }
                         }
@@ -921,7 +1058,7 @@ class LivePlayerActivity : ComponentActivity() {
                     color = C.Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
-                OptionRow("غيّر القناة", first = true) { optionsFor = -1; activate(i); pickerFor = i }
+                OptionRow("غيّر قناة هذه الشاشة · بحث وتصنيفات ومفضلة", first = true) { optionsFor = -1; activate(i); pickerFor = i }
                 OptionRow(if (recording) "وقف التسجيل" else "سجّل") {
                     optionsFor = -1; activate(i); toggleRecord()
                 }
@@ -974,7 +1111,7 @@ class LivePlayerActivity : ComponentActivity() {
                     OptionRow("أغلق هذي الشاشة") { optionsFor = -1; closeTile(i) }
                 }
                 if (tiles.size < 4) {
-                    OptionRow("أضف شاشة (${tiles.size + 1} شاشات)") { optionsFor = -1; addTile() }
+                    OptionRow("أضف شاشة واختر قناتها بنفسك (${tiles.size + 1} شاشات)") { optionsFor = -1; addTile() }
                 }
                 OptionRow("رجوع") { optionsFor = -1 }
             }
@@ -1103,7 +1240,7 @@ class LivePlayerActivity : ComponentActivity() {
                             if (controlsOn && isTv) runCatching { firstButton.requestFocus() }
                         }
                         if (tiles.size < 4) {
-                            PillButton("+ شاشة", focusRequester = firstButton) { addTile(); showInfo() }
+                            PillButton("+ شاشة واختر قناتها", focusRequester = firstButton) { addTile(); showInfo() }
                         }
                         if (tiles.size > 1) {
                             PillButton("شاشة وحدة") {
@@ -1129,7 +1266,7 @@ class LivePlayerActivity : ComponentActivity() {
                         Text(
                             when {
                                 controlsOn -> "الأسهم بين الأزرار · OK للتنفيذ · رجوع للخروج"
-                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · OK: القنوات · القائمة: خيارات وتبديل الشاشات"
+                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · OK: اختر قناتها ببحث وتصنيفات · CH: تقليب · القائمة: خيارات"
                                 else -> "فوق وتحت: القنوات · تحت مرة ثانية: الأزرار · OK: كل القنوات"
                             },
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,

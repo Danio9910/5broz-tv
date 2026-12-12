@@ -662,6 +662,10 @@ object Live {
         sp.edit().putString("recent", next.joinToString(",")).apply()
     }
 
+    // ---- multi-screen tile memory: last channel chosen for each tile slot ----
+    fun tileChannel(slot: Int): Long = sp.getLong("tile.$slot", -1)
+    fun setTileChannel(slot: Int, id: Long) = sp.edit().putLong("tile.$slot", id).apply()
+
     // ---- reminders ----
     data class Reminder(val channelId: Long, val channelName: String, val title: String, val start: Long)
 
