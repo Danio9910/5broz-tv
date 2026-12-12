@@ -44,7 +44,7 @@ class GuideAndLineupTest {
 
     @Test fun genericLeagueTitleIsNotACandidate() {
         // League words + broadcaster alone stay below the honesty threshold.
-        assertNull(index("دوري روشن — الاستوديو التحليلي").channelMatch(match))
+        assertNull(index("دوري روشن — الاستوديو التحليلي", channelName = "قناة عامة").channelMatch(match))
     }
 
     @Test fun unrelatedProgrammeDoesNotMatch() {
