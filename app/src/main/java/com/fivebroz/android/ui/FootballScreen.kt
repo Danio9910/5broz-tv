@@ -249,11 +249,8 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
         while (true) {
             delay(120_000)
             val live = runCatching { Football.liveScores(leagues) }.getOrDefault(emptyList())
-            val leagueIds2 = leagues.map { it.id }.toSet()
-            val teamNames2 = teams.map { it.name.lowercase() }.toSet()
-            val mineLive = live.filter {
-                it.leagueId in leagueIds2 || it.home.lowercase() in teamNames2 || it.away.lowercase() in teamNames2
-            }
+            // Goals are for favourite teams only — not followed leagues.
+            val mineLive = live.filter { FootballAlerts.isFavourite(it, teams) }
             if (Prefs.footballAlerts) FootballAlerts.check(ctx, mineLive)
             if (live.isNotEmpty()) {
                 val byId = matches.associateBy { it.id }.toMutableMap()
@@ -272,6 +269,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     LaunchedEffect(leagues, teams, tick) {
         loading = true
         val got = runCatching { Football.matches(leagues, teams) { matches = it } }.getOrNull()
+        if (Prefs.footballAlerts) runCatching { FootballAlerts.schedule(ctx) }
         loadFailed = got.isNullOrEmpty() && matches.isEmpty()
         loading = false
     }
@@ -551,6 +549,49 @@ internal fun TeamColumn(
     }
 }
 
+
+/** Bell on a match card: «نبّهني قبلها بـ15 دقيقة» for THIS match only. */
+@Composable
+internal fun MatchAlertButton(m: Football.Match, nowMs: Long, light: Boolean = false) {
+    if (m.finished || m.start <= nowMs) return
+    val ctx = LocalContext.current
+    var on by remember(m.id) { mutableStateOf(FootballAlerts.isSelected(ctx, m.id)) }
+    Focusable(
+        onClick = {
+            on = FootballAlerts.toggleSelected(ctx, m)
+            if (on) com.fivebroz.android.Notify.askWhenUseful(ctx)
+        },
+        shape = RoundedCornerShape(50), lift = 1f, ring = false,
+    ) { focused ->
+        Text(
+            if (on) "التنبيه مضبوط قبلها بـ15 دقيقة" else "نبّهني قبلها بـ15 دقيقة",
+            color = when {
+                focused -> Color.Black
+                on -> if (light) Color.White else Sport.Pink
+                light -> Color.White
+                else -> Sport.InkMuted
+            },
+            style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            modifier = Modifier
+                .background(
+                    when {
+                        focused -> Color.White
+                        on -> if (light) Color.Black.copy(alpha = 0.35f) else Sport.Pink.copy(alpha = 0.16f)
+                        light -> Color.Black.copy(alpha = 0.25f)
+                        else -> Sport.SurfaceHi
+                    },
+                    RoundedCornerShape(50),
+                )
+                .border(
+                    1.dp,
+                    if (on) (if (light) Color.White else Sport.Pink) else Color.White.copy(alpha = 0.25f),
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
 @Composable
 internal fun FootballMatchCard(
     m: Football.Match,
@@ -647,6 +688,7 @@ internal fun FootballMatchCard(
                     }
                 }
             }
+            MatchAlertButton(m, nowMs)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (channel != null) {
                     Text(
@@ -853,6 +895,7 @@ internal fun HeroMatchCard(
                 color = Color.White.copy(alpha = 0.88f),
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2,
             )
+            MatchAlertButton(m, nowMs, light = true)
             if (stats != null && (stats.first != null || stats.second != null)) {
                 Column(
                     Modifier.fillMaxWidth()

@@ -185,13 +185,45 @@ object Football {
         "liverpool" to "ليفربول", "arsenal" to "أرسنال", "chelsea" to "تشيلسي",
         "bayern munich" to "بايرن ميونخ", "paris saint-germain" to "باريس سان جيرمان",
         "saudi arabia" to "السعودية",
+        "malaga" to "ملقا", "málaga" to "ملقا", "sevilla" to "إشبيلية",
+        "valencia" to "فالنسيا", "villarreal" to "فياريال", "real betis" to "ريال بيتيس",
+        "betis" to "ريال بيتيس", "real sociedad" to "ريال سوسيداد",
+        "athletic club" to "أتلتيك بلباو", "athletic bilbao" to "أتلتيك بلباو",
+        "celta vigo" to "سيلتا فيغو", "celta" to "سيلتا فيغو", "getafe" to "خيتافي",
+        "osasuna" to "أوساسونا", "mallorca" to "مايوركا", "girona" to "جيرونا",
+        "rayo vallecano" to "رايو فايكانو", "alaves" to "ألافيس", "alavés" to "ألافيس",
+        "las palmas" to "لاس بالماس", "leganes" to "ليغانيس", "leganés" to "ليغانيس",
+        "valladolid" to "بلد الوليد", "espanyol" to "إسبانيول", "elche" to "إلتشي",
+        "granada" to "غرناطة", "cadiz" to "قادش", "cádiz" to "قادش",
+        "almeria" to "ألميريا", "almería" to "ألميريا", "levante" to "ليفانتي",
+        "fiorentina" to "فيورنتينا", "atalanta" to "أتالانتا", "bologna" to "بولونيا",
+        "torino" to "تورينو", "udinese" to "أودينيزي", "genoa" to "جنوى",
+        "cagliari" to "كالياري", "empoli" to "إمبولي", "lecce" to "ليتشي",
+        "verona" to "فيرونا", "parma" to "بارما", "como" to "كومو",
+        "stuttgart" to "شتوتغارت", "eintracht frankfurt" to "آينتراخت فرانكفورت",
+        "frankfurt" to "فرانكفورت", "wolfsburg" to "فولفسبورغ",
+        "borussia monchengladbach" to "بوروسيا مونشنغلادباخ",
+        "freiburg" to "فرايبورغ", "hoffenheim" to "هوفنهايم", "mainz" to "ماينز",
+        "werder bremen" to "فيردر بريمن", "hamburg" to "هامبورغ", "schalke" to "شالكه",
+        "lille" to "ليل", "lyon" to "ليون", "nice" to "نيس", "lens" to "لانس",
+        "rennes" to "رين", "nantes" to "نانت", "toulouse" to "تولوز",
+        "auxerre" to "أوكسير", "strasbourg" to "ستراسبورغ", "brest" to "بريست",
+        "fulham" to "فولهام", "crystal palace" to "كريستال بالاس",
+        "bournemouth" to "بورنموث", "brentford" to "برينتفورد",
+        "sunderland" to "سندرلاند", "leeds" to "ليدز", "burnley" to "بيرنلي",
+        "ajax" to "أياكس", "psv" to "آيندهوفن", "feyenoord" to "فينورد",
+        "porto" to "بورتو", "benfica" to "بنفيكا", "sporting cp" to "سبورتينغ لشبونة",
+        "celtic" to "سلتيك", "rangers" to "رينجرز", "galatasaray" to "غلطة سراي",
+        "fenerbahce" to "فنربخشة", "fenerbahçe" to "فنربخشة",
     )
 
     fun arabicTeam(name: String): String {
         // API-Football writes «Al Kholood», the map «al-kholood»: normalise both
         // sides or every Saudi club silently misses its Arabic name (and its
         // channel match in the guide, which searches by these names).
-        fun norm(s: String) = s.lowercase().trim().replace('-', ' ').replace('_', ' ')
+        fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase().trim().replace('-', ' ').replace('_', ' ')
             .replace(Regex("""\s+(fc|cf|sc|afc|club)$"""), "")
             .replace(Regex("""\s+"""), " ").trim()
         val key = norm(name)

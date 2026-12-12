@@ -117,12 +117,14 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
 
             Section(
                 "تنبيهات كرة القدم",
-                "هدف وبداية مباراة لأنديتك وبطولاتك حتى والتطبيق مغلق. الفحص محلي كل ربع ساعة تقريباً " +
-                    "وقت المباريات فقط، فالتنبيه قد يتأخر حتى ربع ساعة — ليس دفعاً فورياً. ما يشتغل إلا بإذن الإشعارات.",
+                "تنبيه قبل المباراة بـ15 دقيقة فقط لمباراة تختارها بنفسك من بطاقتها أو لفريقك المفضل، " +
+                    "وأهداف فريقك المفضل فقط أثناء مباراته بفحص كل دقيقتين تقريباً. لا تنبيهات بداية عامة " +
+                    "لبقية المباريات. المنبه دقيق إن سمح النظام، وإلا أقرب وقت يسمح به وقد يتأخر قليلاً في " +
+                    "وضع توفير البطارية العميق. ما يشتغل إلا بإذن الإشعارات.",
             ) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
-                    Choice("تنبيهات الأهداف والبداية", Prefs.footballAlerts) {
+                    Choice("تنبيهات مبارياتي وفريقي المفضل", Prefs.footballAlerts) {
                         Prefs.footballAlerts = !Prefs.footballAlerts
                         if (Prefs.footballAlerts) {
                             com.fivebroz.android.Notify.askWhenUseful(ctx)
@@ -131,6 +133,21 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                             com.fivebroz.android.data.FootballAlerts.cancel(ctx)
                         }
                         changed()
+                    }
+                    if (Prefs.footballAlerts &&
+                        !com.fivebroz.android.data.FootballAlerts.exactAlarmsAllowed(ctx)
+                    ) {
+                        Choice("السماح بالمنبه الدقيق", false) {
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        android.net.Uri.parse("package:" + ctx.packageName),
+                                    ),
+                                )
+                            }
+                            changed()
+                        }
                     }
                 }
             }
