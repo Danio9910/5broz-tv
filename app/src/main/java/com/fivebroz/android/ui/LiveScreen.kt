@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -347,6 +348,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     var preview by remember { mutableStateOf<Live.Channel?>(null) }
     var selectedMatch by remember { mutableStateOf<Live.Match?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    var notice by remember { mutableStateOf<String?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
@@ -516,6 +518,24 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                     }
                 }
 
+                notice?.let { msg ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = 8.dp)
+                            .background(Sport.Surface, RoundedCornerShape(12.dp))
+                            .border(1.dp, Sport.Amber, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(msg, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Focusable({ notice = null }, shape = RoundedCornerShape(50), lift = 1.03f) {
+                            Text("تمام", Modifier.background(Sport.SurfaceHi, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+                                color = Sport.InkText, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    LaunchedEffect(msg) { delay(6000); if (notice == msg) notice = null }
+                }
                 val g = guide
                 when {
                     query.isNotBlank() -> SearchResults(
@@ -574,12 +594,16 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             ChannelGrid(
                                 shown, g, favs, nowMs, bottom,
                                 emptyText = when (section) {
-                                    "fav" -> "ما عندك مفضلة بعد. اضغط ضغطة مطوّلة على أي قناة عشان تثبّتها هنا."
+                                    "fav" -> "ما عندك مفضلة بعد. اضغط النجمة ★ بجانب أي قناة، أو اضغطها مطوّلاً على التلفزيون، فتثبت هنا."
                                     "recent" -> "ما شاهدت قنوات بعد."
                                     else -> "ما فيه قنوات بهالاختيار."
                                 },
                                 onOpen = { ch -> openChannel(shown, ch) },
-                                onFav = { ch -> Live.toggleFavourite(ch.id); favs = Live.favourites() },
+                                onFav = { ch ->
+                                    val wasFav = ch.id in favs
+                                    Live.toggleFavourite(ch.id); favs = Live.favourites()
+                                    notice = if (wasFav) "أُزيلت «${ch.name}» من المفضلة" else "★ أُضيفت «${ch.name}» إلى المفضلة · تلقاها في شريحة «المفضلة» فوق"
+                                },
                                 onFocus = { ch -> if (tv) preview = ch },
                             )
                         }
@@ -691,7 +715,23 @@ private fun MatchCard(m: Live.Match, nowMs: Long, onClick: () -> Unit) {
 @Composable
 private fun ScheduleSkeleton(bottom: Dp) {
     val tv = LocalIsTv.current
+    val currentId = remember(shown) { Live.lastChannel }
+    val currentIndex = shown.indexOfFirst { it.id == currentId }
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = if (currentIndex > 0) currentIndex else 0,
+    )
+    LaunchedEffect(shown, currentId) {
+        if (currentIndex >= 0) runCatching { gridState.scrollToItem(currentIndex) }
+    }
+    if (currentIndex >= 0) {
+        Text(
+            "● آخر قناة شاهدتها مميزة بإطار وشارة «آخر قناة» ومرّرنا إليها تلقائياً · النجمة ★ بجانب أي قناة تفضّلها",
+            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = 6.dp),
+        )
+    }
     LazyVerticalGrid(
+        state = gridState,
         columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
             start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
@@ -1197,9 +1237,9 @@ private fun ChannelGrid(
         items(shown, key = { it.id }) { ch ->
             val fav = ch.id in favs
             if (tv) {
-                ChannelCard(ch, guide, fav, nowMs, onOpen = { onOpen(ch) }, onFav = { onFav(ch) }, onFocus = { onFocus(ch) })
+                ChannelCard(ch, guide, fav, nowMs, current = ch.id == currentId, onOpen = { onOpen(ch) }, onFav = { onFav(ch) }, onFocus = { onFocus(ch) })
             } else {
-                ChannelRow(ch, guide, fav, nowMs, onOpen = { onOpen(ch) }, onFav = { onFav(ch) })
+                ChannelRow(ch, guide, fav, nowMs, current = ch.id == currentId, onOpen = { onOpen(ch) }, onFav = { onFav(ch) })
             }
         }
     }
@@ -1251,11 +1291,15 @@ private fun NowNext(ch: Live.Channel, guide: Live.Guide?, nowMs: Long) {
 @Composable
 private fun ChannelRow(
     ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
+    current: Boolean = false,
     onOpen: () -> Unit, onFav: () -> Unit,
 ) {
     Focusable(onOpen, shape = RoundedCornerShape(12.dp), lift = 1f, ring = false, onLongClick = onFav) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .background(if (current) Sport.SurfaceHi else Color.Transparent, RoundedCornerShape(12.dp))
+                .border(if (current) 2.dp else 0.dp, if (current) Sport.Pink else Color.Transparent, RoundedCornerShape(12.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1265,15 +1309,21 @@ private fun ChannelRow(
                     Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelMedium)
                     if (Live.isLocked(ch)) Ic(Icons.Lock, 13.dp, Sport.InkMuted)
+                    if (current) Text(
+                        "● آخر قناة", color = Color.Black,
+                        modifier = Modifier.background(Sport.Pink, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
                 NowNext(ch, guide, nowMs)
             }
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Focusable(onFav, shape = CircleShape, lift = 1.1f, ring = false) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Ic(Icons.Star, 18.dp, if (fav) Sport.Amber else Sport.InkMuted)
+                        Ic(Icons.Star, 20.dp, if (fav) Sport.Amber else Sport.InkMuted)
                     }
                 }
+                Text(if (fav) "مفضلة ✓" else "فضّلها", color = if (fav) Sport.Amber else Sport.InkMuted, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -1282,6 +1332,7 @@ private fun ChannelRow(
 @Composable
 private fun ChannelCard(
     ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
+    current: Boolean = false,
     onOpen: () -> Unit, onFav: () -> Unit, onFocus: () -> Unit,
 ) {
     Focusable(onOpen, shape = RoundedCornerShape(18.dp), lift = 1f, onLongClick = onFav, onFocus = onFocus) { focused ->
@@ -1291,7 +1342,11 @@ private fun ChannelCard(
                     Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                     RoundedCornerShape(20.dp),
                 )
-                .border(if (focused) 3.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(20.dp))
+                .border(
+                    if (focused || current) 3.dp else 1.dp,
+                    if (focused) Sport.Pink else if (current) Sport.Amber else Color(0xFF2B2B30),
+                    RoundedCornerShape(20.dp),
+                )
                 .padding(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1302,14 +1357,25 @@ private fun ChannelCard(
                     Spacer(Modifier.width(6.dp))
                     Ic(Icons.Lock, 15.dp, Sport.InkMuted)
                 }
-                if (fav) {
+                Spacer(Modifier.width(6.dp))
+                Ic(Icons.Star, 18.dp, if (fav) Sport.Amber else Sport.InkMuted)
+                if (current) {
                     Spacer(Modifier.width(6.dp))
-                    Ic(Icons.Star, 18.dp, Sport.Amber)
+                    Text(
+                        "● آخر قناة", color = Color.Black,
+                        modifier = Modifier.background(Sport.Amber, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
             VSpace(10.dp)
             Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             NowNext(ch, guide, nowMs)
+            if (focused) Text(
+                if (fav) "★ مفضلة · اضغط OK مطوّلاً لإزالتها من المفضلة" else "اضغط OK مطوّلاً لتفضيل هذه القناة ★",
+                color = Sport.Amber, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }

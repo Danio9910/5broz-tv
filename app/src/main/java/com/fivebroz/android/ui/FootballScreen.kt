@@ -309,12 +309,12 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     val sections = listOf(
         "live" to "مباشر الآن",
         "mine" to "مبارياتي",
+        "teams" to "فريقي المفضل",
         "today" to "اليوم",
         "upcoming" to "القادمة",
         "results" to "نتائج",
         "leagues" to "دورياتي",
-        "teams" to "أنديتي",
-        "table" to "الترتيب",
+                "table" to "الترتيب",
         "scorers" to "الهدافون",
     )
 
@@ -331,7 +331,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
         ) {
             if (!embedded) SportTitle("كرة القدم", "مبارياتك وإحصائياتك وقنواتها")
             Field(
-                query, { query = it }, "دوّر دوري أو بطولة أو نادي",
+                query, { query = it }, "ابحث عن فريقك المفضل أو دوري",
                 onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true,
             )
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
@@ -373,6 +373,26 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             }
         }
 
+        if (teams.isEmpty() && query.isBlank() && section != "teams") {
+            Focusable({ section = "teams" }, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = 8.dp)
+                        .background(Sport.Surface, RoundedCornerShape(14.dp))
+                        .border(1.dp, Sport.Pink, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("★", color = Sport.Amber, style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text("حدّد فريقك المفضل", color = Sport.InkText, style = MaterialTheme.typography.titleSmall)
+                        Text("اضغط هنا ثم اختر ناديك، فيصلك تنبيه قبل مباراته بـ15 دقيقة وأهدافه فقط.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("اختر فريقك", color = Sport.Pink, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
         if (loadFailed && query.isBlank()) {
             Row(
                 Modifier.fillMaxWidth()
@@ -414,6 +434,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                 teams, bottom,
                 onToggle = { teams = Football.toggleTeam(it) },
                 onMove = { id, step -> teams = Football.moveTeam(id, step) },
+                onSearch = { query = it },
             )
             section == "table" -> TableView(leagues, bottom)
             section == "scorers" -> ScorersView(leagues, bottom)
@@ -1566,6 +1587,8 @@ private fun FootballSearch(
                 FollowRow(
                     title = t.label, subtitle = t.name, badge = t.badge,
                     following = teams.any { it.id == t.id },
+                    followLabel = "اجعله فريقي المفضل ★",
+                    followingLabel = "فريقي المفضل ✓ · اضغط للإزالة",
                 ) { onTeam(t) }
             }
         }
@@ -1586,6 +1609,8 @@ private fun FollowRow(
     subtitle: String,
     badge: String?,
     following: Boolean,
+    followLabel: String = "تابع",
+    followingLabel: String = "تتابعها ✓",
     onClick: () -> Unit,
 ) {
     Focusable(onClick, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
@@ -1604,7 +1629,7 @@ private fun FollowRow(
                 }
             }
             Text(
-                if (following) "تتابعها ✓" else "تابع",
+                if (following) followingLabel else followLabel,
                 Modifier.background(
                     if (following) Sport.Pink.copy(alpha = 0.14f) else Color(0xFF1C1C20),
                     RoundedCornerShape(50),
@@ -1667,6 +1692,7 @@ private fun TeamsView(
     bottom: Dp,
     onToggle: (Football.Team) -> Unit,
     onMove: (Long, Int) -> Unit,
+    onSearch: (String) -> Unit,
 ) {
     val tv = LocalIsTv.current
     LazyColumn(
@@ -1676,17 +1702,41 @@ private fun TeamsView(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (teams.isEmpty()) {
-            item {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("فريقك المفضل", color = Sport.InkText, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "ما تتابع أندية بعد. دوّر ناديك فوق وتابعه، ومبارياته تطلع أول الجدول مع تنبيه قبلها.",
-                    color = Sport.InkText, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center,
+                    if (teams.isEmpty())
+                        "لسا ما حددت فريقك. اختر من الأندية الشائعة تحت أو ابحث باسم ناديك في خانة البحث فوق، ثم اضغط «اجعله فريقي المفضل ★». بعدها يصلك تنبيه قبل مباراته بـ15 دقيقة وأهدافه فقط."
+                    else
+                        "هذه فرقك المفضلة. التنبيه قبل مبارياتها بـ15 دقيقة، وأهدافها فقط. اضغط الفريق لإزالته، أو ابحث فوق لإضافة غيره.",
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
+        item { SectionTitle("أندية شائعة · اضغط للبحث عنها") }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("الهلال", "النصر", "الاتحاد", "الأهلي", "الشباب", "القادسية", "ريال مدريد", "برشلونة", "مانشستر سيتي", "ليفربول", "أرسنال", "بايرن ميونخ")) { name ->
+                    Focusable({ onSearch(name) }, shape = RoundedCornerShape(50), lift = 1.03f) {
+                        Text(
+                            name, maxLines = 1,
+                            modifier = Modifier.background(Sport.SurfaceHi, RoundedCornerShape(50))
+                                .border(1.dp, Sport.Hairline, RoundedCornerShape(50))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = Sport.InkText, style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+        if (teams.isNotEmpty()) item { SectionTitle("فرقي المفضلة ✓") }
         items(teams, key = { it.id }) { t ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FollowRow(t.label, t.name, t.badge, following = true) { onToggle(t) }
+                FollowRow(
+                    t.label, t.name, t.badge, following = true,
+                    followingLabel = "فريقي المفضل ✓ · اضغط للإزالة",
+                ) { onToggle(t) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallAction("قدّمه") { onMove(t.id, -1) }
                     SmallAction("أخّره") { onMove(t.id, 1) }
