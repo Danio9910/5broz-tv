@@ -120,7 +120,7 @@ tasks.named("preBuild") { dependsOn(fetchFaceModel) }
 // tests — remote tile geometry, channel matching, lineups, alert diff — so a
 // broken invariant blocks the APK instead of reaching the family's devices.
 // (Workflow files cannot be pushed by the agent; this keeps the gate in code.)
-tasks.named("assembleRelease") { dependsOn("testDebugUnitTest") }
+tasks.configureEach { if (name == "assembleRelease") dependsOn("testDebugUnitTest") }
 
 // TorrServer (github.com/YouROK/TorrServer, GPL-3.0), pinned to a release and checked by SHA-256.
 val torrServerRelease = "MatriX.152"
