@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         com.fivebroz.android.data.Football.init(applicationContext)
         // Parse the sport caches off the main thread at startup, so entering
         // «المباشر والكرة» paints instantly instead of freezing on JSON parsing.
+        com.fivebroz.android.data.Sync.pull() // profile favourites + subtitle settings from other devices
         lifecycleScope.launch {
             com.fivebroz.android.data.Live.warmCaches()
             com.fivebroz.android.data.Football.warmMatches()

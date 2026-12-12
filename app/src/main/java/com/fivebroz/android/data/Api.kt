@@ -423,7 +423,7 @@ object Api {
         if (videoHash != null) body.put("videoHash", videoHash)
         if (videoSize != null) body.put("videoSize", videoSize)
         if (filename != null) body.put("filename", filename)
-        Net.postObj("$B/api/subtitles", body).optJSONArray("subtitles").mapObjects { s ->
+        Net.postObj("$B/api/subtitles", body, houseHeaders()).optJSONArray("subtitles").mapObjects { s ->
             val url = s.str("url") ?: return@mapObjects null
             Subtitle(
                 s.str("id") ?: url, url, s.str("lang") ?: "sub",
@@ -448,7 +448,7 @@ object Api {
         (if (offsetSec != 0f) "&o=$offsetSec" else "") +
         (ref?.let { "&ref=${enc(it)}" } ?: "") +
         (second?.let { "&u2=${enc(it)}" } ?: "") +
-        (if (translate) "&tr=ar${houseParam()}" else "")
+        (if (translate) "&tr=ar" else "") + houseParam() // /api/sub is house-only; the player link carries the token
 
     /** What has happened so far, from the subtitle lines up to the pause (nothing past it). */
     suspend fun soFar(lines: List<String>): String? = try {
@@ -460,6 +460,10 @@ object Api {
 
     /** The household token for links that cost money to answer (AI translation and the like). */
     private fun houseParam() = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { "&h=${enc(it)}" } ?: ""
+
+    /** The household token as a header, for the house-only endpoints (subtitles, Trakt). */
+    private fun houseHeaders(): Map<String, String> =
+        Prefs.houseToken.takeIf { it.isNotBlank() }?.let { mapOf("x-house" to it) } ?: emptyMap()
 
     /** Home rows from the household's addons' own catalogs (like Stremio / Nuvio). */
     suspend fun addonRows(): List<Row> = try {
@@ -495,7 +499,7 @@ object Api {
     // ---------- Trakt (per profile) ----------
 
     suspend fun trakt(action: String, extra: JSONObject = JSONObject()): JSONObject? = try {
-        Net.postObj("$B/api/trakt", extra.put("action", action).put("profile", Prefs.profileId ?: ""))
+        Net.postObj("$B/api/trakt", extra.put("action", action).put("profile", Prefs.profileId ?: ""), houseHeaders())
     } catch (_: Exception) {
         null
     }
@@ -591,11 +595,11 @@ object Api {
         }.onFailure { android.util.Log.w("5broz", "hear failed: ${it.message}") }.getOrNull()
     }
 
-    data class AppVersion(val code: Int, val name: String, val url: String, val notes: String?)
+    data class AppVersion(val code: Int, val name: String, val url: String, val notes: String?, val sha256: String? = null)
 
     suspend fun appVersion(): AppVersion? = try {
         val o = Net.getObj("$B/api/appversion")
-        AppVersion(o.optInt("versionCode"), o.optString("versionName"), o.optString("url"), o.str("notes"))
+        AppVersion(o.optInt("versionCode"), o.optString("versionName"), o.optString("url"), o.str("notes"), o.str("sha256"))
     } catch (_: Exception) {
         null
     }

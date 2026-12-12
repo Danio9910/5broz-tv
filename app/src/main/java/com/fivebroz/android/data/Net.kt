@@ -60,7 +60,8 @@ object Net {
     }
 
     suspend fun getObj(url: String) = JSONObject(get(url))
-    suspend fun postObj(url: String, body: JSONObject) = JSONObject(send("POST", url, body.toString()))
+    suspend fun postObj(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()) =
+        JSONObject(send("POST", url, body.toString(), headers))
 }
 
 // Small JSON helpers — org.json returns "" / 0 for missing values, we want nulls.

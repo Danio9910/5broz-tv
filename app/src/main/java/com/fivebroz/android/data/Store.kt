@@ -2,6 +2,14 @@ package com.fivebroz.android.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -37,9 +45,63 @@ object Prefs {
         recentSearches = listOf(t) + recentSearches.filter { !it.equals(t, ignoreCase = true) }
     }
 
+    /**
+     * The household token, encrypted on the device with an AndroidKeyStore key
+     * (same seal as the live login) and excluded from backup. Older builds kept
+     * it in plain text under "house"; it is migrated on first read and the
+     * plain copy removed.
+     */
+    @Volatile private var houseCache: String? = null
     var houseToken: String
-        get() = sp.getString("house", "") ?: ""
-        set(v) = sp.edit().putString("house", v).apply()
+        get() {
+            houseCache?.let { return it }
+            val sealed = sp.getString("house_enc", null)
+            val opened = sealed?.let { openSeal(it) }
+            if (opened != null) {
+                houseCache = opened
+                return opened
+            }
+            val legacy = sp.getString("house", "") ?: ""
+            if (legacy.isNotBlank()) houseToken = legacy // migrates + clears the plain copy
+            return legacy
+        }
+        set(v) {
+            houseCache = v
+            val e = sp.edit().remove("house")
+            if (v.isBlank()) e.remove("house_enc") else e.putString("house_enc", seal(v))
+            e.apply()
+        }
+
+    private fun sealKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey("5broz.house", null) as? SecretKey)?.let { return it }
+        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        g.init(
+            KeyGenParameterSpec.Builder("5broz.house", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return g.generateKey()
+    }
+
+    private fun seal(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, sealKey()) }
+        return Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun openSeal(sealed: String): String? = runCatching {
+        val (iv, body) = sealed.split(":", limit = 2)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, sealKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        String(c.doFinal(Base64.decode(body, Base64.NO_WRAP)))
+    }.getOrNull()
+
+    /** When this profile's synced settings last changed on this device (see Sync). */
+    var syncTs: Long
+        get() = sp.getLong(k("syncTs"), 0L)
+        set(v) = sp.edit().putLong(k("syncTs"), v).apply()
 
     var gatePassed: Boolean
         get() = sp.getBoolean("gate", false)
@@ -100,7 +162,7 @@ object Prefs {
         set(v) = sp.edit().putString("psymbol", v).apply()
 
     /** The chosen profile, for drawing its avatar. */
-    fun current() = Profile(profileId ?: "", profileName, profileAvatar, profileSymbol, profileKids, profileFamily, null)
+    fun current() = Profile(profileId ?: "", profileName, profileAvatar, profileSymbol, profileKids, profileFamily, false)
 
     fun choose(p: Profile) {
         profileAvatar = p.avatar ?: ""
@@ -110,6 +172,7 @@ object Prefs {
         profileKids = p.isKids
         profileFamily = p.family
         com.fivebroz.android.ui.Look.load() // each profile has its own colours
+        Sync.pull() // favourites + subtitle settings from the family's other devices
     }
 
     fun clearProfile() {
@@ -125,10 +188,10 @@ object Prefs {
     private fun k(name: String) = "${profileId ?: "x"}.$name"
     var subLang: String // "ar", "en" or "off"
         get() = sp.getString(k("subLang"), "ar") ?: "ar"
-        set(v) = sp.edit().putString(k("subLang"), v).apply()
+        set(v) = sp.edit().putString(k("subLang"), v).apply().also { Sync.dirty() }
     var subScale: Float
         get() = sp.getFloat(k("subScale"), 1.1f)
-        set(v) = sp.edit().putFloat(k("subScale"), v).apply()
+        set(v) = sp.edit().putFloat(k("subScale"), v).apply().also { Sync.dirty() }
 
     /** Subtitle delay chosen for one video (Nuvio keeps it per profile and per video). */
     fun subDelay(videoId: String): Float = sp.getFloat(k("delay.$videoId"), 0f)
@@ -138,20 +201,20 @@ object Prefs {
     /** The subtitle typeface (see SubFonts). */
     var subFont: String
         get() = sp.getString(k("subFont"), "plex") ?: "plex"
-        set(v) = sp.edit().putString(k("subFont"), v).apply()
+        set(v) = sp.edit().putString(k("subFont"), v).apply().also { Sync.dirty() }
     /** Stop the film while the subtitle panel is open. */
     var subPausePicking: Boolean
         get() = sp.getBoolean(k("subPausePicking"), false)
-        set(v) = sp.edit().putBoolean(k("subPausePicking"), v).apply()
+        set(v) = sp.edit().putBoolean(k("subPausePicking"), v).apply().also { Sync.dirty() }
     var subColor: String
         get() = sp.getString(k("subColor"), "white") ?: "white"
-        set(v) = sp.edit().putString(k("subColor"), v).apply()
+        set(v) = sp.edit().putString(k("subColor"), v).apply().also { Sync.dirty() }
     var subBox: Boolean
         get() = sp.getBoolean(k("subBox"), false)
-        set(v) = sp.edit().putBoolean(k("subBox"), v).apply()
+        set(v) = sp.edit().putBoolean(k("subBox"), v).apply().also { Sync.dirty() }
     var subPos: Float
         get() = sp.getFloat(k("subPos"), 0.08f)
-        set(v) = sp.edit().putFloat(k("subPos"), v).apply()
+        set(v) = sp.edit().putFloat(k("subPos"), v).apply().also { Sync.dirty() }
     /** TV: switch the screen to the film's frame rate (smoother motion). */
     var matchFrameRate: Boolean
         get() = sp.getBoolean("matchFps", true)
@@ -237,7 +300,7 @@ object Prefs {
     }
     var subSecond: Boolean
         get() = sp.getBoolean(k("subSecond"), false)
-        set(v) = sp.edit().putBoolean(k("subSecond"), v).apply()
+        set(v) = sp.edit().putBoolean(k("subSecond"), v).apply().also { Sync.dirty() }
     /** Audio language picked for a series, kept for its next episodes. */
     fun audioLang(metaId: String): String? = sp.getString(k("audio.$metaId"), null)
     fun setAudioLang(metaId: String, v: String?) = sp.edit().putString(k("audio.$metaId"), v).apply()
@@ -253,7 +316,8 @@ data class Profile(
     val symbol: String?,
     val isKids: Boolean,
     val family: Boolean,
-    val pin: String?,
+    /** Whether a PIN is set. The PIN itself never reaches the app. */
+    val hasPin: Boolean,
 )
 
 data class Suggestion(
@@ -315,55 +379,91 @@ object Db {
         }
     }
 
-    suspend fun profiles(): List<Profile> = select(
-        "profiles?select=id,name,avatar,symbol,is_kids,family,pin&order=created_at.asc",
-    ).mapObjects { o ->
-        Profile(
-            id = o.str("id") ?: return@mapObjects null,
-            name = o.str("name") ?: "",
-            avatar = o.str("avatar"),
-            symbol = o.str("symbol"),
-            isKids = o.bool("is_kids"),
-            family = o.bool("family"),
-            pin = o.str("pin"),
-        )
+    // ---------- profiles (through our server: the PIN never reaches the app) ----------
+
+    private val houseHeaders: Map<String, String>
+        get() = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { mapOf("x-house" to it) } ?: emptyMap()
+
+    private fun parseProfile(o: JSONObject): Profile? = Profile(
+        id = o.str("id") ?: return null,
+        name = o.str("name") ?: "",
+        avatar = o.str("avatar"),
+        symbol = o.str("symbol"),
+        isKids = o.bool("is_kids"),
+        family = o.bool("family"),
+        hasPin = o.optBoolean("has_pin", false),
+    )
+
+    private suspend fun profileAction(body: JSONObject): JSONObject =
+        JSONObject(Net.send("POST", "${Net.SITE}/api/profiles", body.toString(), houseHeaders))
+
+    suspend fun profiles(): List<Profile> =
+        JSONObject(Net.get("${Net.SITE}/api/profiles", houseHeaders))
+            .optJSONArray("profiles").mapObjects(::parseProfile)
+
+    /** The server checks the PIN (with its own lockout/cool-down); we only learn yes/no/wait. */
+    sealed interface PinResult {
+        data object Ok : PinResult
+        data object Wrong : PinResult
+        data class RateLimited(val retryAfterSec: Int) : PinResult
+        data object Failed : PinResult // no network / server trouble: not the person's fault
     }
 
-    suspend fun createProfile(p: Profile): Profile? = try {
+    suspend fun verifyPin(id: String, pin: String): PinResult = try {
+        val o = profileAction(JSONObject().put("action", "verify").put("id", id).put("pin", pin))
+        when {
+            o.optBoolean("ok") -> PinResult.Ok
+            o.optString("error") == "rate" -> PinResult.RateLimited(o.optInt("retryAfterSec", 60))
+            o.optString("error").isNotBlank() -> PinResult.Failed
+            else -> PinResult.Wrong
+        }
+    } catch (_: Exception) {
+        PinResult.Failed
+    }
+
+    private fun profileBody(p: Profile, newPin: String?, clearPin: Boolean): JSONObject {
         val body = JSONObject()
             .put("name", p.name)
             .put("avatar", p.avatar ?: JSONObject.NULL)
             .put("symbol", p.symbol ?: JSONObject.NULL)
             .put("is_kids", p.isKids)
             .put("family", p.family)
-            .put("pin", p.pin ?: JSONObject.NULL)
-        val out = JSONArray(
-            Net.send("POST", "$URL/profiles", JSONArray().put(body).toString(), headers + mapOf("Prefer" to "return=representation")),
-        )
-        out.optJSONObject(0)?.str("id")?.let { p.copy(id = it) }
+        // No pin field = keep the current one (the app never receives it to resend).
+        if (newPin != null) body.put("pin", newPin)
+        if (clearPin) body.put("clearPin", true)
+        return body
+    }
+
+    suspend fun createProfile(p: Profile, newPin: String?): Profile? = try {
+        profileAction(profileBody(p, newPin, false).put("action", "create"))
+            .optJSONObject("profile")?.let(::parseProfile)
     } catch (_: Exception) {
         null
     }
 
-    suspend fun updateProfile(p: Profile): Boolean = try {
-        val body = JSONObject()
-            .put("name", p.name)
-            .put("avatar", p.avatar ?: JSONObject.NULL)
-            .put("symbol", p.symbol ?: JSONObject.NULL)
-            .put("is_kids", p.isKids)
-            .put("family", p.family)
-            .put("pin", p.pin ?: JSONObject.NULL)
-        Net.send("PATCH", "$URL/profiles?id=eq.${q(p.id)}", body.toString(), headers + mapOf("Prefer" to "return=minimal"))
-        true
+    suspend fun updateProfile(p: Profile, newPin: String?, clearPin: Boolean): Boolean = try {
+        profileAction(profileBody(p, newPin, clearPin).put("action", "update").put("id", p.id))
+            .optJSONObject("profile") != null
     } catch (_: Exception) {
         false
     }
 
     suspend fun deleteProfile(id: String): Boolean = try {
-        Net.send("DELETE", "$URL/profiles?id=eq.${q(id)}", null, headers)
-        true
+        profileAction(JSONObject().put("action", "delete").put("id", id)).optBoolean("ok")
     } catch (_: Exception) {
         false
+    }
+
+    // ---------- per-profile sync (live favourites + subtitle settings; see Sync) ----------
+
+    /** The synced blob, or (null, true) while the profile_sync table doesn't exist yet. */
+    suspend fun syncGet(profileId: String): Pair<JSONObject?, Boolean> {
+        val o = profileAction(JSONObject().put("action", "sync-get").put("profileId", profileId))
+        return o.optJSONObject("sync") to o.optBoolean("unavailable", false)
+    }
+
+    suspend fun syncPut(profileId: String, data: JSONObject) {
+        profileAction(JSONObject().put("action", "sync-put").put("profileId", profileId).put("data", data))
     }
 
     // ---------- watch progress ----------

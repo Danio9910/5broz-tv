@@ -101,7 +101,7 @@ fun ProfilesScreen(onChosen: () -> Unit) {
             editing = p
             return
         }
-        if (!p.pin.isNullOrBlank()) pinFor = p
+        if (p.hasPin) pinFor = p
         else stage = p
     }
 
@@ -143,7 +143,7 @@ fun ProfilesScreen(onChosen: () -> Unit) {
                                         Box(Modifier.size(size).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                                             Ic(Icons.Edit, 28.dp)
                                         }
-                                    } else if (!p.pin.isNullOrBlank()) {
+                                    } else if (p.hasPin) {
                                         Ic(Icons.Lock, 15.dp, C.Paper, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                                     }
                                 }
@@ -157,7 +157,7 @@ fun ProfilesScreen(onChosen: () -> Unit) {
                     if (list.size < 8) {
                         Column(Modifier.width(size + 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Focusable(
-                                onClick = { editing = Profile("", "", AVATARS[list.size % AVATARS.size], SYMBOLS[list.size % SYMBOLS.size], false, false, null) },
+                                onClick = { editing = Profile("", "", AVATARS[list.size % AVATARS.size], SYMBOLS[list.size % SYMBOLS.size], false, false, false) },
                                 shape = RoundedCornerShape(size * 0.22f),
                                 lift = 1.08f,
                                 focusRequester = if (list.isEmpty()) first else null,
@@ -206,9 +206,30 @@ fun ProfilesScreen(onChosen: () -> Unit) {
 private fun PinDialog(p: Profile, onDismiss: () -> Unit, onOk: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val fr = remember { FocusRequester() }
+    // The PIN is checked on the server (which also cools down repeated
+    // guesses); the app itself never receives the real PIN.
     fun submit() {
-        if (pin == p.pin) onOk() else error = "الرقم السري غير صحيح."
+        if (busy || pin.isEmpty()) return
+        busy = true
+        error = ""
+        scope.launch {
+            when (val r = Db.verifyPin(p.id, pin)) {
+                Db.PinResult.Ok -> onOk()
+                Db.PinResult.Wrong -> {
+                    error = "الرقم السري غير صحيح."
+                    pin = ""
+                }
+                is Db.PinResult.RateLimited -> {
+                    error = "محاولات كثيرة — انتظر ${r.retryAfterSec} ثانية ثم حاول مرة أخرى."
+                    pin = ""
+                }
+                Db.PinResult.Failed -> error = "تعذّر التحقق. تأكد من الاتصال بالإنترنت وحاول مرة أخرى."
+            }
+            busy = false
+        }
     }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
@@ -222,10 +243,10 @@ private fun PinDialog(p: Profile, onDismiss: () -> Unit, onOk: () -> Unit) {
             Field(pin, {
                 pin = it.filter(Char::isDigit).take(6)
                 error = ""
-                if (pin.length == (p.pin ?: "").length) submit()
+                if (pin.length == 4) submit()
             }, "••••", ::submit, Modifier.fillMaxWidth(), secret = true, numeric = true, focusRequester = fr)
             if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
-            GoldButton("دخول", ::submit, Modifier.fillMaxWidth(), fill = true)
+            GoldButton(if (busy) "جارٍ التحقق…" else "دخول", ::submit, Modifier.fillMaxWidth(), fill = true)
         }
     }
 }
@@ -255,6 +276,9 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    // The current PIN is never sent to the app: empty = keep it, 4 digits = replace it.
+    var pinInput by remember { mutableStateOf("") }
+    var clearPin by remember { mutableStateOf(false) }
     val isNew = start.id.isEmpty()
     val nameFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isTv) runCatching { nameFr.requestFocus() } }
@@ -271,10 +295,15 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
             error = "اكتب اسماً للملف."
             return
         }
+        if (pinInput.isNotEmpty() && pinInput.length != 4) {
+            error = "الرقم السري 4 أرقام، أو اتركه فارغاً."
+            return
+        }
         busy = true
         scope.launch {
-            val clean = p.copy(name = p.name.trim(), pin = p.pin?.takeIf { it.length == 4 })
-            val ok = if (isNew) Db.createProfile(clean) != null else Db.updateProfile(clean)
+            val clean = p.copy(name = p.name.trim(), hasPin = (p.hasPin && !clearPin) || pinInput.length == 4)
+            val newPin = pinInput.takeIf { it.length == 4 }
+            val ok = if (isNew) Db.createProfile(clean, newPin) != null else Db.updateProfile(clean, newPin, clearPin)
             busy = false
             if (ok) {
                 if (clean.id == Prefs.profileId) Prefs.choose(clean)
@@ -305,7 +334,7 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
                         val on = p.avatar == g
                         Focusable({ p = p.copy(avatar = g) }, shape = CircleShape, lift = 1.1f) {
                             Box(Modifier.size(44.dp).border(if (on) 3.dp else 0.dp, C.Paper, CircleShape)) {
-                                Avatar(Profile("", " ", g, "", false, false, null), 44.dp)
+                                Avatar(Profile("", " ", g, "", false, false, false), 44.dp)
                             }
                         }
                     }
@@ -339,9 +368,17 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
                 }
 
                 Field(
-                    p.pin ?: "", { p = p.copy(pin = it.filter(Char::isDigit).take(4).ifEmpty { null }) },
-                    "رقم سري من 4 أرقام (اختياري)", {}, Modifier.fillMaxWidth(), numeric = true,
+                    pinInput, { pinInput = it.filter(Char::isDigit).take(4); if (pinInput.isNotEmpty()) clearPin = false },
+                    if (start.hasPin) "رقم سري جديد من 4 أرقام (اتركه فارغاً للإبقاء على الحالي)"
+                    else "رقم سري من 4 أرقام (اختياري)",
+                    {}, Modifier.fillMaxWidth(), numeric = true,
                 )
+                if (start.hasPin) {
+                    Toggle("إزالة الرقم السري", clearPin, Modifier.fillMaxWidth()) {
+                        clearPin = it
+                        if (it) pinInput = ""
+                    }
+                }
 
                 if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
                 GoldButton(if (busy) "…" else "حفظ", ::save, Modifier.fillMaxWidth(), fill = true)

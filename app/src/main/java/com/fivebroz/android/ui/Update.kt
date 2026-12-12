@@ -87,7 +87,12 @@ private object Updater {
         }
     }
 
+    /** Updates only ever come over HTTPS (debug test builds may use a local file). */
+    fun urlAllowed(v: Api.AppVersion): Boolean =
+        v.url.startsWith("https://") || BuildConfig.DEBUG
+
     fun start(ctx: Context, v: Api.AppVersion) {
+        require(urlAllowed(v)) { "update url is not https" }
         val dm = ctx.getSystemService(DownloadManager::class.java)
         val p = prefs(ctx)
         p.getLong("id", -1).takeIf { it >= 0 }?.let { runCatching { dm.remove(it) } }
@@ -103,7 +108,7 @@ private object Updater {
             .setAllowedOverRoaming(true)
             .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, "5broz-${v.code}.apk")
         val id = dm.enqueue(req)
-        p.edit().putLong("id", id).putInt("code", v.code).apply()
+        p.edit().putLong("id", id).putInt("code", v.code).putString("sha256", v.sha256 ?: "").apply()
         Log.i(TAG, "update download enqueued id=$id code=${v.code}")
     }
 
@@ -115,6 +120,39 @@ private object Updater {
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+
+    /**
+     * SHA-256 of the downloaded APK against the fingerprint the site published
+     * for this version. True when it matches — or when the site published no
+     * fingerprint (older appversion); a mismatch is always a refusal.
+     */
+    fun shaOk(ctx: Context, v: Api.AppVersion): Boolean {
+        val expected = v.sha256?.trim()?.lowercase().orEmpty()
+        if (expected.isEmpty()) return true
+        val f = file(ctx, v.code)
+        if (!f.exists()) return false
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        return java.security.MessageDigest.isEqual(actual.toByteArray(), expected.toByteArray())
+    }
+
+    /** Throw a downloaded update away (failed fingerprint): never install it. */
+    fun discard(ctx: Context, code: Int) {
+        runCatching { file(ctx, code).delete() }
+        val p = prefs(ctx)
+        p.getLong("id", -1).takeIf { it >= 0 }?.let {
+            runCatching { ctx.getSystemService(DownloadManager::class.java).remove(it) }
+        }
+        p.edit().clear().apply()
     }
 
     fun install(ctx: Context, code: Int) {
@@ -180,7 +218,7 @@ fun UpdateCheck() {
                 ?.let { v = v.copy(url = it) }
         }
         val installed = if (test) 0L else Updater.installedCode(ctx)
-        if (v.code > installed && v.url.isNotBlank()) {
+        if (v.code > installed && v.url.isNotBlank() && Updater.urlAllowed(v)) {
             offer = v
             state = Updater.state(ctx, v.code) // a download may already be running or finished
             if (manual) UpdateBus.result = null
@@ -211,9 +249,22 @@ fun UpdateCheck() {
     // Keep a TV from dimming while the user watches the bar (the download itself doesn't need it).
     view.keepScreenOn = downloading
 
-    // Install as soon as it finishes (and when the user returns after granting permission).
-    LaunchedEffect(ready) {
-        if (ready && Updater.canInstall(ctx)) Updater.install(ctx, v.code)
+    // Verify the published SHA-256 fingerprint before anything installs.
+    var shaState by remember(v.code) { mutableStateOf<String?>(null) } // null = checking, "ok", "bad"
+    LaunchedEffect(ready, v.code) {
+        if (!ready) return@LaunchedEffect
+        shaState = null
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Updater.shaOk(ctx, v) }
+        shaState = if (ok) "ok" else "bad"
+        if (!ok) {
+            Updater.discard(ctx, v.code)
+            error = "فشل التحقق من بصمة التحديث، فحذفناه ولم نثبّته. حاول التحديث مرة أخرى."
+        }
+    }
+
+    // Install as soon as it finishes and verifies (and when the user returns after granting permission).
+    LaunchedEffect(ready, shaState) {
+        if (ready && shaState == "ok" && Updater.canInstall(ctx)) Updater.install(ctx, v.code)
     }
 
     val fr = remember { FocusRequester() }
@@ -244,6 +295,12 @@ fun UpdateCheck() {
                         style = MaterialTheme.typography.labelMedium,
                     )
                     GoldButton("إخفاء", { offer = null }, filled = false, focusRequester = fr)
+                }
+                ready && shaState == "bad" -> {
+                    GoldButton("إغلاق", { offer = null }, filled = false, focusRequester = fr)
+                }
+                ready && shaState == null -> {
+                    Text("جارٍ التحقق من بصمة التحديث…", color = C.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
                 }
                 ready -> {
                     if (!Updater.canInstall(ctx)) {

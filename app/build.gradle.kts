@@ -16,16 +16,21 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 125
-        versionName = "4.95"
+        versionCode = 126
+        versionName = "4.96"
     }
 
-    // The keystore is committed; its password lives only in the CI secret
-    // KEYSTORE_PASSWORD. Without it the build still compiles, but unsigned.
+    // Signing key: CI decodes it from the KEYSTORE_BASE64 secret into
+    // KEYSTORE_PATH (see SECURITY.md). The committed app/5broz.jks is only a
+    // fallback until that secret exists; once it does, the file leaves the
+    // repo (git rm --cached) with no build change. Its password lives only
+    // in the CI secret KEYSTORE_PASSWORD. Without it the build still
+    // compiles, but unsigned.
     val ksPass = System.getenv("KEYSTORE_PASSWORD").orEmpty()
+    val ksPath = System.getenv("KEYSTORE_PATH").orEmpty()
     signingConfigs {
         create("family") {
-            storeFile = file("5broz.jks")
+            storeFile = if (ksPath.isNotEmpty()) file(ksPath) else file("5broz.jks")
             storePassword = ksPass
             keyAlias = "5broz"
             keyPassword = ksPass

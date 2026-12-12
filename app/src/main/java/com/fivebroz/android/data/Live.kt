@@ -584,6 +584,7 @@ object Live {
 
     fun setFavourites(ids: List<Long>) {
         sp.edit().putString(favKey(), ids.distinct().joinToString(",")).apply()
+        Sync.dirty() // favourites follow the profile to the family's other devices
     }
 
     fun isFavourite(id: Long) = id in favourites()
