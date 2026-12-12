@@ -103,6 +103,24 @@ class LivePlayerActivity : ComponentActivity() {
             ctx.startActivity(Intent(ctx, LivePlayerActivity::class.java).putExtra("index", index))
         }
 
+        /**
+         * Saad (live only): open 1-4 named channels as tiles at once, with the
+         * sound optionally pinned to one tile (-1 = follows the active tile).
+         * Called from the application context, hence NEW_TASK.
+         */
+        fun startTiles(ctx: Context, list: List<Live.Channel>, indices: List<Int>, audioTile: Int) {
+            lineup = list
+            val tiles = indices.filter { it in list.indices }.distinct().take(4)
+            require(tiles.isNotEmpty()) { "no live channel to open" }
+            ctx.startActivity(
+                Intent(ctx, LivePlayerActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("index", tiles.first())
+                    .putExtra("tileIndices", tiles.toIntArray())
+                    .putExtra("audioTile", audioTile),
+            )
+        }
+
         /** Catch-up: one past programme from the provider's archive. */
         fun startCatchup(ctx: Context, ch: Live.Channel, p: Live.Programme) {
             val url = Live.catchupUrl(ch, p) ?: return
@@ -210,8 +228,13 @@ class LivePlayerActivity : ComponentActivity() {
         catchupUrl = intent.getStringExtra("catchupUrl")
         catchupTitle = intent.getStringExtra("catchupTitle")
         val wantedId = intent.getLongExtra("channelId", -1)
+        // Tile indices only mean something against the lineup they were picked
+        // from; if the process died and the lineup is reloaded from cache,
+        // fall back to the single start index instead of opening wrong tiles.
+        var lineupReloaded = false
         if (lineup.isEmpty() || (wantedId > 0 && lineup.none { it.id == wantedId })) {
             lineup = Live.cached()?.channels.orEmpty()
+            lineupReloaded = true
         }
         val startIndex = if (wantedId > 0) {
             lineup.indexOfFirst { it.id == wantedId }.takeIf { it >= 0 } ?: 0
@@ -220,7 +243,16 @@ class LivePlayerActivity : ComponentActivity() {
         }
         if (lineup.isEmpty()) { finish(); return }
 
-        tiles += Tile(startIndex)
+        val tileIndices = if (lineupReloaded) emptyList() else
+            intent.getIntArrayExtra("tileIndices")?.filter { it in lineup.indices }
+                ?.distinct()?.take(4).orEmpty()
+        if (tileIndices.isNotEmpty()) {
+            tileIndices.forEach { tiles += Tile(it) }
+            audioPin = intent.getIntExtra("audioTile", -1).takeIf { it in tiles.indices } ?: -1
+            if (tiles.size > 1) applyQuality()
+        } else {
+            tiles += Tile(startIndex)
+        }
         applyAudio()
         setContent {
             FiveBrozTheme {

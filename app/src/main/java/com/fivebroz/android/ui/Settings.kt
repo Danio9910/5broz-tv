@@ -63,6 +63,10 @@ private fun Section(title: String, hint: String? = null, content: @Composable ()
 fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
     val tv = LocalIsTv.current
     var tick by remember { mutableIntStateOf(0) } // redraw after a change
+    var saadCode by remember { mutableStateOf("") }
+    var saadMsg by remember { mutableStateOf("") }
+    val saadScope = androidx.compose.runtime.rememberCoroutineScope()
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
     if (tick < 0) return // reading it makes the screen redraw after each change
     fun changed() { tick++ }
     val gap = Arrangement.spacedBy(8.dp)
@@ -160,6 +164,33 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                     VSpace(10.dp)
                     GoldButton("افصل الاشتراك من هالجهاز", { com.fivebroz.android.data.Live.forget(); changed() }, filled = false)
                 }
+            }
+            if (!Prefs.profileKids) Section("سعد", "اقرن هالجهاز بسعد برمز قصير من شاشة موصلاته، فيشغّل لك قنوات ومباريات «مباشر» ويرتّب الشاشات والصوت. المباشر فقط — ما يمسّ الأفلام والمسلسلات، وبيانات اشتراكك تبقى على هالجهاز.") {
+                val saad = com.fivebroz.android.data.SaadLive
+                saad.init(appCtx)
+                if (saad.paired) {
+                    Text("مقترن بسعد — يستطلع أوامر المباشر ما دام التطبيق مفتوحاً.", color = C.Paper)
+                    saad.lastError?.let { VSpace(6.dp); Text("آخر خطأ استطلاع: $it", color = C.Muted) }
+                    VSpace(10.dp)
+                    GoldButton("افصل سعد من هالجهاز", { saad.unpair(); saadMsg = ""; changed() }, filled = false)
+                } else {
+                    Field(saadCode, { saadCode = it.uppercase().take(9) }, "رمز إقران سعد مثل ABCD-EFGH", {}, Modifier.fillMaxWidth().widthIn(max = 420.dp), plainText = true, center = false)
+                    VSpace(10.dp)
+                    GoldButton("اقرن بسعد", {
+                        saadMsg = "…"
+                        saadScope.launch {
+                            saadMsg = try {
+                                saad.pair(appCtx, saadCode)
+                                saadCode = ""
+                                changed()
+                                "تم الإقران. جرّب: «يا سعد شغّل الديربي على شاشتين»."
+                            } catch (e: Exception) {
+                                e.message ?: "ما تم الإقران"
+                            }
+                        }
+                    }, filled = false)
+                }
+                if (saadMsg.isNotBlank()) { VSpace(8.dp); Text(saadMsg, color = C.Muted) }
             }
             Section("الترجمة", "اللغة اللي تختارها تشتغل مع كل فيلم ومسلسل. لو غيّرتها وقت المشاهدة تتغيّر لهالفيلم بس. وإذا ما توفرت، تطلع لك رسالة على الشاشة.") {
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
