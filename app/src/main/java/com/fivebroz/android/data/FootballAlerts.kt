@@ -114,10 +114,10 @@ object FootballAlerts {
 
     private fun save(ctx: Context, seen: Map<Long, Pair<Int, Int>>, kicked: Set<Long>, now: Long) {
         // Keep the state small: only matches from the last day stay remembered.
-        val scores = seen.entries.takeLast(60).joinToString(";") { "${it.key}:${it.value.first}:${it.value.second}" }
+        val scores = seen.entries.toList().takeLast(60).joinToString(";") { "${it.key}:${it.value.first}:${it.value.second}" }
         sp(ctx).edit()
             .putString("scores", scores)
-            .putString("kickoff", kicked.takeLast(60).joinToString(","))
+            .putString("kickoff", kicked.toList().takeLast(60).joinToString(","))
             .putLong("lastCheck", now)
             .apply()
     }

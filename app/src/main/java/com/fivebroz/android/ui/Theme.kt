@@ -12,7 +12,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.isSp
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.sp
 import com.fivebroz.android.R
 
@@ -111,8 +111,8 @@ fun FiveBrozTheme(content: @Composable () -> Unit) {
     val base = TextStyle(fontFamily = Cairo, color = C.Paper)
     val fs = Look.fontScale
     fun TextStyle.scaled(): TextStyle = copy(
-        fontSize = if (fontSize.isSp) (fontSize.value * fs).sp else fontSize,
-        lineHeight = if (lineHeight.isSp) (lineHeight.value * fs).sp else lineHeight,
+        fontSize = if (fontSize.type == TextUnitType.Sp) (fontSize.value * fs).sp else fontSize,
+        lineHeight = if (lineHeight.type == TextUnitType.Sp) (lineHeight.value * fs).sp else lineHeight,
     )
     MaterialTheme(
         colorScheme = darkColorScheme(
