@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import com.fivebroz.android.data.Household
 import com.fivebroz.android.data.Prefs
+import com.fivebroz.android.data.SaadLive
 import com.fivebroz.android.data.Signal
 import com.fivebroz.android.player.PlayArgs
 import com.fivebroz.android.player.PlayerActivity
@@ -85,6 +86,10 @@ class FiveBrozApp : Application() {
             // let the first screen draw before talking to the network
             delay(2500)
             launch { Crashes.sendPending(this@FiveBrozApp, isTv) }
+            // Saad live commands (channel/screens/audio only); stops with the
+            // household loop when the app leaves the screen. No-op until paired
+            // from Settings.
+            launch { SaadLive.pollLoop(this@FiveBrozApp) }
             var lastBeat = 0L
             while (isActive) {
                 val now = SystemClock.elapsedRealtime()
