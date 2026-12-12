@@ -384,15 +384,18 @@ object Db {
     private val houseHeaders: Map<String, String>
         get() = Prefs.houseToken.takeIf { it.isNotBlank() }?.let { mapOf("x-house" to it) } ?: emptyMap()
 
-    private fun parseProfile(o: JSONObject): Profile? = Profile(
-        id = o.str("id") ?: return null,
+    private fun parseProfile(o: JSONObject): Profile? {
+        val id = o.str("id") ?: return null
+        return Profile(
+        id = id,
         name = o.str("name") ?: "",
         avatar = o.str("avatar"),
         symbol = o.str("symbol"),
         isKids = o.bool("is_kids"),
         family = o.bool("family"),
         hasPin = o.optBoolean("has_pin", false),
-    )
+        )
+    }
 
     private suspend fun profileAction(body: JSONObject): JSONObject =
         JSONObject(Net.send("POST", "${Net.SITE}/api/profiles", body.toString(), houseHeaders))
