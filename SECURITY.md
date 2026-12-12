@@ -21,15 +21,19 @@
 
 ## Signing key: getting it out of the repo (no breaking change)
 Today `app/5broz.jks` is committed (public repo) and only its password is a
-CI secret. The build now prefers a key decoded from a secret, so removal is
-a two-step, non-breaking move:
+CI secret. The Gradle build already prefers a key at `KEYSTORE_PATH`; the one CI
+snippet that decodes the secret into that path is ready in
+`ci/keystore-secret-workflow.md` (the integration that pushes code here
+lacks GitHub's workflows permission, so that file could not be landed
+automatically). Once it is pasted in, removal is a two-step, non-breaking move:
 
 1. Adnan, once: encode the current keystore and add it as a GitHub Actions
    secret named `KEYSTORE_BASE64` in Danio9910/5broz-tv
    (Settings → Secrets and variables → Actions):
    `base64 -w0 app/5broz.jks` — paste the output as the secret value.
    (Do this on your own machine; never paste it in chat.)
-2. After one green build that logs "Signing key: from secret", remove the
+2. Paste the CI snippet from `ci/keystore-secret-workflow.md`, then after
+   one green build that logs "Signing key: from secret", remove the
    file from the repo: `git rm --cached app/5broz.jks` and commit.
    `.gitignore` already covers `*.jks` / `*.keystore`.
 
