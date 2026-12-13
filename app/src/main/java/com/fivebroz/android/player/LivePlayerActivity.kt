@@ -826,7 +826,7 @@ class LivePlayerActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "⁦${m.homeScore ?: 0} – ${m.awayScore ?: 0}⁩",
+                            Football.scoreText(m.homeScore ?: 0, m.awayScore ?: 0),
                             color = C.Gold, style = MaterialTheme.typography.headlineMedium,
                         )
                         Text(
@@ -851,7 +851,7 @@ class LivePlayerActivity : ComponentActivity() {
                     } else {
                         if (d.events.isNotEmpty()) {
                             Text("الأحداث", color = C.Paper, style = MaterialTheme.typography.titleSmall)
-                            d.events.takeLast(6).reversed().forEach { e ->
+                            d.events.reversed().forEach { e ->
                                 Text(e, color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
                             }
                         }

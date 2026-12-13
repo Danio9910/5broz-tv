@@ -249,6 +249,62 @@ object Football {
             ?: catalogue.firstOrNull { it.name.equals(leagueName.trim(), ignoreCase = true) }?.label
             ?: leagueName.trim()
 
+    /**
+     * Score in RTL reading order: the home team sits on the RIGHT of every
+     * card, so the home number must sit on the right of the score too.
+     * An LTR isolate ("⁦2 – 1⁩") puts the home digit on the LEFT, next to
+     * the away team — Atlético 2-1 Valencia read as Valencia winning.
+     * RLI (U+2067) keeps home first in RTL order: home digit rightmost.
+     */
+    fun scoreText(home: Int, away: Int): String = "\u2067$home \u2013 $away\u2069"
+
+    /** Round label in Arabic; "Regular Season - 16" is «الجولة 16», never raw English. */
+    fun arabicRound(round: String): String {
+        val r = round.trim()
+        if (r.isBlank()) return ""
+        val num = Regex("""(\d+)\s*$""").find(r)?.groupValues?.get(1)
+        val t = r.lowercase()
+        return when {
+            "regular season" in t -> if (num != null) "الجولة $num" else "الموسم الاعتيادي"
+            t == "regular" -> "الموسم الاعتيادي"
+            "group stage" in t -> if (num != null) "دور المجموعات · الجولة $num" else "دور المجموعات"
+            "round of 16" in t -> "دور الـ16"
+            "quarter" in t -> "ربع النهائي"
+            "semi" in t -> "نصف النهائي"
+            t == "final" || " final" in t -> "النهائي"
+            "3rd place" in t || "third place" in t -> "مباراة المركز الثالث"
+            "league stage" in t -> if (num != null) "مرحلة الدوري · الجولة $num" else "مرحلة الدوري"
+            "knockout" in t || "play-off" in t || "playoff" in t -> "الأدوار الإقصائية"
+            r.all { it.isDigit() } -> "الجولة $r"
+            else -> r
+        }
+    }
+
+    /** Arabic player names where a settled Arabic spelling exists; else the source name. */
+    private val playerAr = mapOf(
+        "umar sadiq" to "عمر صادق", "sadiq umar" to "عمر صادق",
+        "guido rodríguez" to "غيدو رودريغيز", "guido rodriguez" to "غيدو رودريغيز",
+        "alejandro grimaldo" to "أليكس غريمالدو", "alex grimaldo" to "أليكس غريمالدو",
+        "josé manuel copete" to "خوسيه مانويل كوبيت", "jose manuel copete" to "خوسيه مانويل كوبيت",
+        "copete" to "كوبيت",
+        "julián alvarez" to "خوليان ألفاريز", "julian alvarez" to "خوليان ألفاريز",
+        "antoine griezmann" to "أنطوان غريزمان", "alexander sørloth" to "ألكسندر سورلوث",
+        "jan oblak" to "يان أوبلاك", "koke" to "كوكي", "marcos llorente" to "ماركوس يورينتي",
+        "kylian mbappé" to "كيليان مبابي", "kylian mbappe" to "كيليان مبابي",
+        "vinícius júnior" to "فينيسيوس جونيور", "vinicius junior" to "فينيسيوس جونيور",
+        "jude bellingham" to "جود بيلينغهام", "lamine yamal" to "لامين يامال",
+        "robert lewandowski" to "روبرت ليفاندوفسكي", "raphinha" to "رافينيا",
+        "mohamed salah" to "محمد صلاح", "erling haaland" to "إيرلينغ هالاند",
+        "kevin de bruyne" to "كيفين دي بروين", "bukayo saka" to "بوكايو ساكا",
+        "bruno fernandes" to "برونو فيرنانديز", "harry kane" to "هاري كين",
+        "cristiano ronaldo" to "كريستيانو رونالدو", "lionel messi" to "ليونيل ميسي",
+        "neymar" to "نيمار", "karim benzema" to "كريم بنزيما",
+        "salem al-dawsari" to "سالم الدوسري", "salem aldawsari" to "سالم الدوسري",
+    )
+
+    fun arabicPlayer(name: String): String =
+        playerAr[name.trim().lowercase()] ?: name.trim()
+
     /** Known stadiums in Arabic; unknown ones shortened, never a long raw string. */
     fun arabicVenue(venue: String): String {
         val v = venue.trim()
@@ -265,7 +321,26 @@ object Football {
             "king abdulaziz" in t -> "ملعب مدينة الملك عبدالعزيز الرياضية"
             "al-awwal park" in t || "al awwal park" in t -> "الأول بارك"
             "kingdom arena" in t -> "المملكة أرينا"
+            "riyadh air metropolitano" in t || "metropolitano" in t || "wanda" in t -> "رياض إير ميتروبوليتانو"
             "santiago bernabeu" in t || "bernabeu" in t -> "سانتياغو برنابيو"
+            "mestalla" in t -> "ميستايا"
+            "benito villamarin" in t || "villamarín" in t -> "بينيتو فيامارين"
+            "ramon sanchez" in t || "sánchez-pizjuán" in t || "sanchez-pizjuan" in t -> "رامون سانشيز بيثخوان"
+            "san mames" in t || "san mamés" in t -> "سان ماميس"
+            "reale arena" in t || "anoeta" in t -> "ريالي أرينا"
+            "olympic lluis" in t || "montjuic" in t || "montjuïc" in t -> "الملعب الأولمبي لويس كومبانيس"
+            "tottenham hotspur" in t -> "توتنهام هوتسبير"
+            "etihad stadium" in t -> "الاتحاد (مانشستر)"
+            "st james" in t -> "سانت جيمس بارك"
+            "villa park" in t -> "فيلا بارك"
+            "goodison" in t -> "غوديسون بارك"
+            "westfalenstadion" in t || "signal iduna" in t -> "سيغنال إيدونا بارك"
+            "olimpico" in t -> "الأولمبيكو"
+            "diego armando maradona" in t -> "دييغو أرماندو مارادونا"
+            "juventus stadium" in t || "allianz stadium" in t -> "ملعب يوفنتوس"
+            "velodrome" in t || "vélodrome" in t -> "فيلودروم"
+            "groupama" in t -> "غروباما"
+            "lusail" in t -> "لوسيل"
             "camp nou" in t || "spotify camp" in t -> "كامب نو"
             "old trafford" in t -> "أولد ترافورد"
             "anfield" in t -> "أنفيلد"
@@ -288,9 +363,15 @@ object Football {
             "Yellow Card" to "بطاقة صفراء", "Red Card" to "بطاقة حمراء",
             "Second Yellow" to "بطاقة صفراء ثانية",
             "Substitution" to "تبديل", "Goal" to "هدف",
+            "Goal Disallowed" to "هدف ملغي", "Var" to "حكم الفيديو",
+            "Goal cancelled" to "هدف ملغي", "Penalty confirmed" to "ركلة جزاء مؤكدة",
+            "Penalty cancelled" to "ركلة جزاء ملغاة",
             "Card" to "بطاقة", "Penalty" to "ركلة جزاء",
         )
         for ((en, ar) in types) s = s.replace(en, ar, ignoreCase = true)
+        for ((en, ar) in playerAr) {
+            s = Regex("(?i)" + Regex.escape(en)).replace(s, ar)
+        }
         for ((en, ar) in teamAr) {
             s = Regex("(?i)" + Regex.escape(en) + "(\\s+(FC|CF|SC))?").replace(s, ar)
         }

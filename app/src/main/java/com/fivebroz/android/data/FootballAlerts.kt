@@ -355,7 +355,7 @@ object FootballAlerts {
         return when (alert.kind) {
             "goal" -> {
                 val minute = if (m.minute > 0) " · الدقيقة ⁦${m.minute}⁩" else ""
-                "هدف! $home ⁦${m.homeScore ?: 0} – ${m.awayScore ?: 0}⁩ $away" to (league + minute)
+                "هدف! $home ${Football.scoreText(m.homeScore ?: 0, m.awayScore ?: 0)} $away" to (league + minute)
             }
             else -> {
                 val mins = ((m.start - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)

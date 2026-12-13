@@ -640,7 +640,7 @@ internal fun FootballMatchCard(
                 Box(Modifier.size(9.dp).background(accent, CircleShape))
                 Text(
                     Football.leagueLabel(m.leagueId, m.leagueName) +
-                        if (m.round.isNotBlank()) " · ${m.round}" else "",
+                        Football.arabicRound(m.round).let { if (it.isNotBlank()) " · $it" else "" },
                     color = accent, style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, modifier = Modifier.weight(1f),
                 )
@@ -664,7 +664,7 @@ internal fun FootballMatchCard(
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TeamColumn(m.home, m.homeBadge, if (tv) 44.dp else 52.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
                 Text(
-                    if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
+                    if (m.homeScore != null && m.awayScore != null) Football.scoreText(m.homeScore, m.awayScore)
                     else "×",
                     color = if (live) Color.White else Sport.InkText,
                     style = MaterialTheme.typography.headlineMedium, maxLines = 1,
@@ -839,7 +839,7 @@ internal fun HeroMatchCard(
     // detail is cached 5 minutes upstream, so this stays inside the quota.
     var events by remember(m.id) { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(m.id, live) {
-        if (live) events = runCatching { Football.detail(m).events.takeLast(3) }.getOrDefault(emptyList())
+        if (live) events = runCatching { Football.detail(m).events }.getOrDefault(emptyList())
     }
     // Head-to-head from fixtures already on the device — no extra request.
     val h2h = remember(m.id, allMatches) {
@@ -863,7 +863,7 @@ internal fun HeroMatchCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     Football.leagueLabel(m.leagueId, m.leagueName) +
-                        if (m.round.isNotBlank()) " · ${m.round}" else "",
+                        Football.arabicRound(m.round).let { if (it.isNotBlank()) " · $it" else "" },
                     color = Color.White, style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, modifier = Modifier.weight(1f),
                 )
@@ -894,7 +894,7 @@ internal fun HeroMatchCard(
                     Modifier.weight(1f),
                 )
                 Text(
-                    if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩"
+                    if (m.homeScore != null && m.awayScore != null) Football.scoreText(m.homeScore, m.awayScore)
                     else "⁦${clock(m.start)}⁩",
                     color = Color.White,
                     style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineLarge,
@@ -1354,7 +1354,7 @@ internal fun MatchPage(
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TeamColumn(m.home, m.homeBadge, 64.dp, Sport.InkText, MaterialTheme.typography.titleMedium, Modifier.weight(1f))
                         Text(
-                            if (m.homeScore != null && m.awayScore != null) "⁦${m.homeScore} – ${m.awayScore}⁩" else "×",
+                            if (m.homeScore != null && m.awayScore != null) Football.scoreText(m.homeScore, m.awayScore) else "×",
                             color = Sport.InkText, style = MaterialTheme.typography.displaySmall,
                             maxLines = 1, modifier = Modifier.padding(top = 14.dp),
                         )
@@ -1439,7 +1439,7 @@ internal fun MatchPage(
             } else {
                 if ((pageTab == "overview" || pageTab == "events") && d.events.isNotEmpty()) {
                     item { SectionTitle("الأحداث") }
-                    items(if (pageTab == "overview") d.events.take(6) else d.events) { e ->
+                    items(d.events) { e ->
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(Color(0xFF141A2E), RoundedCornerShape(14.dp))
@@ -1501,7 +1501,7 @@ internal fun MatchPage(
                             items(team.start) { pl ->
                                 Text(
                                     (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
-                                        "${pl.name} · ${Football.arabicPos(pl.pos)}",
+                                        "${Football.arabicPlayer(pl.name)} · ${Football.arabicPos(pl.pos)}",
                                     color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -1510,7 +1510,7 @@ internal fun MatchPage(
                                 items(team.subs) { pl ->
                                     Text(
                                         (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
-                                            "${pl.name} · ${Football.arabicPos(pl.pos)}",
+                                            "${Football.arabicPlayer(pl.name)} · ${Football.arabicPos(pl.pos)}",
                                         color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
