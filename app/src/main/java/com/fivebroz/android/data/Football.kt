@@ -73,6 +73,8 @@ object Football {
         /** API-Football fixture id when the house server supplied this match. */
         val apiId: Long = 0,
         val minute: Int = -1,
+        val leagueBadge: String? = null,
+        val country: String = "",
     ) {
         val finished: Boolean get() = status.uppercase() in listOf("FT", "AET", "PEN") ||
             (homeScore != null && awayScore != null &&
@@ -657,6 +659,8 @@ object Football {
             round = j.optString("round"),
             apiId = apiId,
             minute = j.optInt("minute", -1),
+            leagueBadge = j.str("leagueBadge"),
+            country = j.optString("country"),
         )
     }
 
@@ -673,6 +677,16 @@ object Football {
     suspend fun liveScores(leagues: List<League>): List<Match> = withContext(Dispatchers.IO) {
         val ids = leagues.take(16).joinToString(",") { it.id.toString() }
         serverMatches(server("type=live&leagues=$ids")).filter { it.isLive() }
+    }
+
+    private val dayCache = java.util.concurrent.ConcurrentHashMap<String, List<Match>>()
+
+    /** Every catalogue league on one day — one cached server call per day. */
+    suspend fun dayMatches(date: String): List<Match> = withContext(Dispatchers.IO) {
+        dayCache[date]?.let { return@withContext it }
+        val got = serverMatches(server("type=day&date=$date"))
+        if (got.isNotEmpty()) dayCache[date] = got
+        got
     }
 
     /**

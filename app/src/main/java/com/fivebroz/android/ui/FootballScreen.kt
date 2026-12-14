@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -228,7 +231,11 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     var matches by remember { mutableStateOf(Football.peekMatches()) }
     var loading by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
-    var section by remember { mutableStateOf("mine") }
+    var section by remember { mutableStateOf("days") }
+    var dayOffset by remember { mutableIntStateOf(0) }
+    var liveOnly by remember { mutableStateOf(false) }
+    var dayData by remember { mutableStateOf<Map<Int, List<Football.Match>>>(emptyMap()) }
+    var dayLoading by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Football.Match?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -290,6 +297,36 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     }
     fun channelFor(m: Football.Match): Pair<Live.Channel, Live.Programme>? = guideIndex.channelFor(m)
 
+    // One cached server call per day; adjacent days prefetched quietly so
+    // swiping lands on painted rows, never a black screen.
+    fun dateOf(offset: Int): String {
+        val c = java.util.Calendar.getInstance(); c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
+    }
+    suspend fun loadDay(offset: Int): List<Football.Match> {
+        val remote = runCatching { Football.dayMatches(dateOf(offset)) }.getOrDefault(emptyList())
+        val local = matches.filter { dayOffsetOf(it.start, nowMs) == offset }
+        val merged = (remote + local).distinctBy { it.id }
+            .filter { dayOffsetOf(it.start, nowMs) == offset }
+            .sortedBy { it.start }
+        if (merged.isNotEmpty()) dayData = dayData + (offset to merged)
+        return merged
+    }
+    LaunchedEffect(dayOffset, liveOnly, tick) {
+        if (liveOnly) return@LaunchedEffect
+        if (dayData[dayOffset].isNullOrEmpty()) {
+            dayLoading = true; loadDay(dayOffset); dayLoading = false
+        } else {
+            // Paint from cache instantly, refresh behind it.
+            scope.launch { loadDay(dayOffset) }
+        }
+        // Prefetch neighbours off the critical path.
+        delay(600)
+        listOf(dayOffset - 1, dayOffset + 1).forEach { o ->
+            if (o in -2..7 && dayData[o].isNullOrEmpty()) loadDay(o)
+        }
+    }
+
     fun openMatch(m: Football.Match) {
         val found = channelFor(m)
         if (found != null && m.isLive(nowMs)) {
@@ -334,47 +371,48 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                 query, { query = it }, "ابحث عن فريقك المفضل أو دوري",
                 onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true,
             )
-            Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
-                Box(
-                    Modifier.size(42.dp).background(Color(0xFF1E1E22), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { Ic(Icons.Rewind, 18.dp, Sport.InkText) }
+            Focusable({ query = ""; section = if (section == "favourites") "days" else "favourites" }, shape = RoundedCornerShape(14.dp), lift = 1.02f) { focused ->
+                Text(
+                    "+ مفضلتي", maxLines = 1,
+                    modifier = Modifier
+                        .background(if (focused) Sport.Pink else Color(0xFF1C1C20), RoundedCornerShape(14.dp))
+                        .border(1.dp, if (section == "favourites") Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    color = if (focused) Color.Black else Sport.Pink,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
-        if (loading && matches.isNotEmpty()) {
-            Text(
-                "يحدّث الجدول…",
-                color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 2.dp, bottom = 2.dp),
-            )
-        }
-        LazyRow(
-            contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = if (tv) 4.dp else 10.dp),
+        DayStrip(
+            dayOffset = dayOffset, liveOnly = liveOnly,
+            liveCount = matches.count { it.isLive(nowMs) },
+            entryFocus = entryFocus,
+            onLive = { query = ""; section = "days"; liveOnly = true },
+            onDay = { query = ""; section = "days"; liveOnly = false; dayOffset = it },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(sections, key = { it.first }) { (id, name) ->
-                val on = id == section && query.isBlank()
-                Focusable({ query = ""; section = id }, shape = RoundedCornerShape(50), lift = if (tv) 1f else 1.05f, focusRequester = if (id == "mine") entryFocus else null) { focused ->
+            listOf("table" to "الترتيب", "scorers" to "الهدافون").forEach { (id, name) ->
+                Focusable({ query = ""; section = if (section == id) "days" else id }, shape = RoundedCornerShape(50), lift = 1f, ring = false) { focused ->
                     Text(
                         name, maxLines = 1,
-                        modifier = Modifier
-                            .background(
-                                if (on) Brush.linearGradient(listOf(Sport.Pink, Sport.Pink))
-                                else Brush.linearGradient(listOf(Sport.SurfaceHi, Sport.SurfaceHi)),
-                                RoundedCornerShape(50),
-                            )
-                            .border(1.dp, if (on) Sport.Pink else Color(0xFF2B2B30), RoundedCornerShape(50))
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = if (on) Color.Black else Sport.InkText,
+                        color = when { focused -> Color.Black; section == id -> Sport.Pink; else -> Sport.InkMuted },
                         style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .background(if (focused) Sport.Pink else Color.Transparent, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
+            Spacer(Modifier.weight(1f))
+            if (loading || dayLoading) Text("يحدّث…", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
         }
 
-        if (teams.isEmpty() && query.isBlank() && section != "teams") {
-            Focusable({ section = "teams" }, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
+        if (teams.isEmpty() && query.isBlank() && section == "days") {
+            Focusable({ section = "favourites" }, shape = RoundedCornerShape(14.dp), lift = 1.01f) { focused ->
                 Row(
                     Modifier.fillMaxWidth()
                         .padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = 8.dp)
@@ -425,42 +463,53 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
                 onLeague = { leagues = Football.toggleLeague(it) },
                 onTeam = { teams = Football.toggleTeam(it) },
             )
-            section == "leagues" -> LeaguesView(
-                leagues, bottom,
-                onToggle = { leagues = Football.toggleLeague(it) },
-                onMove = { id, step -> leagues = Football.moveLeague(id, step) },
-            )
-            section == "teams" -> TeamsView(
-                teams, bottom,
-                onToggle = { teams = Football.toggleTeam(it) },
-                onMove = { id, step -> teams = Football.moveTeam(id, step) },
+            section == "favourites" -> FavouritesView(
+                leagues, teams, bottom,
+                leagueBadges = (dayData.values.flatten() + matches)
+                    .mapNotNull { m -> m.leagueBadge?.let { m.leagueId to it } }.toMap(),
+                onLeague = { leagues = Football.toggleLeague(it) },
+                onTeam = { teams = Football.toggleTeam(it) },
                 onSearch = { query = it },
             )
             section == "table" -> TableView(leagues, bottom)
             section == "scorers" -> ScorersView(leagues, bottom)
             else -> {
-                val shown = when (section) {
-                    "live" -> matches.filter { it.isLive(nowMs) }
-                    "today" -> matches.filter { it.isToday(nowMs) }
-                    "upcoming" -> matches.filter { it.start > nowMs && mine(it) }
-                        .sortedBy { it.start }
-                    "results" -> matches.filter { it.finished && mine(it) }
-                        .sortedByDescending { it.start }
-                    else -> matches.filter { mine(it) && it.start > nowMs - 130 * 60_000L }
+                val shown = if (liveOnly) {
+                    (dayData[0].orEmpty() + matches).distinctBy { it.id }
+                        .filter { it.isLive(nowMs) }.sortedBy { it.start }
+                } else {
+                    dayData[dayOffset].orEmpty()
                 }
-                MatchList(
-                    shown, nowMs, bottom, loading,
-                    channelFor = ::channelFor,
-                    onMatch = ::openMatch,
-                    leagues = leagues,
-                    channelKey = guideIndex,
-                    allMatches = matches,
-                    emptyText = when (section) {
-                        "today" -> "ما فيه مباريات اليوم من دورياتك وأنديتك."
-                        "results" -> "ما فيه نتائج قريبة بعد."
-                        else -> "تابع دوري أو نادي من البحث فوق، وتطلع مبارياته هنا."
-                    },
-                )
+                Box(
+                    Modifier.fillMaxSize().then(
+                        if (tv) Modifier else Modifier.pointerInput(dayOffset, liveOnly) {
+                            var total = 0f
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    when {
+                                        total < -90f && !liveOnly && dayOffset < 7 -> dayOffset++
+                                        total > 90f && !liveOnly && dayOffset > -2 -> dayOffset--
+                                        total > 90f && liveOnly -> { liveOnly = false; dayOffset = 0 }
+                                    }
+                                    total = 0f
+                                },
+                                onHorizontalDrag = { _, drag -> total += drag },
+                            )
+                        },
+                    ),
+                ) {
+                    DayMatchList(
+                        shown, nowMs, bottom,
+                        loading = dayLoading || (loading && shown.isEmpty()),
+                        liveOnly = liveOnly,
+                        favouriteTeams = teamNames,
+                        followedLeagues = leagues.map { it.id },
+                        channelFor = ::channelFor,
+                        channelKey = guideIndex,
+                        onMatch = ::openMatch,
+                        onFavourites = { section = "favourites" },
+                    )
+                }
             }
         }
     }
@@ -1006,6 +1055,350 @@ private fun HeroBar(label: String, home: Int, away: Int, lowerBetter: Boolean = 
 internal fun teamKey(name: String): String =
     name.lowercase().replace(Regex("[^a-z0-9]"), "")
         .removeSuffix("fc").removeSuffix("cf").removeSuffix("sc")
+
+
+/** Whole local days between a kickoff and today (negative = past). */
+internal fun dayOffsetOf(start: Long, now: Long): Int {
+    fun midnight(ms: Long): Long = java.util.Calendar.getInstance().apply {
+        timeInMillis = ms
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    return ((midnight(start) - midnight(now)) / 86_400_000L).toInt()
+}
+
+private fun dayStripLabel(offset: Int): Pair<String, String> {
+    val c = java.util.Calendar.getInstance(); c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+    val name = when (offset) {
+        -1 -> "أمس"; 0 -> "اليوم"; 1 -> "غداً"
+        else -> SimpleDateFormat("EEEE", Locale("ar")).format(c.time)
+    }
+    val date = SimpleDateFormat("d MMMM", Locale("ar")).format(c.time)
+    return name to date
+}
+
+/**
+ * Reference-spirit day strip in 5broz's own Arabic identity: a Live pill,
+ * then yesterday → a week ahead, one quiet selected surface, one accent.
+ */
+@Composable
+private fun DayStrip(
+    dayOffset: Int, liveOnly: Boolean, liveCount: Int,
+    entryFocus: FocusRequester,
+    onLive: () -> Unit, onDay: (Int) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    val state = rememberLazyListState()
+    LaunchedEffect(dayOffset, liveOnly) {
+        // Keep the selected day in view without fighting the user's scroll.
+        runCatching { state.animateScrollToItem((dayOffset + 3).coerceIn(0, 10)) }
+    }
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 6.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item(key = "live") {
+            Focusable(onLive, shape = RoundedCornerShape(50), lift = 1f, focusRequester = entryFocus) { focused ->
+                Row(
+                    Modifier.height(52.dp)
+                        .background(
+                            when { focused -> Sport.Pink; liveOnly -> Color(0xFFF5F5F2); else -> Color(0xFF1C1C20) },
+                            RoundedCornerShape(50),
+                        )
+                        .border(1.dp, if (liveOnly) Color.Transparent else Color(0xFF2B2B30), RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(Modifier.size(8.dp).background(Sport.Red, CircleShape))
+                    Text(
+                        "مباشر" + if (liveCount > 0) " ⁦$liveCount⁩" else "",
+                        color = if (focused || liveOnly) Color.Black else Sport.InkText,
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    )
+                }
+            }
+        }
+        items((-2..7).toList(), key = { it }) { offset ->
+            val (name, date) = dayStripLabel(offset)
+            val on = !liveOnly && offset == dayOffset
+            Focusable({ onDay(offset) }, shape = RoundedCornerShape(16.dp), lift = 1f) { focused ->
+                Column(
+                    Modifier.height(52.dp).widthIn(min = 72.dp)
+                        .background(
+                            when { focused -> Sport.Pink; on -> Color(0xFF26262B); else -> Color.Transparent },
+                            RoundedCornerShape(16.dp),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        name, maxLines = 1,
+                        color = when { focused -> Color.Black; on -> Sport.InkText; else -> Sport.InkMuted },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        date, maxLines = 1,
+                        color = when { focused -> Color.Black; on -> Sport.InkMuted; else -> Sport.InkMuted.copy(alpha = 0.75f) },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Calm reference-style row: badge + name, quiet centre, badge + name. */
+@Composable
+private fun MatchRow(
+    m: Football.Match, nowMs: Long,
+    channel: Pair<Live.Channel, Live.Programme>?,
+    onClick: () -> Unit,
+) {
+    val tv = LocalIsTv.current
+    val live = m.isLive(nowMs)
+    Focusable(onClick, shape = RoundedCornerShape(18.dp), lift = if (tv) 1f else 1.01f) { focused ->
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Color(0xFF141416), RoundedCornerShape(18.dp))
+                .border(if (focused) 2.dp else 1.dp, if (focused) Sport.Pink else Color(0xFF232328), RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Badge(m.homeBadge, 30.dp)
+                Text(
+                    Football.shortTeam(m.home), color = Sport.InkText,
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 74.dp)) {
+                    Text(
+                        when {
+                            m.homeScore != null && m.awayScore != null ->
+                                Football.scoreText(m.homeScore, m.awayScore)
+                            else -> "⁦${clock(m.start)}⁩"
+                        },
+                        color = if (live) Sport.Red else Sport.InkText,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    )
+                    Text(
+                        when {
+                            live -> if (m.minute >= 0) "الدقيقة ⁦${m.minute}⁩′" else "مباشر"
+                            m.finished -> "انتهت"
+                            else -> Football.arabicRound(m.round)
+                        },
+                        color = if (live) Sport.Red else Sport.InkMuted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    )
+                }
+                Text(
+                    Football.shortTeam(m.away), color = Sport.InkText,
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+                Badge(m.awayBadge, 30.dp)
+            }
+            if (channel != null && !m.finished) {
+                Text(
+                    channel.first.name + (channel.second.commentator?.let { " · المعلق: $it" } ?: ""),
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayMatchList(
+    matches: List<Football.Match>, nowMs: Long, bottom: Dp,
+    loading: Boolean, liveOnly: Boolean,
+    favouriteTeams: Set<String>, followedLeagues: List<Long>,
+    channelFor: (Football.Match) -> Pair<Live.Channel, Live.Programme>?,
+    channelKey: Any?,
+    onMatch: (Football.Match) -> Unit,
+    onFavourites: () -> Unit,
+) {
+    val tv = LocalIsTv.current
+    // Channel matching only where it can matter (live / near kickoff), off
+    // the main thread: a full day must never freeze browsing.
+    val channelsByMatch by produceState<Map<Long, Pair<Live.Channel, Live.Programme>?>>(
+        emptyMap(), matches, channelKey,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            matches.filter { it.isLive(nowMs) || it.start in nowMs - 3_600_000L..nowMs + 12 * 3_600_000L }
+                .associate { it.id to channelFor(it) }
+        }
+    }
+    if (matches.isEmpty()) {
+        if (loading) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 8.dp, bottom = bottom + 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Skeleton(Modifier.size(40.dp), CircleShape)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Skeleton(Modifier.width(150.dp).height(16.dp), RoundedCornerShape(6.dp))
+                            Skeleton(Modifier.width(90.dp).height(12.dp), RoundedCornerShape(6.dp))
+                        }
+                    }
+                }
+                items(6) { Skeleton(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(18.dp)) }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Ic(Icons.Ball, 40.dp, Sport.InkMuted)
+                VSpace(12.dp)
+                Text(
+                    if (liveOnly) "ما فيه مباراة شغالة الحين." else "ما فيه مباريات بهاليوم من دورياتنا.",
+                    color = Sport.InkText, textAlign = TextAlign.Center,
+                )
+                if (liveOnly) {
+                    VSpace(8.dp)
+                    Text("جرّب «اليوم» من شريط الأيام فوق.", color = Sport.InkMuted, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        return
+    }
+    val favourites = matches.filter {
+        it.home.lowercase() in favouriteTeams || it.away.lowercase() in favouriteTeams
+    }
+    val rest = matches.filter { it !in favourites }
+    val leagueOrder = (followedLeagues + Football.catalogue.map { it.id }).distinct()
+    val grouped = rest.groupBy { it.leagueId }.entries
+        .sortedWith(compareBy({ leagueOrder.indexOf(it.key).let { i -> if (i < 0) 99 else i } }, { it.value.first().start }))
+    LazyVerticalGrid(
+        columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
+        contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = bottom + 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (favourites.isNotEmpty()) {
+            item(key = "fav-head", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("★", color = Sport.Pink, style = MaterialTheme.typography.titleMedium)
+                    Text("مفضلتي", color = Sport.InkText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Focusable(onFavourites, shape = RoundedCornerShape(50), lift = 1f, ring = false) { focused ->
+                        Text(
+                            "عدّلها", color = if (focused) Color.Black else Sport.Pink,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.background(if (focused) Sport.Pink else Color.Transparent, RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            gridItems(favourites, key = { "fav-${it.id}" }) { m ->
+                MatchRow(m, nowMs, channelsByMatch[m.id]) { onMatch(m) }
+            }
+        }
+        grouped.forEach { (leagueId, leagueMatches) ->
+            item(key = "league-$leagueId", span = { GridItemSpan(maxLineSpan) }) {
+                val first = leagueMatches.first()
+                val cat = Football.catalogue.firstOrNull { it.id == leagueId }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Badge(first.leagueBadge ?: cat?.badge, 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            cat?.label ?: Football.leagueLabel(first.leagueId, first.leagueName),
+                            color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                        )
+                        val country = cat?.country?.ifBlank { first.country } ?: first.country
+                        if (country.isNotBlank()) {
+                            Text(country, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                    }
+                    Text("⁦${leagueMatches.size}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            gridItems(leagueMatches.sortedBy { it.start }, key = { it.id }) { m ->
+                MatchRow(m, nowMs, channelsByMatch[m.id]) { onMatch(m) }
+            }
+        }
+    }
+}
+
+/** «+ مفضلتي»: teams and leagues with badges, one calm page. */
+@Composable
+private fun FavouritesView(
+    leagues: List<Football.League>, teams: List<Football.Team>, bottom: Dp,
+    leagueBadges: Map<Long, String>,
+    onLeague: (Football.League) -> Unit,
+    onTeam: (Football.Team) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val tv = LocalIsTv.current
+    LazyColumn(
+        contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, bottom = bottom + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("مفضلتي", color = Sport.InkText, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "اختر فرقك ودورياتك. مباريات فرقك تطلع أول شيء كل يوم، ويصلك تنبيه قبل مباراتها بـ15 دقيقة وأهدافها فقط.",
+                    color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        if (teams.isNotEmpty()) {
+            item { SectionTitle("فرقي المفضلة ★") }
+            items(teams, key = { "t-${it.id}" }) { t ->
+                FollowRow(
+                    t.label, t.name, t.badge, following = true,
+                    followingLabel = "مفضل ✓ · اضغط للإزالة",
+                ) { onTeam(t) }
+            }
+        }
+        item { SectionTitle("أضف فريقاً · ابحث باسمه") }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("الهلال", "النصر", "الاتحاد", "الأهلي", "الشباب", "القادسية", "ريال مدريد", "برشلونة", "مانشستر سيتي", "ليفربول", "أرسنال", "بايرن ميونخ")) { name ->
+                    Focusable({ onSearch(name) }, shape = RoundedCornerShape(50), lift = 1.02f) {
+                        Text(
+                            name, maxLines = 1,
+                            modifier = Modifier.background(Color(0xFF1C1C20), RoundedCornerShape(50))
+                                .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(50))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = Sport.InkText, style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+        item { SectionTitle("دورياتي وبطولاتي") }
+        items(Football.catalogue, key = { "l-${it.id}" }) { l ->
+            FollowRow(
+                title = l.label, subtitle = l.country,
+                badge = leagueBadges[l.id] ?: l.badge,
+                following = leagues.any { it.id == l.id },
+                followLabel = "فضّلها ★", followingLabel = "مفضلة ✓",
+            ) { onLeague(l) }
+        }
+    }
+}
 
 @Composable
 internal fun MatchList(

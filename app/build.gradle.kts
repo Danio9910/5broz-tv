@@ -16,8 +16,8 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 132
-        versionName = "5.02"
+        versionCode = 133
+        versionName = "5.03"
     }
 
     // Signing key: CI decodes it from the KEYSTORE_BASE64 secret into
