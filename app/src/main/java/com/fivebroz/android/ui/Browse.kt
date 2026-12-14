@@ -287,6 +287,22 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     var filters by remember { mutableStateOf(LibraryFilters.last) }
     val kids = Prefs.profileKids
     val pages = remember(filters) { Pages { Api.browse(filters, it) } }
+    // Safety net only: exact filters first; if they truly return nothing, widen step by
+    // step (rating first) and say plainly what was widened — never a dead end.
+    var widened by remember(filters) { mutableStateOf<Pair<String, List<Preview>>?>(null) }
+    LaunchedEffect(filters, pages.started, pages.items.size) {
+        if (pages.started && pages.items.isEmpty() && filters.count > 0 && widened == null) {
+            val steps = buildList {
+                filters.rating?.takeIf { it > 6 }?.let { add("خففنا التقييم إلى ${it - 1} وفوق" to filters.copy(rating = it - 1)) }
+                if (filters.rating != null) add("شيلنا فلتر التقييم" to filters.copy(rating = null))
+                add("شيلنا التقييم والتصنيف" to filters.copy(rating = null, genre = null, tvgenre = null))
+            }
+            for ((label, f) in steps) {
+                val got = Api.browse(f, 1)
+                if (got.isNotEmpty()) { widened = label to got; break }
+            }
+        }
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(filters) { LibraryFilters.last = filters; pages.next() }
     // Typed or spoken on a phone that's this TV's remote.
@@ -332,7 +348,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
         onOpen(p)
     }
     // a line it's sure about: the card alone, not a grid of guesses under it
-    val items = if (typing) (if (quote?.sure == true) emptyList() else results) else pages.items
+    val items = if (typing) (if (quote?.sure == true) emptyList() else results) else if (pages.items.isEmpty()) widened?.second ?: pages.items else pages.items
 
     PosterGrid(items, open, onNearEnd = if (typing) null else ({ scope.launch { pages.next() } }), header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -397,6 +413,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                 SectionTitle(
                     when {
                         !pages.started -> "…"
+                        pages.items.isEmpty() && widened != null -> "ما لقينا بنفس الفلاتر بالضبط، فوسّعنا البحث: ${widened!!.first}. هذه أقرب نتائج."
                         pages.items.isEmpty() -> "ما فيه شي بهالاختيار. جرّب تشيل واحد من الفلاتر."
                         filters.count == 0 && filters.sort == "popular" -> "الأشهر الحين"
                         pages.done -> "${pages.items.size} عنوان"
@@ -404,6 +421,12 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
                     },
                     Modifier.padding(top = 18.dp),
                 )
+                if (pages.started && pages.items.isEmpty() && filters.count > 0) {
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (filters.rating != null) GoldButton("شيل فلتر التقييم", { filters = filters.copy(rating = null) }, filled = false)
+                        GoldButton("مسح كل الفلاتر", { filters = Browse() }, filled = false)
+                    }
+                }
             }
         }
     })
