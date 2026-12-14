@@ -140,12 +140,17 @@ fun Focusable(
     // where this card sits on screen, so a player opened from it can grow out of it
     val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val showRing = focused && ring
+    // Football rows/chips ask for lift=1: on a weak TV they must not pay for
+    // the Apple-TV sweep/tilt/shadow/gradient on every remote step. A clear
+    // outline is the whole focus treatment there; poster cards (lift>1)
+    // keep the rich treatment untouched.
+    val plainTv = tv && lift <= 1f
     // Apple TV feel: the card that takes focus swings in from the side the remote moved, a band of
     // light passes over it once, and it rises on a soft shadow. All read while drawing.
     val sweep = remember { androidx.compose.animation.core.Animatable(1f) }
     val tilt = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(showRing) {
-        if (showRing && tv) {
+        if (showRing && tv && !plainTv) {
             launch { sweep.snapTo(0f); sweep.animateTo(1f, tween(750)) }
             tilt.snapTo(Dpad.dir * 7f)
             tilt.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 180f))
@@ -163,11 +168,13 @@ fun Focusable(
                 false
             }
             .graphicsLayer {
-                scaleX = s.value
-                scaleY = s.value
-                rotationY = tilt.value
-                cameraDistance = 14f * density
-                if (showRing && tv) {
+                if (!plainTv) {
+                    scaleX = s.value
+                    scaleY = s.value
+                    rotationY = tilt.value
+                    cameraDistance = 14f * density
+                }
+                if (showRing && tv && !plainTv) {
                     this.shape = shape
                     shadowElevation = 22.dp.toPx() * ((s.value - 1f) / (lift - 1f).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
                     ambientShadowColor = Color.Black
@@ -188,7 +195,7 @@ fun Focusable(
             .drawWithContent {
                 drawContent()
                 if (showRing) {
-                    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
+                    if (!plainTv) drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
                     // TV: a clear white edge, so you always see where the remote is from across the room
                     if (tv) drawOutline(
                         shape.createOutline(size, layoutDirection, this),
@@ -196,7 +203,7 @@ fun Focusable(
                         style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()),
                     )
                     val t = sweep.value
-                    if (t < 1f) {
+                    if (!plainTv && t < 1f) {
                         val x = (-0.7f + 2.1f * t) * size.width
                         drawRect(
                             Brush.linearGradient(
@@ -295,7 +302,8 @@ val LocalItemMenu = androidx.compose.runtime.staticCompositionLocalOf<((Preview)
 
 /** A soft breathing placeholder while content loads. */
 @Composable
-fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
+fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(8.dp), animated: Boolean = true) {
+    if (!animated) { Box(modifier.clip(shape).background(C.Ink800)); return }
     // A slow gold glint sweeping across, instead of a grey pulse.
     val t = rememberInfiniteTransition(label = "sk")
     val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1600)), label = "x")

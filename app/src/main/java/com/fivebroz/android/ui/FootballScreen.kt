@@ -246,7 +246,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
     var guide by remember { mutableStateOf(Live.peekGuide()) }
 
     LaunchedEffect(Unit) {
-        while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
+        while (true) { delay(60_000); nowMs = System.currentTimeMillis() }
     }
     // Goal/kickoff alerts while this section is open, through the same
     // persisted diff the background worker uses (FootballAlerts), so a goal
@@ -288,7 +288,16 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             l.channels.filter { Live.isSportsChannel(it, catName[it.category]) }
                 .distinctBy { it.name.lowercase() }.take(48)
         }
-        runCatching { Live.guideStreaming(sports) { guide = it } }
+        // The 48-channel EPG fan-out must not compete with first paint /
+        // remote browsing on a weak TV: let the day list settle first, then
+        // take only the first (cached) and final guide, not ~1 emit/second
+        // each rebuilding the index and recomposing every row.
+        if (tv) delay(3_500)
+        var firstGuide = true
+        val finalGuide = runCatching {
+            Live.guideStreaming(sports) { g -> if (firstGuide) { firstGuide = false; guide = g } }
+        }.getOrNull()
+        if (finalGuide != null && finalGuide.byChannel.isNotEmpty()) guide = finalGuide
     }
 
     // Index built once per lineup/guide version, never per match.
@@ -309,7 +318,9 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
         val merged = (remote + local).distinctBy { it.id }
             .filter { dayOffsetOf(it.start, nowMs) == offset }
             .sortedBy { it.start }
-        if (merged.isNotEmpty()) dayData = dayData + (offset to merged)
+        if (merged.isNotEmpty() && dayData[offset]?.map { it.id } != merged.map { it.id }) {
+            dayData = dayData + (offset to merged)
+        }
         return merged
     }
     LaunchedEffect(dayOffset, liveOnly, tick) {
@@ -321,7 +332,7 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
             scope.launch { loadDay(dayOffset) }
         }
         // Prefetch neighbours off the critical path.
-        delay(600)
+        delay(if (tv) 4_000 else 600)
         listOf(dayOffset - 1, dayOffset + 1).forEach { o ->
             if (o in -2..7 && dayData[o].isNullOrEmpty()) loadDay(o)
         }
@@ -591,11 +602,21 @@ private fun Badge(url: String?, size: Dp) {
             .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        if (url != null) AsyncImage(
-            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                .data(url).size(144).crossfade(false).build(),
+        if (url != null) {
+            val ctx = LocalContext.current
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            // 30dp rows were decoding 144px badges (several times the pixels
+            // shown) and rebuilding the request on every recomposition.
+            val px = (size.value * density).toInt().coerceIn(48, 96)
+            val req = remember(url, px) {
+                coil.request.ImageRequest.Builder(ctx).data(url).size(px)
+                    .crossfade(false).build()
+            }
+            AsyncImage(
+            model = req,
             contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp),
-        )
+            )
+        }
         else Ic(Icons.Ball, size * 0.55f, Sport.InkMuted)
     }
 }
@@ -1058,13 +1079,22 @@ internal fun teamKey(name: String): String =
 
 
 /** Whole local days between a kickoff and today (negative = past). */
+private var cachedMidnightDay = Long.MIN_VALUE
+private var cachedMidnight = 0L
+
 internal fun dayOffsetOf(start: Long, now: Long): Int {
-    fun midnight(ms: Long): Long = java.util.Calendar.getInstance().apply {
-        timeInMillis = ms
-        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-    }.timeInMillis
-    return ((midnight(start) - midnight(now)) / 86_400_000L).toInt()
+    // Calendar construction per match per filter was pure waste on TV;
+    // midnight changes once a day.
+    val dayKey = now / 86_400_000L
+    if (dayKey != cachedMidnightDay) {
+        cachedMidnightDay = dayKey
+        cachedMidnight = java.util.Calendar.getInstance().apply {
+            timeInMillis = now
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    return Math.floorDiv(start - cachedMidnight, 86_400_000L).toInt()
 }
 
 private fun dayStripLabel(offset: Int): Pair<String, String> {
@@ -1091,7 +1121,8 @@ private fun DayStrip(
     val state = rememberLazyListState()
     LaunchedEffect(dayOffset, liveOnly) {
         // Keep the selected day in view without fighting the user's scroll.
-        runCatching { state.animateScrollToItem((dayOffset + 3).coerceIn(0, 10)) }
+        val target = (dayOffset + 3).coerceIn(0, 10)
+        runCatching { if (tv) state.scrollToItem(target) else state.animateScrollToItem(target) }
     }
     LazyRow(
         state = state,
@@ -1121,7 +1152,7 @@ private fun DayStrip(
             }
         }
         items((-2..7).toList(), key = { it }) { offset ->
-            val (name, date) = dayStripLabel(offset)
+            val (name, date) = remember(offset) { dayStripLabel(offset) }
             val on = !liveOnly && offset == dayOffset
             Focusable({ onDay(offset) }, shape = RoundedCornerShape(16.dp), lift = 1f) { focused ->
                 Column(
@@ -1159,6 +1190,20 @@ private fun MatchRow(
 ) {
     val tv = LocalIsTv.current
     val live = m.isLive(nowMs)
+    // Regex/date-format work once per match, never per recomposition/frame.
+    val homeName = remember(m.home) { Football.shortTeam(m.home) }
+    val awayName = remember(m.away) { Football.shortTeam(m.away) }
+    val centre = remember(m.id, m.homeScore, m.awayScore, m.start) {
+        if (m.homeScore != null && m.awayScore != null) Football.scoreText(m.homeScore, m.awayScore)
+        else "⁦${clock(m.start)}⁩"
+    }
+    val sub = remember(m.id, live, m.minute, m.finished, m.round) {
+        when {
+            live -> if (m.minute >= 0) "الدقيقة ⁦${m.minute}⁩′" else "مباشر"
+            m.finished -> "انتهت"
+            else -> Football.arabicRound(m.round)
+        }
+    }
     Focusable(onClick, shape = RoundedCornerShape(18.dp), lift = if (tv) 1f else 1.01f) { focused ->
         Column(
             Modifier.fillMaxWidth()
@@ -1170,32 +1215,24 @@ private fun MatchRow(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Badge(m.homeBadge, 30.dp)
                 Text(
-                    Football.shortTeam(m.home), color = Sport.InkText,
+                    homeName, color = Sport.InkText,
                     style = MaterialTheme.typography.titleSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 74.dp)) {
                     Text(
-                        when {
-                            m.homeScore != null && m.awayScore != null ->
-                                Football.scoreText(m.homeScore, m.awayScore)
-                            else -> "⁦${clock(m.start)}⁩"
-                        },
+                        centre,
                         color = if (live) Sport.Red else Sport.InkText,
                         style = MaterialTheme.typography.titleMedium, maxLines = 1,
                     )
                     Text(
-                        when {
-                            live -> if (m.minute >= 0) "الدقيقة ⁦${m.minute}⁩′" else "مباشر"
-                            m.finished -> "انتهت"
-                            else -> Football.arabicRound(m.round)
-                        },
+                        sub,
                         color = if (live) Sport.Red else Sport.InkMuted,
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
                 Text(
-                    Football.shortTeam(m.away), color = Sport.InkText,
+                    awayName, color = Sport.InkText,
                     style = MaterialTheme.typography.titleSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f),
@@ -1243,14 +1280,14 @@ private fun DayMatchList(
             ) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Skeleton(Modifier.size(40.dp), CircleShape)
+                        Skeleton(Modifier.size(40.dp), CircleShape, animated = !tv)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Skeleton(Modifier.width(150.dp).height(16.dp), RoundedCornerShape(6.dp))
-                            Skeleton(Modifier.width(90.dp).height(12.dp), RoundedCornerShape(6.dp))
+                            Skeleton(Modifier.width(150.dp).height(16.dp), RoundedCornerShape(6.dp), animated = !tv)
+                            Skeleton(Modifier.width(90.dp).height(12.dp), RoundedCornerShape(6.dp), animated = !tv)
                         }
                     }
                 }
-                items(6) { Skeleton(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(18.dp)) }
+                items(6) { Skeleton(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(18.dp), animated = !tv) }
             }
         } else {
             Column(
@@ -1272,13 +1309,19 @@ private fun DayMatchList(
         }
         return
     }
-    val favourites = matches.filter {
-        it.home.lowercase() in favouriteTeams || it.away.lowercase() in favouriteTeams
+    // Grouping/sorting once per data change, not on every recomposition
+    // (clock tick, guide emit, focus-driven parent updates).
+    val (favourites, grouped) = remember(matches, favouriteTeams, followedLeagues) {
+        val fav = matches.filter {
+            it.home.lowercase() in favouriteTeams || it.away.lowercase() in favouriteTeams
+        }
+        val rest = matches.filter { it !in fav }
+        val leagueOrder = (followedLeagues + Football.catalogue.map { it.id }).distinct()
+        val grp = rest.groupBy { it.leagueId }.entries
+            .sortedWith(compareBy({ leagueOrder.indexOf(it.key).let { i -> if (i < 0) 99 else i } }, { it.value.first().start }))
+            .map { it.key to it.value.sortedBy { m -> m.start } }
+        fav to grp
     }
-    val rest = matches.filter { it !in favourites }
-    val leagueOrder = (followedLeagues + Football.catalogue.map { it.id }).distinct()
-    val grouped = rest.groupBy { it.leagueId }.entries
-        .sortedWith(compareBy({ leagueOrder.indexOf(it.key).let { i -> if (i < 0) 99 else i } }, { it.value.first().start }))
     LazyVerticalGrid(
         columns = if (tv) GridCells.Adaptive(430.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = bottom + 24.dp),
@@ -1305,7 +1348,7 @@ private fun DayMatchList(
                     }
                 }
             }
-            gridItems(favourites, key = { "fav-${it.id}" }) { m ->
+            gridItems(favourites, key = { "fav-${it.id}" }, contentType = { "match" }) { m ->
                 MatchRow(m, nowMs, channelsByMatch[m.id]) { onMatch(m) }
             }
         }
@@ -1332,7 +1375,7 @@ private fun DayMatchList(
                     Text("⁦${leagueMatches.size}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelLarge)
                 }
             }
-            gridItems(leagueMatches.sortedBy { it.start }, key = { it.id }) { m ->
+            gridItems(leagueMatches, key = { it.id }, contentType = { "match" }) { m ->
                 MatchRow(m, nowMs, channelsByMatch[m.id]) { onMatch(m) }
             }
         }
