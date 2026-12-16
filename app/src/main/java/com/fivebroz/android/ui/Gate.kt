@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +55,7 @@ import com.fivebroz.android.data.Api
 import com.fivebroz.android.data.Prefs
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 /** A single-line input that looks like the rest of the app and works with a remote. */
 @Composable
 fun Field(
@@ -69,15 +73,31 @@ fun Field(
     light: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val isTv = LocalIsTv.current
+    // On TV (TCL etc.) a merely focused field must NOT raise the IME: the
+    // on-screen keyboard captured the remote and never went away, trapping
+    // profile creation. The field stays read-only for D-pad navigation until
+    // OK/Enter explicitly starts editing; Done/Back ends editing, hides the
+    // keyboard, and D-pad navigation resumes without reopening it.
+    var editing by remember { mutableStateOf(!isTv) }
     val own = remember { FocusRequester() }
     val req = focusRequester ?: own
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    // If the TV keyboard is dismissed by the system (Back on the IME itself),
+    // leave editing mode too, so focus alone never reopens it.
+    val imeVisible = WindowInsets.isImeVisible
+    var sawIme by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) sawIme = true
+        else if (sawIme) { sawIme = false; if (isTv) editing = false }
+    }
     val fr = Modifier.focusRequester(req)
     Box(
         modifier
             // Tapping anywhere on the box focuses the input and opens the keyboard.
             .clickable(remember { MutableInteractionSource() }, indication = null) {
+                editing = true
                 runCatching { req.requestFocus() }
                 keyboard?.show()
             }
@@ -92,6 +112,7 @@ fun Field(
         BasicTextField(
             value = value,
             onValueChange = onChange,
+            readOnly = isTv && !editing,
             singleLine = true,
             cursorBrush = SolidColor(if (light) Sport.Pink else C.Gold),
             textStyle = TextStyle(
@@ -111,7 +132,10 @@ fun Field(
                 autoCorrectEnabled = false,
                 hintLocales = if (arabic) androidx.compose.ui.text.intl.LocaleList("ar") else null,
             ),
-            keyboardActions = KeyboardActions(onDone = { onDone() }, onSearch = { onDone() }),
+            keyboardActions = KeyboardActions(
+                onDone = { editing = false; keyboard?.hide(); onDone() },
+                onSearch = { editing = false; keyboard?.hide(); onDone() },
+            ),
             modifier = Modifier.fillMaxWidth().then(fr)
                 // A single-line field swallows DPAD up/down as cursor moves, which trapped
                 // the remote in the search box (Live/Football on TV: the menu below was
@@ -119,12 +143,21 @@ fun Field(
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.key) {
-                        Key.DirectionDown -> { focusManager.moveFocus(FocusDirection.Down); true }
-                        Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
+                        Key.DirectionDown -> { if (editing) { editing = false; keyboard?.hide() }; focusManager.moveFocus(FocusDirection.Down); true }
+                        Key.DirectionUp -> { if (editing) { editing = false; keyboard?.hide() }; focusManager.moveFocus(FocusDirection.Up); true }
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                            if (isTv && !editing) { editing = true; keyboard?.show(); true } else false
+                        }
+                        Key.Back, Key.Escape -> {
+                            if (editing) { editing = false; keyboard?.hide(); true } else false
+                        }
                         else -> false
                     }
                 }
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (!it.isFocused) { editing = !isTv; keyboard?.hide() }
+                },
         )
     }
 }

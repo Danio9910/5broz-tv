@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -281,6 +283,13 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
     var clearPin by remember { mutableStateOf(false) }
     val isNew = start.id.isEmpty()
     val nameFr = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Always drop the IME and focus before leaving, so TCL/Android TV
+    // keyboards cannot linger over the profile grid and swallow the remote.
+    fun close() { keyboard?.hide(); focusManager.clearFocus(force = true); onClose() }
+    fun saved() { keyboard?.hide(); focusManager.clearFocus(force = true); onSaved() }
+    BackHandler { close() }
     LaunchedEffect(Unit) { if (isTv) runCatching { nameFr.requestFocus() } }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -307,12 +316,12 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
             busy = false
             if (ok) {
                 if (clean.id == Prefs.profileId) Prefs.choose(clean)
-                onSaved()
+                saved()
             } else error = "تعذّر الحفظ. حاول مرة أخرى."
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { close() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(C.Ink950), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -382,7 +391,7 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
 
                 if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
                 GoldButton(if (busy) "…" else "حفظ", ::save, Modifier.fillMaxWidth(), fill = true)
-                GoldButton("إلغاء", onClose, Modifier.fillMaxWidth(), fill = true, filled = false)
+                GoldButton("إلغاء", { close() }, Modifier.fillMaxWidth(), fill = true, filled = false)
                 if (!isNew) {
                     Spacer(Modifier.size(6.dp))
                     Focusable({ confirmDelete = true }, shape = RoundedCornerShape(8.dp), lift = 1f, ring = false) {
@@ -407,7 +416,7 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
                         if (Db.deleteProfile(start.id)) {
                             if (start.id == Prefs.profileId) Prefs.clearProfile()
                             confirmDelete = false
-                            onSaved()
+                            saved()
                         } else error = "تعذّر الحذف."
                     }
                 }, Modifier.fillMaxWidth(), fill = true)
