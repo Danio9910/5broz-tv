@@ -197,7 +197,7 @@ private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, o
                 line("الجودة", s.quality + if (s.hdr) " · HDR" else ""),
                 line("الحجم", s.size?.let { "\u2066$it\u2069" }),
                 line("الصوت", if (f.audio.isEmpty()) "غير مذكور" else f.audio.joinToString("، ") { "${flagOf(it)} ${langName(it)}" } + if (f.arabicDub) " · مدبلج" else ""),
-                line("الترجمة داخل الملف", when (f.subs) { "multi" -> "بأكثر من لغة"; "eng" -> "إنجليزية"; else -> "غير مذكورة" }),
+                line("الترجمة داخل الملف", when (f.subs) { "ara" -> "عربية"; "multi" -> "بأكثر من لغة"; "eng" -> "إنجليزية"; else -> "غير مذكورة" }),
                 line("المصدر", f.origin),
                 line("الصوت المحيطي", f.sound),
                 line("الترميز", f.codec),
@@ -335,7 +335,8 @@ private fun FactChips(f: com.fivebroz.android.player.Facts) {
     val red = Color(0xFFFF8A8D)
     val chips = buildList<Pair<String, Color>> {
         if (f.arabicDub) add("🇸🇦 مدبلج عربي" to green)
-        else if ("ara" in f.audio) add("🇸🇦 صوت عربي" to green)
+        else if (f.arabicAudio) add("🇸🇦 صوت عربي" to green)
+        else if (f.arabicSubs) add("ترجمة عربية" to C.Paper)
         f.audio.filter { it != "ara" }.take(3).forEach { add("${flagOf(it)} ${langName(it)}" to C.Paper) }
         if (f.audio.isEmpty()) add("اللغة غير مذكورة" to C.Muted)
         if (f.multiAudio && f.audio.size < 2) add("أكثر من صوت" to C.Paper)

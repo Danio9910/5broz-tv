@@ -97,14 +97,13 @@ fun describe(s: Stream, isTv: Boolean): StreamInfo {
     if (isHevc && is10) score -= if (Caps.hevc10) 30 else 120
     if (dv) score -= 30 // Dolby Vision shows wrong colours on many devices
     // Dubbed releases (Italian, French, Hindi…) — the family wants the original or English audio.
-    val flags = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}").findAll(text).map { it.value }.toSet()
-    val arabicFlags = setOf("🇸🇦", "🇪🇬", "🇦🇪", "🇰🇼", "🇯🇴", "🇱🇧", "🇸🇾", "🇲🇦", "🇩🇿", "🇹🇳", "🇶🇦", "🇧🇭", "🇴🇲", "🇮🇶")
-    val foreignFlag = flags.isNotEmpty() && flags.none { it == "🇬🇧" || it == "🇺🇸" || it in arabicFlags }
-    // Arabic sound (dubbed cartoons): the first choice on a kids profile
-    val arabicAudio = flags.any { it in arabicFlags } || Regex("""\b(arabic|arab|ara)\b|عربي|مدبلج""").containsMatchIn(low)
+    // Torrentio's flag line lists subtitle languages, not sound: no flag proves
+    // Arabic audio, and a foreign flag list is not a foreign dub either.
+    // Arabic sound (dubbed cartoons): the first choice on a kids profile, only
+    // when the source explicitly says Arabic audio/dub.
+    val arabicAudio = arabicEvidence(text).audio
     if (arabicAudio && com.fivebroz.android.data.Prefs.profileKids) score += 140
     val foreignTag = Regex("""\b(ita|italian|french|vff|vf|truefrench|german|ger|spanish|esp|castellano|latino|rus|russian|hindi|tamil|telugu|turkish|tur|pol|polish)\b""").containsMatchIn(low)
-    if (foreignFlag) score -= 90
     if (foreignTag) score -= 60
     if (Regex("""\b(dual|multi)\b""").containsMatchIn(low)) score -= 15
     if (Regex("""\b(cam|hdcam|ts|telesync)\b""").containsMatchIn(low)) score -= 150
@@ -148,6 +147,8 @@ data class Facts(
     /** audio languages, as codes, in the order they show (ara, eng, fre…) */
     val audio: List<String>,
     val arabicDub: Boolean,
+    val arabicAudio: Boolean,
+    val arabicSubs: Boolean,
     val multiAudio: Boolean,
     /** subtitles inside the file: "eng", "multi" or null */
     val subs: String?,
@@ -173,7 +174,6 @@ private val FLAG_LANG = mapOf(
     "🇹🇭" to "tha", "🇻🇳" to "vie", "🇮🇩" to "ind",
 )
 private val WORD_LANG = listOf(
-    Regex("""\b(arabic|arab)\b|عربي|مدبلج""") to "ara",
     Regex("""\b(french|vff|vfq|vf|truefrench)\b""") to "fre",
     Regex("""\b(ita|italian)\b""") to "ita",
     Regex("""\b(spanish|castellano|latino|esp)\b""") to "spa",
@@ -188,20 +188,62 @@ private val WORD_LANG = listOf(
     Regex("""\b(portuguese|dublado)\b""") to "por",
 )
 
+data class ArabicEvidence(val dub: Boolean, val audio: Boolean, val subs: Boolean)
+
+/**
+ * Arabic evidence in a source's own text. Torrentio's flag line lists subtitle
+ * languages (a long flag row, "Multi Subs / … / 🇸🇦"), and its "Dubbed / Dual
+ * Audio" tag can mean an English dub beside Arabic subtitles — so flags and a
+ * bare "dubbed" prove nothing. Only explicit audio wording counts as Arabic
+ * sound; Arabic mentioned as subtitles is subtitles; anything else is unknown.
+ */
+fun arabicEvidence(raw: String): ArabicEvidence {
+    val flagRe = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}")
+    val lines = raw.split("\n").filter { l ->
+        if ("👤" in l) return@filter false
+        if (flagRe.containsMatchIn(l) && !Regex("arabic|مدبلج|عربي", RegexOption.IGNORE_CASE).containsMatchIn(flagRe.replace(l, ""))) return@filter false
+        true
+    }
+    var low = lines.joinToString("\n").lowercase()
+    val subs = Regex("""\b(arabic|ara)[ ._-]*(subs?|subtitles?|hardsubs?|softsubs?)\b""").containsMatchIn(low) ||
+        Regex("""\b(subs?|subtitles?)\b[^\n\])]{0,40}\b(arabic|ara)\b""").containsMatchIn(low) ||
+        Regex("مترجم|ترجمة عربية").containsMatchIn(low) ||
+        (Regex("multiple subtitle|multi[ .-]?subs?").containsMatchIn(low) && "[ara]" in low)
+    low = low.replace(Regex("""\[[^\]]*\b(subs?|subtitles?)\b[^\]]*\]"""), " ")
+        .replace(Regex("""\([^)]*\b(subs?|subtitles?)\b[^)]*\)"""), " ")
+        .replace(Regex("""\b(arabic|ara)[ ._-]*(subs?|subtitles?|hardsubs?|softsubs?)\b"""), " ")
+        .replace(Regex("مترجم|ترجمة عربية"), " ")
+    val dub = Regex("مدبلج|دبلجة عربية").containsMatchIn(low) ||
+        Regex("""\barabic[ ._-]*(dub|dubbed|dubs)\b""").containsMatchIn(low) ||
+        Regex("""\b(dub|dubbed)[ ._-]*arabic\b""").containsMatchIn(low) ||
+        Regex("""\bdub\s*[-:]\s*[^\n\])]{0,60}\barabic\b""").containsMatchIn(low)
+    val audio = dub ||
+        Regex("""\barabic[ ._-]*audio\b""").containsMatchIn(low) ||
+        Regex("""\baudio\b[^\n\])]{0,40}\b(arabic|ara)\b""").containsMatchIn(low) ||
+        "صوت عربي" in low ||
+        Regex("""\bin arabic\b""").containsMatchIn(low)
+    return ArabicEvidence(dub, audio, subs)
+}
+
 fun facts(s: Stream): Facts {
     val raw = listOf(s.name, s.title, s.filename ?: "").filter { it.isNotBlank() }.joinToString("\n")
     val low = raw.lowercase()
     val audio = LinkedHashSet<String>()
-    Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}").findAll(raw).forEach { m -> FLAG_LANG[m.value]?.let { audio += it } }
-    WORD_LANG.forEach { (re, code) -> if (re.containsMatchIn(low)) audio += code }
+    val ar = arabicEvidence(raw)
+    if (ar.audio) audio += "ara"
+    // flags are subtitle languages, not sound; language words inside a subtitle
+    // segment ("French subs") are not sound either
+    val noSubs = low.replace(Regex("""\[[^\]]*\b(subs?|subtitles?)\b[^\]]*\]"""), " ")
+        .replace(Regex("""\b\w+[ ._-]*(subs?|subtitles?)\b"""), " ")
+    WORD_LANG.forEach { (re, code) -> if (re.containsMatchIn(noSubs)) audio += code }
     val english = Regex("""\b(eng|english)\b""").containsMatchIn(low)
     // "EN-SUB"/"ESub" are English subtitles, not English sound
     val engSubsOnly = Regex("""\b(en-?subs?|esubs?|eng[ .-]?subs?)\b""").containsMatchIn(low)
-    if (english && !engSubsOnly) audio += "eng"
+    if (Regex("""\b(eng|english)\b""").containsMatchIn(noSubs) && !engSubsOnly) audio += "eng"
     val multi = Regex("""\b(dual|multi|multi[ .-]?audio|dual[ .-]?audio)\b""").containsMatchIn(low) || audio.size >= 2
-    // dubbed into Arabic only when the text says so; Arabic sound alone may be an Arabic original
-    val arabicDub = "ara" in audio && Regex("""\b(dub|dubbed|dubs)\b|مدبلج""").containsMatchIn(low)
+    val arabicDub = ar.dub
     val subs = when {
+        ar.subs -> "ara"
         Regex("""\b(multi[ .-]?subs?|msubs?|subs?[ .-]?multi)\b""").containsMatchIn(low) -> "multi"
         engSubsOnly || Regex("""\b(subbed|hardsub|softsub|subs)\b""").containsMatchIn(low) -> "eng"
         else -> null
@@ -233,5 +275,5 @@ fun facts(s: Stream): Facts {
     val pack = Regex("""\b(complete|collection|season\s*\d+|seasons?)\b|\bs\d{2}\b(?!\s*e\d)|\bs\d{1,2}\s*-\s*s?\d{1,2}\b""").containsMatchIn(first) &&
         // the file you get is one episode (a pack torrent still plays just that one): not a pack to you
         !Regex("""(?<![a-z0-9])s\d{1,2}[ ._-]*e\d{1,3}(?!\d)|(?<![a-z0-9])\d{1,2}x\d{2}(?!\d)""").containsMatchIn(low)
-    return Facts(audio.toList(), arabicDub, multi, subs, origin, cam, sound, codec, pack, raw)
+    return Facts(audio.toList(), arabicDub, ar.audio, ar.subs, multi, subs, origin, cam, sound, codec, pack, raw)
 }
