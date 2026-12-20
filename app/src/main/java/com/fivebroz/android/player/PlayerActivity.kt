@@ -159,6 +159,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     private lateinit var args: PlayArgs
     private lateinit var playerView: PlayerView
+    private lateinit var composeView: ComposeView
     /** Our own subtitle layer (see SubClock): instant timing changes. */
     private lateinit var subView: SubtitleView
     private lateinit var subClock: SubClock
@@ -193,6 +194,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun onResume() {
         super.onResume()
         com.fivebroz.android.Perf.screen = "player"
+        // The remote talks to the Compose layer; make sure it holds window focus.
+        if (::composeView.isInitialized) composeView.requestFocus()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -231,10 +234,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             keepScreenOn = true
             useController = false // our own controls (Controls.kt)
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+            // PlayerView is focusable by default and takes the window's key focus;
+            // with its controller off it then swallows every remote press that the
+            // Compose controls should have received. It must never hold focus.
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
         // Media3's own subtitle drawing stays hidden; SubClock draws them with the person's offset.
         playerView.subtitleView?.visibility = android.view.View.GONE
-        subView = SubtitleView(this)
+        subView = SubtitleView(this).apply { isFocusable = false; isFocusableInTouchMode = false }
         subClock = SubClock(subView)
         applySubStyle()
         root.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -251,8 +259,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 delay(60)
                 player?.let { autoSync.posMs = it.currentPosition; subClock.render(it.currentPosition, subOffset) }
                 // While picking a line by ear, the list of lines takes the subtitle's place.
-                // (and under the pause screen and the tabs sheet)
-                val want = if (ui.syncOpen || ui.tabsOpen != null || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                // (and under the pause screen)
+                val want = if (ui.syncOpen || pauseShowing) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 if (subView.visibility != want) subView.visibility = want
                 // with the subtitle panel open: the lines move to the part of the screen it leaves
                 // free, and a sample line stands in while nobody speaks, so a change shows at once
@@ -270,11 +278,17 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 if (lift != subLift) { subLift = lift; subView.setBottomPaddingFraction(lift) }
             }
         }
+        composeView = ComposeView(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setContent { OverlayUi() }
+        }
         root.addView(
-            ComposeView(this).apply { setContent { OverlayUi() } },
+            composeView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         setContentView(root)
+        composeView.requestFocus()
 
         begin()
         // Debug builds: if loading ever stalls, write where every thread is stuck to the log.
@@ -359,7 +373,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         updatePipParams()
                     }
                 }
-                if (ui.visible && ui.playing && !ui.subsOpen && !ui.speedOpen && !ui.audioOpen && System.currentTimeMillis() - ui.lastPoke > 4500) {
+                val windowOpen = ui.subsOpen || ui.syncOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen || ui.chatOpen
+                if (ui.visible && ui.playing && !windowOpen && System.currentTimeMillis() - ui.lastPoke > 4500) {
                     ui.visible = false
                 }
             }
@@ -376,6 +391,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private fun show() {
         ui.visible = true
         poke()
+        if (::composeView.isInitialized) composeView.requestFocus()
     }
 
     override fun togglePlay() {
@@ -523,7 +539,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     init { ui.thumbs = thumbs }
 
-    override fun sceneStep(durationMs: Long): Long = if (durationMs > 40 * 60_000) 5 * 60_000L else 2 * 60_000L
+    private fun sceneStep(durationMs: Long): Long = if (durationMs > 40 * 60_000) 5 * 60_000L else 2 * 60_000L
 
     override fun lookInScene() {
         if (looking || ui.sceneCast != null) return
@@ -1797,6 +1813,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             stopTorrent()
         }
         overlay = Overlay.Loading("لحظات…")
+        // a new title/episode starts clean: no window or controls left over
+        // from the last one holding the remote hostage
+        ui.visible = false
+        ui.subsOpen = false; ui.syncOpen = false; ui.audioOpen = false; ui.speedOpen = false
+        ui.moreOpen = false; ui.episodesOpen = false; ui.chatOpen = false
+        ui.tvChoices = emptyList()
         tried.clear()
         launchedAt = System.currentTimeMillis()
         PlayTiming.begin(args.type)
@@ -1925,8 +1947,6 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             ui.logo = d.base.logo
             ui.art = d.base.background ?: d.base.poster
             pageDetail = d
-            ui.overview = d.base.description
-            ui.info = listOfNotNull(d.base.year, d.runtime, d.genres.take(3).joinToString("، ").takeIf { it.isNotBlank() }, d.director.firstOrNull()?.let { "إخراج $it" })
             val eps = d.episodes.filter { it.season > 0 }
             allEpisodes = eps
             if (args.type == "series" && args.queueIds.isEmpty() && partyId == null) {
@@ -2435,17 +2455,38 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     // ---------- remote / keys ----------
 
+    private fun closePanels() {
+        ui.syncOpen = false
+        ui.subsOpen = false
+        ui.chatOpen = false
+        ui.audioOpen = false
+        ui.speedOpen = false
+        ui.moreOpen = false
+        ui.episodesOpen = false
+    }
+
+    private val panelOpen: Boolean
+        get() = ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen
+
+    /**
+     * Every remote key has exactly one owner, in this order:
+     * media/CC/MENU always work (even over a panel or while loading), BACK walks
+     * out one level at a time, a panel or overlay gets the arrows/OK through
+     * Compose focus, hidden controls take arrows/OK here, and visible controls
+     * navigate by Compose focus. Nothing falls through to a view that swallows it.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
         // test builds: F1–F4 open the episodes, chat, more and subtitle windows (for the screenshot runs)
         if (com.fivebroz.android.BuildConfig.DEBUG && event.keyCode == KeyEvent.KEYCODE_F5) {
-            if (event.action == KeyEvent.ACTION_UP) {
+            if (!down) {
                 val i = allEpisodes.indexOfFirst { it.id == args.videoId }
                 allEpisodes.getOrNull(i + 2)?.let { playEpisode(it) }
             }
             return true
         }
         if (com.fivebroz.android.BuildConfig.DEBUG && event.keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F4) {
-            if (event.action == KeyEvent.ACTION_UP) when (event.keyCode) {
+            if (!down) when (event.keyCode) {
                 KeyEvent.KEYCODE_F1 -> ui.episodesOpen = !ui.episodesOpen
                 KeyEvent.KEYCODE_F2 -> ui.chatOpen = !ui.chatOpen
                 KeyEvent.KEYCODE_F3 -> ui.moreOpen = !ui.moreOpen
@@ -2453,68 +2494,68 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             }
             return true
         }
-        // the remote's subtitles (CC) button opens the subtitle panel
-        if (event.keyCode == KeyEvent.KEYCODE_CAPTIONS) {
-            if (event.action == KeyEvent.ACTION_UP) { ui.syncOpen = false; ui.subsOpen = !ui.subsOpen; if (!ui.subsOpen) poke() }
-            return true
-        }
-        if (ui.tabsOpen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP) ui.tabsOpen = null
-            return true
-        }
-        if (ui.tabsOpen != null || overlay is Overlay.Loading || overlay is Overlay.Next || overlay is Overlay.Failed || overlay is Overlay.StillWatching || overlay is Overlay.Rate || ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) {
-            if ((ui.subsOpen || ui.syncOpen || ui.chatOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen || ui.episodesOpen) && event.keyCode == KeyEvent.KEYCODE_BACK) {
-                if (event.action == KeyEvent.ACTION_UP) {
-                    if (ui.subsOpen && ui.subsBack?.invoke() == true) return true
-                    ui.syncOpen = false
-                    ui.subsOpen = false
-                    ui.chatOpen = false
-                    ui.audioOpen = false
-                    ui.speedOpen = false
-                    ui.moreOpen = false
-                    ui.episodesOpen = false
-                }
-                return true
-            }
-            return super.dispatchKeyEvent(event)
-        }
-        val down = event.action == KeyEvent.ACTION_DOWN
+        // Media keys work everywhere: over panels, over the controls, while buffering.
         when (event.keyCode) {
-            KeyEvent.KEYCODE_BACK -> {
-                // First back hides the controls; the second leaves.
-                if (ui.visible) {
-                    if (!down) ui.visible = false
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (down) togglePlay(); return true }
+            // Dedicated play / pause keys (Bluetooth remotes, headsets) only ever do what they say.
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down && player?.isPlaying == false) togglePlay(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down && player?.isPlaying == true) togglePlay(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down) seekBy(30); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (down) seekBy(-30); return true }
+        }
+        // The remote's subtitles (CC) button toggles the subtitle panel.
+        if (event.keyCode == KeyEvent.KEYCODE_CAPTIONS) {
+            if (!down && overlay is Overlay.None) {
+                if (ui.subsOpen) { ui.subsOpen = false; poke() }
+                else { closePanels(); ui.tvChoices = emptyList(); ui.subsOpen = true }
+            }
+            return true
+        }
+        // MENU opens "المزيد" (and closes it again), from anywhere in the film.
+        if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (!down && overlay is Overlay.None) {
+                if (ui.moreOpen) { ui.moreOpen = false; poke() }
+                else { closePanels(); ui.tvChoices = emptyList(); ui.moreOpen = true }
+            }
+            return true
+        }
+        // BACK walks out one level: TV picker, panel (subtitle panel steps back
+        // inside itself first), next-episode card, controls, then the player.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            when {
+                ui.tvChoices.isNotEmpty() -> { if (!down) { ui.tvChoices = emptyList(); poke() }; return true }
+                panelOpen -> {
+                    if (!down) {
+                        if (!(ui.subsOpen && ui.subsBack?.invoke() == true)) closePanels()
+                        poke()
+                    }
                     return true
                 }
-                return super.dispatchKeyEvent(event)
+                overlay is Overlay.Next -> {
+                    if (!down) { nextJob?.cancel(); overlay = Overlay.None; poke() }
+                    return true
+                }
+                ui.visible && overlay is Overlay.None -> { if (!down) ui.visible = false; return true }
+                else -> return super.dispatchKeyEvent(event)
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (down) togglePlay()
-                return true
-            }
-            // Dedicated play / pause keys (Bluetooth remotes, headsets) only ever do what they say.
-            KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                if (down && player?.isPlaying == false) togglePlay()
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (down && player?.isPlaying == true) togglePlay()
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) seekBy(30); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) seekBy(-30); return true }
+        }
+        // A panel or an overlay (loading / next / failed / still-watching / rate)
+        // owns the arrows and OK through Compose focus.
+        if (panelOpen || ui.tvChoices.isNotEmpty() || overlay !is Overlay.None) {
+            poke()
+            return super.dispatchKeyEvent(event)
         }
         if (!ui.visible) {
             // Controls hidden: arrows skip (physical left = back), OK pauses — like Netflix on TV.
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) seekBy(-10); return true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) seekBy(10); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     // During an episode's opening, OK means "skip intro" (the button is highlighted on screen).
                     if (down) { if (ui.showSkipIntro) skipIntro() else { togglePlay(); show() } }
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (down) show()
                     return true
                 }
@@ -2647,6 +2688,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // the choices come in only if the wait is long enough to be worth them
                 var choices by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(1500); choices = true }
+                // the remote lands on the first choice, so it answers during the wait too
+                val waitFr = remember { FocusRequester() }
+                LaunchedEffect(choices) { if (choices && isTv) waitFr.focusWithRetry() }
                 androidx.compose.animation.AnimatedVisibility(
                     choices,
                     Modifier.align(Alignment.BottomCenter).padding(bottom = if (isTv) 56.dp else 28.dp),
@@ -2656,7 +2700,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     val sub = remember(loadPrefs) { when (sessionLang) { "en" -> "الإنجليزية"; "off" -> "بدون"; else -> "العربية" } }
                     val audio = remember(loadPrefs) { if (com.fivebroz.android.data.Prefs.audioLang(args.metaId) == "ar") "العربي" else "الأصلي" }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        WaitChoice("الترجمة: $sub") { cycleSubLang() }
+                        WaitChoice("الترجمة: $sub", waitFr) { cycleSubLang() }
                         WaitChoice("الصوت: $audio") { cycleAudio() }
                         loadQuality?.let {
                             Text(it, color = Color.White.copy(alpha = 0.55f), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 10.dp))
@@ -2668,9 +2712,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     @androidx.compose.runtime.Composable
-    private fun WaitChoice(label: String, onClick: () -> Unit) {
+    private fun WaitChoice(label: String, fr: FocusRequester? = null, onClick: () -> Unit) {
         val shape = RoundedCornerShape(50)
-        com.fivebroz.android.ui.Focusable(onClick, shape = shape, lift = 1.06f) { f ->
+        com.fivebroz.android.ui.Focusable(onClick, shape = shape, lift = 1.06f, focusRequester = fr) { f ->
             Box(
                 Modifier
                     .then(if (f) Modifier.background(Color.White, shape) else Modifier.glass(shape))
@@ -2778,13 +2822,14 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     // Paused for a while with the controls gone: what you're watching, like Netflix.
                     var pausedLong by remember { mutableStateOf(false) }
                     val resting = overlay is Overlay.None && !ui.playing && !ui.buffering && ui.position > 0 && partyId == null &&
-                        !ui.subsOpen && !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen && ui.tabsOpen == null && !ui.syncOpen
+                        !ui.subsOpen && !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen && !ui.syncOpen && !ui.audioOpen
                     LaunchedEffect(resting, ui.visible) {
                         if (!resting) { pausedLong = false; return@LaunchedEffect }
                         if (ui.visible) {
-                            // a touch brought the controls back: give them 5 s, then the pause screen returns
+                            // controls are back: the pause screen returns only after
+                            // 12 s with no remote/touch activity — never mid-navigation
                             pausedLong = false
-                            delay(12_000)
+                            while (System.currentTimeMillis() - ui.lastPoke <= 12_000) delay(1_000)
                             pausedLong = true
                             ui.visible = false
                         } else if (!pausedLong) {
@@ -2814,7 +2859,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         is Overlay.Loading -> Unit
                         is Overlay.Failed -> {
                             val fr = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                            LaunchedEffect(Unit) { fr.focusWithRetry() }
                             Column(
                                 Modifier.align(Alignment.Center).background(C.Ink900.copy(alpha = 0.92f), RoundedCornerShape(18.dp)).padding(28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2828,7 +2873,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                             // The next episode takes the screen: its still, name and a play button
                             // that counts down on its own (the credits keep playing behind).
                             val fr = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                            LaunchedEffect(Unit) { fr.focusWithRetry() }
                             val nextEp = remember(args.queueIds) { allEpisodes.firstOrNull { it.id == args.queueIds.firstOrNull() } }
                             val ring = remember { androidx.compose.animation.core.Animatable(0f) }
                             LaunchedEffect(Unit) { ring.animateTo(1f, androidx.compose.animation.core.tween(10_000, easing = androidx.compose.animation.core.LinearEasing)) }
@@ -2871,7 +2916,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         }
                         is Overlay.Rate -> {
                             val fr = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                            LaunchedEffect(Unit) { fr.focusWithRetry() }
                             val rate: (Int) -> Unit = { v ->
                                 overlay = Overlay.Rate(thanks = true)
                                 lifecycleScope.launch {
@@ -2910,7 +2955,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                         }
                         Overlay.StillWatching -> {
                             val fr = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                            LaunchedEffect(Unit) { fr.focusWithRetry() }
                             Column(
                                 Modifier.align(Alignment.BottomStart).padding(if (isTv) 28.dp else 14.dp).pane().padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,

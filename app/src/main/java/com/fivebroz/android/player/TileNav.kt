@@ -11,6 +11,12 @@ package com.fivebroz.android.player
  *  - 3 tiles wide: big tile 0 on one side, tiles 1+2 stacked on the other
  *  - 3 tiles tall: three stacked rows
  *  - 4 tiles: 2x2
+ *
+ * [rtl] mirrors the horizontal axis: TileGrid is a Row, so in an RTL layout
+ * tile 0 sits on the RIGHT and the stack/grid grows leftwards. Arrows and
+ * drags are physical (DPAD_LEFT always means "the tile I see on the left"),
+ * so the index arithmetic must flip with the layout direction — without it
+ * pressing LEFT moved the frame right on an Arabic TV.
  */
 object TileNav {
 
@@ -27,20 +33,24 @@ object TileNav {
      * people). The 3-wide layout is not a plain grid — tile 0 spans both
      * rows — so it is handled explicitly.
      */
-    fun move(n: Int, landscape: Boolean, active: Int, dx: Int, dy: Int): Int {
+    fun move(n: Int, landscape: Boolean, active: Int, dx: Int, dy: Int, rtl: Boolean = false): Int {
         if (n <= 1 || active !in 0 until n) return active
+        // Physical direction towards the next index in a Row: +1 in LTR,
+        // -1 in RTL (where the row grows leftwards from tile 0).
+        val step = if (rtl) -1 else 1
         if (n == 3 && landscape) {
             return when (active) {
-                // Big tile: right/left (towards the stack) lands on the nearer
-                // stacked tile; up/down stay (it already spans both rows).
-                0 -> if (dx != 0) 1 else 0
+                // Big tile: towards the stack lands on the nearer stacked
+                // tile; away from it is the screen edge (stay), and up/down
+                // stay (it already spans both rows).
+                0 -> if (dx == step) 1 else 0
                 1 -> when {
-                    dx != 0 -> 0
+                    dx == -step -> 0
                     dy > 0 -> 2
                     else -> 1
                 }
                 else -> when {
-                    dx != 0 -> 0
+                    dx == -step -> 0
                     dy < 0 -> 1
                     else -> 2
                 }
@@ -48,7 +58,7 @@ object TileNav {
         }
         val cols = columns(n, landscape)
         val rows = (n + cols - 1) / cols
-        val col = (active % cols + dx).coerceIn(0, cols - 1)
+        val col = (active % cols + dx * step).coerceIn(0, cols - 1)
         val row = (active / cols + dy).coerceIn(0, rows - 1)
         return (row * cols + col).coerceAtMost(n - 1)
     }
@@ -62,6 +72,7 @@ object TileNav {
     fun dragTarget(
         n: Int, landscape: Boolean, active: Int,
         dragX: Float, dragY: Float, thresholdPx: Float = 90f,
+        rtl: Boolean = false,
     ): Int {
         if (n <= 1 || active !in 0 until n) return -1
         val ax = kotlin.math.abs(dragX)
@@ -72,7 +83,7 @@ object TileNav {
         // remote always agree on where a tile goes.
         val dx = if (ax >= ay) (if (dragX > 0) 1 else -1) else 0
         val dy = if (ay > ax) (if (dragY > 0) 1 else -1) else 0
-        val target = move(n, landscape, active, dx, dy)
+        val target = move(n, landscape, active, dx, dy, rtl)
         return if (target == active) -1 else target
     }
 }

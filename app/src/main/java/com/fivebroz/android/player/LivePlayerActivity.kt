@@ -20,7 +20,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -46,12 +45,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -97,9 +99,12 @@ import kotlin.math.abs
  * app says so before opening more tiles than the subscription allows.
  *
  * Navigation is one rule on every device: one tile is active and every command goes to it.
- * TV: arrows move the frame, OK opens the channel list for the active tile, CH +/− and
- * number keys change its channel, MENU opens its options (including swapping this tile
- * with any other). Phone/tablet: tap a tile to activate it, drag it onto a neighbour to
+ * TV: arrows move the frame (Down from the bottom row, or Left/Right on one screen,
+ * hands the remote to the overlay buttons; Up/Back hands it back), OK opens the channel
+ * list for the active tile, CH +/− and number keys change its channel, MENU opens its
+ * options (including swapping this tile with any other), GUIDE opens the channel list,
+ * CC toggles subtitles, media keys pause/resume or zap. Phone/tablet: tap a tile to
+ * activate it, drag it onto a neighbour to
  * swap places (both keep playing, no reconnect), swipe a single screen to change its
  * channel, long-press for options, double-tap to fill the screen with it.
  */
@@ -196,6 +201,16 @@ class LivePlayerActivity : ComponentActivity() {
     private var recording by mutableStateOf(false)
     private var dial by mutableStateOf("")
     private var landscape by mutableStateOf(true)
+    /** Actual layout direction: in RTL the tile Row grows leftwards (see TileNav). */
+    private var rtl by mutableStateOf(true)
+    /** Key-downs the remote handler consumed; their key-ups are swallowed too,
+     *  so a button that gains focus mid-press never also fires. */
+    private val handledDownKeys = mutableSetOf<Int>()
+    /** Entry focus targets, requested with retries from the open* helpers —
+     *  a single requestFocus() before layout silently failed and left the
+     *  remote nowhere. */
+    private val controlsEntry = FocusRequester()
+    private val optionsEntry = FocusRequester()
     private var inPip by mutableStateOf(false)
     private var infoJob: Job? = null
     private var dialJob: Job? = null
@@ -253,6 +268,7 @@ class LivePlayerActivity : ComponentActivity() {
             FiveBrozTheme {
                 BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
                     landscape = maxWidth > maxHeight
+                    rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     TileGrid()
                     if (pickerFor >= 0) ChannelPicker()
                     if (optionsFor >= 0) TileOptions()
@@ -358,13 +374,13 @@ class LivePlayerActivity : ComponentActivity() {
 
     private fun zap(step: Int) {
         val tile = activeTile ?: return
-        if (lineup.size < 2 || catchupUrl != null) return
+        if (lineup.size < 2 || catchupUrl != null) { showInfo(); return }
         setTileChannel(active, (tile.channelIndex + step + lineup.size) % lineup.size)
     }
 
     private fun goPrevious() {
         val tile = activeTile ?: return
-        if (previousIndex < 0 || previousIndex == tile.channelIndex || catchupUrl != null) return
+        if (previousIndex < 0 || previousIndex == tile.channelIndex || catchupUrl != null) { showInfo(); return }
         val back = previousIndex
         previousIndex = tile.channelIndex
         tile.channelIndex = back
@@ -418,8 +434,7 @@ class LivePlayerActivity : ComponentActivity() {
             Toast.makeText(this, "شاشة ${slot + 1}: آخر قناة اخترتها لها · غيّرها من «غيّر القناة»", Toast.LENGTH_SHORT).show()
         } else {
             tile.loading = false
-            pickerIsNewTile = true
-            pickerFor = tiles.lastIndex
+            openPicker(tiles.lastIndex, newTile = true)
         }
     }
 
@@ -428,6 +443,7 @@ class LivePlayerActivity : ComponentActivity() {
         tiles.removeAt(i).release()
         if (audioPin == i) audioPin = -1 else if (audioPin > i) audioPin--
         if (expanded == i) expanded = -1 else if (expanded > i) expanded--
+        if (i < active) active--
         active = active.coerceIn(0, tiles.lastIndex)
         applyQuality()
         applyAudio()
@@ -497,12 +513,13 @@ class LivePlayerActivity : ComponentActivity() {
         if (!controlsOn) infoJob = lifecycleScope.launch { delay(5000); info = false }
     }
 
-    /** Hand the remote to the overlay buttons; Back hands it back. */
+    /** Hand the remote to the overlay buttons; Back (or Up) hands it back. */
     private fun enterControls() {
-        if (catchupUrl != null) return
+        if (catchupUrl != null) { showInfo(); return }
         controlsOn = true
         info = true
         infoJob?.cancel()
+        requestEntryFocus(controlsEntry) { controlsOn }
     }
 
     private fun exitControls() {
@@ -510,72 +527,282 @@ class LivePlayerActivity : ComponentActivity() {
         info = false
     }
 
-    /** Move the active frame spatially, the way the tiles sit on screen. */
-    private fun moveActive(dx: Int, dy: Int) {
-        val target = TileNav.move(tiles.size, landscape, active, dx, dy)
-        if (target != active) activate(target)
+    /** Ask for entry focus until the target is composed and laid out. */
+    private fun requestEntryFocus(req: FocusRequester, stillOpen: () -> Boolean) {
+        lifecycleScope.launch {
+            repeat(8) {
+                delay(50)
+                if (!stillOpen()) return@launch
+                if (runCatching { req.requestFocus() }.getOrDefault(false)) return@launch
+            }
+        }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    /**
+     * Open the channel picker for tile [i]. Always leaves controls mode
+     * first: the two used to stack, so Back exited the buttons instead of
+     * the picker and the overlay focus fought the list.
+     */
+    private fun openPicker(i: Int, newTile: Boolean = false) {
+        if (catchupUrl != null) { showInfo(); return }
+        controlsOn = false
+        optionsFor = -1
+        pickerIsNewTile = newTile
+        pickerFor = i
+    }
+
+    /** Open tile [i]'s options; same controls-mode rule as the picker. */
+    private fun openOptions(i: Int) {
+        if (catchupUrl != null) { showInfo(); return }
+        controlsOn = false
+        pickerFor = -1
+        optionsFor = i
+        requestEntryFocus(optionsEntry) { optionsFor >= 0 }
+    }
+
+    private fun closeOptions() {
+        optionsFor = -1
+        showInfo()
+    }
+
+    /** The tile on screen full-size (expanded), else the active one. */
+    private fun shownTile(): Int = if (expanded in tiles.indices) expanded else active
+
+    /** Move the active frame spatially, the way the tiles sit on screen. */
+    private fun moveActive(dx: Int, dy: Int) {
+        val target = TileNav.move(tiles.size, landscape, active, dx, dy, rtl)
+        if (target != active) activate(target) else showInfo()
+    }
+
+    /** Expanded: arrows move the full-screen tile itself, never a hidden one. */
+    private fun moveExpanded(dx: Int) {
+        val target = TileNav.move(tiles.size, landscape, expanded, dx, 0, rtl)
+        if (target != expanded) {
+            expanded = target
+            activate(target)
+        } else showInfo()
+    }
+
+    /** Media play/pause: every tile together; resuming rejoins the live edge. */
+    private fun setPaused(paused: Boolean) {
+        tiles.forEach { t ->
+            if (paused) t.player.pause() else {
+                if (catchupUrl == null && t.failed == null) t.player.seekToDefaultPosition()
+                t.player.play()
+            }
+        }
+        showInfo()
+    }
+
+    private fun togglePlayPause() = setPaused(tiles.any { it.player.playWhenReady })
+
+    /** Catch-up seek (the archive programme is the only seekable thing here). */
+    private fun seekCatchup(deltaMs: Long) {
+        val p = activeTile?.player ?: return
+        val dur = p.duration
+        val target = (p.currentPosition + deltaMs).coerceAtLeast(0)
+        p.seekTo(if (dur > 0) target.coerceAtMost(dur) else target)
+        showInfo()
+    }
+
+    /** CC button: subtitles on/off on every tile, honestly when there are none. */
+    private fun toggleCaptions() {
+        val player = activeTile?.player ?: return
+        val hasText = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
+        if (!hasText) {
+            Toast.makeText(this, "ما فيه ترجمة على هالقناة", Toast.LENGTH_SHORT).show()
+            showInfo()
+            return
+        }
+        val turnOff = C.TRACK_TYPE_TEXT !in player.trackSelectionParameters.disabledTrackTypes
+        tiles.forEach { t ->
+            t.player.trackSelectionParameters = t.player.trackSelectionParameters
+                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, turnOff).build()
+        }
+        Toast.makeText(this, if (turnOff) "الترجمة مقفلة" else "الترجمة شغالة", Toast.LENGTH_SHORT).show()
+        showInfo()
+    }
+
+    /**
+     * The physical remote, first in line. Keys are intercepted here — before
+     * Compose focus — whenever no panel is open, because a focusable overlay
+     * button used to swallow the first arrow (focus search) and turn OK into
+     * a button press instead of opening the channel list. With a panel open,
+     * Compose focus owns arrows/OK/search and only unconsumed keys fall back
+     * to [onKeyDown]. In controls mode Compose owns Left/Right/OK (moving
+     * between the buttons); everything else is handled here so MENU, channel
+     * keys, digits and media keys never die in that mode.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val panelOpen = pickerFor >= 0 || optionsFor >= 0
+            val composeOwns = panelOpen || (controlsOn && event.keyCode in intArrayOf(
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            ))
+            if (!composeOwns && handleRemoteKey(event.keyCode)) {
+                handledDownKeys += event.keyCode
+                return true
+            }
+        } else if (event.action == KeyEvent.ACTION_UP && handledDownKeys.remove(event.keyCode)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        handleRemoteKey(keyCode) || super.onKeyDown(keyCode, event)
+
+    /** One remote press. Returns false only for keys that are not ours
+     *  (volume, Back-out-of-the-player, panel navigation for Compose). */
+    private fun handleRemoteKey(keyCode: Int): Boolean {
         val digit = when (keyCode) {
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
             in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
             else -> -1
         }
-        if (digit >= 0 && pickerFor < 0 && !controlsOn) { dialDigit(digit); return true }
-        if (controlsOn) {
-            return when (keyCode) {
-                KeyEvent.KEYCODE_BACK -> { exitControls(); true }
-                // arrows + OK belong to Compose focus now: move between
-                // +شاشة / شاشة وحدة / سجّل and press the focused one
-                else -> super.onKeyDown(keyCode, event)
-            }
-        }
+        // Panels: arrows/OK/search belong to Compose focus inside the panel.
         if (pickerFor >= 0 || optionsFor >= 0) {
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                if (pickerFor >= 0) closePicker(cancelled = true) else optionsFor = -1
-                return true
+            return when (keyCode) {
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (pickerFor >= 0) { closePicker(cancelled = true); showInfo() } else closeOptions()
+                    true
+                }
+                KeyEvent.KEYCODE_MENU -> { if (optionsFor >= 0) closeOptions(); true }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); true }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> { setPaused(false); true }
+                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> { setPaused(true); true }
+                KeyEvent.KEYCODE_CAPTIONS -> { toggleCaptions(); true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (pickerFor >= 0) { closePicker(cancelled = true); showInfo() } else closeOptions()
+                    true
+                }
+                else -> false
             }
-            return super.onKeyDown(keyCode, event)
         }
+        // Controls mode: Left/Right/OK move between and press the buttons
+        // (Compose); Up or Back hands the remote back to the tiles.
+        if (controlsOn) {
+            return when {
+                digit >= 0 -> { exitControls(); dialDigit(digit); true }
+                keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE ||
+                    keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_INFO -> {
+                    exitControls(); true
+                }
+                keyCode == KeyEvent.KEYCODE_MENU -> { openOptions(shownTile()); true }
+                keyCode == KeyEvent.KEYCODE_GUIDE -> { openPicker(shownTile()); true }
+                keyCode == KeyEvent.KEYCODE_CHANNEL_UP -> { exitControls(); zap(1); true }
+                keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN -> { exitControls(); zap(-1); true }
+                keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); true }
+                keyCode == KeyEvent.KEYCODE_MEDIA_PLAY -> { setPaused(false); true }
+                keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    setPaused(true); true
+                }
+                keyCode == KeyEvent.KEYCODE_CAPTIONS -> { toggleCaptions(); true }
+                // OK reached here only when no button holds focus (entry
+                // focus failed): run the first button instead of dying.
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+                    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> { primaryControlAction(); true }
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> true // one row: clamped
+                else -> false
+            }
+        }
+        if (digit >= 0) { dialDigit(digit); return true }
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (isTv && info && tiles.size == 1) enterControls() else moveActive(-1, 0); true
+                when {
+                    catchupUrl != null -> seekCatchup(-30_000)
+                    expanded >= 0 -> moveExpanded(-1)
+                    tiles.size == 1 -> if (info) enterControls() else showInfo()
+                    else -> moveActive(-1, 0)
+                }
+                true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (isTv && info && tiles.size == 1) enterControls() else moveActive(1, 0); true
+                when {
+                    catchupUrl != null -> seekCatchup(30_000)
+                    expanded >= 0 -> moveExpanded(1)
+                    tiles.size == 1 -> if (info) enterControls() else showInfo()
+                    else -> moveActive(1, 0)
+                }
+                true
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (tiles.size > 1 && expanded < 0) moveActive(0, -1) else zap(-1); true
+                when {
+                    catchupUrl != null -> seekCatchup(-300_000)
+                    tiles.size > 1 && expanded < 0 -> moveActive(0, -1)
+                    else -> zap(-1)
+                }
+                true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 when {
-                    isTv && info && catchupUrl == null -> enterControls()
-                    tiles.size > 1 && expanded < 0 -> moveActive(0, 1)
+                    catchupUrl != null -> seekCatchup(300_000)
+                    // A tile below wins over the buttons: Down reaches the
+                    // bottom row first, and only from there (no tile below)
+                    // does it hand the remote to the overlay buttons.
+                    tiles.size > 1 && expanded < 0 &&
+                        TileNav.move(tiles.size, landscape, active, 0, 1, rtl) != active ->
+                        moveActive(0, 1)
+                    tiles.size > 1 && expanded < 0 -> if (info) enterControls() else showInfo()
                     else -> zap(1)
                 }
                 true
             }
-            KeyEvent.KEYCODE_CHANNEL_UP -> { zap(-1); true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(1); true }
-            KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { goPrevious(); true }
-            KeyEvent.KEYCODE_MENU -> { optionsFor = active; true }
-            KeyEvent.KEYCODE_BACK -> {
-                if (expanded >= 0) { expanded = -1; true } else super.onKeyDown(keyCode, event)
+            KeyEvent.KEYCODE_CHANNEL_UP -> { if (catchupUrl != null) seekCatchup(30_000) else zap(1); true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (catchupUrl != null) seekCatchup(-30_000) else zap(-1); true }
+            KeyEvent.KEYCODE_LAST_CHANNEL -> { goPrevious(); true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                if (catchupUrl != null) seekCatchup(-30_000) else goPrevious(); true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                val tile = activeTile
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (catchupUrl != null) seekCatchup(30_000) else zap(1); true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { setPaused(false); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> { setPaused(true); true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                if (catchupUrl != null) seekCatchup(30_000) else zap(1); true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (catchupUrl != null) seekCatchup(-30_000) else zap(-1); true
+            }
+            KeyEvent.KEYCODE_CAPTIONS -> { toggleCaptions(); true }
+            KeyEvent.KEYCODE_MENU -> { openOptions(shownTile()); true }
+            KeyEvent.KEYCODE_GUIDE -> { openPicker(shownTile()); true }
+            KeyEvent.KEYCODE_INFO -> { enterControls(); true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                val tile = tiles.getOrNull(shownTile())
                 when {
-                    tile?.failed != null -> tile.play()
-                    catchupUrl == null -> pickerFor = active
+                    tile?.failed != null -> { tile.play(); showInfo() }
+                    catchupUrl == null -> openPicker(shownTile())
                     else -> showInfo()
                 }
                 true
             }
-            KeyEvent.KEYCODE_INFO -> { if (isTv) enterControls() else showInfo(); true }
-            else -> super.onKeyDown(keyCode, event)
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> when {
+                dial.isNotEmpty() -> { dialJob?.cancel(); dial = ""; true }
+                expanded >= 0 -> { expanded = -1; showInfo(); true }
+                else -> false // leave the player
+            }
+            else -> false
         }
     }
+
+    /** The first overlay button's action, shared by the button and the
+     *  no-focus OK fallback in controls mode. */
+    private fun primaryControlAction() {
+        exitControls()
+        if (tiles.size < 4) {
+            addTile()
+            if (pickerFor < 0) showInfo()
+        } else {
+            toggleRecord()
+            showInfo()
+        }
+    }
+
 
     // ---- the grid: every layout fills the whole display, no black waste ----
 
@@ -653,7 +880,7 @@ class LivePlayerActivity : ComponentActivity() {
                                 activate(i)
                             }
                         },
-                        onLongPress = { if (catchupUrl == null) optionsFor = i },
+                        onLongPress = { openOptions(i) },
                     )
                 }
                 .pointerInput(i, tiles.size, expanded) {
@@ -661,7 +888,7 @@ class LivePlayerActivity : ComponentActivity() {
                         onDragEnd = {
                             if (catchupUrl == null && tiles.size > 1 && expanded < 0) {
                                 // Drag onto a neighbour: swap places, both keep playing.
-                                val target = TileNav.dragTarget(tiles.size, landscape, i, dragX, dragY)
+                                val target = TileNav.dragTarget(tiles.size, landscape, i, dragX, dragY, rtl = rtl)
                                 if (target >= 0) swapTiles(i, target) else activate(i)
                             } else if (abs(dragX) > 120f && catchupUrl == null) {
                                 // One screen (or one expanded): swipe changes its channel.
@@ -678,7 +905,9 @@ class LivePlayerActivity : ComponentActivity() {
                 },
         ) {
             if (tile.isStats) {
-                StatsTile(ch, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().focusProperties { canFocus = false }) {
+                    StatsTile(ch, Modifier.fillMaxSize())
+                }
             } else {
                 AndroidView(
                     factory = { c ->
@@ -706,7 +935,9 @@ class LivePlayerActivity : ComponentActivity() {
                 ) {
                     Text(f, color = C.Paper, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    PillButton("أعد المحاولة") { tile.play() }
+                    Box(Modifier.focusProperties { canFocus = false }) {
+                        PillButton("أعد المحاولة") { tile.play(); showInfo() }
+                    }
                 }
             }
             if (tiles.size > 1 && ch != null) {
@@ -733,7 +964,7 @@ class LivePlayerActivity : ComponentActivity() {
                         Text(
                             "غيّر القناة", color = C.Ink950, style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.background(C.Gold, RoundedCornerShape(50))
-                                .clickable { activate(i); pickerIsNewTile = false; pickerFor = i }
+                                .clickable { activate(i); openPicker(i) }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -910,19 +1141,20 @@ class LivePlayerActivity : ComponentActivity() {
         val entryIndex = if (pickerIsNewTile) 0 else
             shown.indexOfFirst { it.id == lineup.getOrNull(tile.channelIndex)?.id }.takeIf { it >= 0 } ?: 0
         LaunchedEffect(tileIndex) {
-            if (!isTv || shown.isEmpty()) return@LaunchedEffect
+            if (shown.isEmpty()) return@LaunchedEffect
             // Scroll first, then ask for focus once the item is composed;
             // asking before that silently failed and left the remote nowhere.
             runCatching { listState.scrollToItem(entryIndex) }
-            repeat(4) {
+            repeat(10) {
                 if (runCatching { entry.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-                delay(60)
+                delay(80)
             }
         }
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
-                .focusProperties { canFocus = false }
-                .clickable(remember { MutableInteractionSource() }, indication = null) { closePicker(cancelled = true) },
+                .pointerInput(Unit) {
+                    detectTapGestures { closePicker(cancelled = true); showInfo() }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -1049,8 +1281,7 @@ class LivePlayerActivity : ComponentActivity() {
         val ch = lineup.getOrNull(tiles[i].channelIndex)
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
-                .focusProperties { canFocus = false }
-                .clickable(remember { MutableInteractionSource() }, indication = null) { optionsFor = -1 },
+                .pointerInput(Unit) { detectTapGestures { closeOptions() } },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -1072,7 +1303,7 @@ class LivePlayerActivity : ComponentActivity() {
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                OptionRow("غيّر قناة هذه الشاشة · بحث وتصنيفات ومفضلة", first = true) { optionsFor = -1; activate(i); pickerFor = i }
+                OptionRow("غيّر قناة هذه الشاشة · بحث وتصنيفات ومفضلة", first = true) { activate(i); openPicker(i) }
                 OptionRow(if (recording) "وقف التسجيل" else "سجّل") {
                     optionsFor = -1; activate(i); toggleRecord()
                 }
@@ -1128,18 +1359,16 @@ class LivePlayerActivity : ComponentActivity() {
                     OptionRow("أضف شاشة واختر قناتها بنفسك (${tiles.size + 1} شاشات)") { optionsFor = -1; addTile() }
                 }
               }
-                OptionRow("رجوع") { optionsFor = -1 }
+                OptionRow("رجوع") { closeOptions() }
             }
         }
     }
 
     @Composable
     private fun OptionRow(label: String, first: Boolean = false, act: () -> Unit) {
-        val entry = remember { FocusRequester() }
-        LaunchedEffect(Unit) { if (first && isTv) runCatching { entry.requestFocus() } }
         Focusable(
             act, shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.02f,
-            focusRequester = if (first) entry else null,
+            focusRequester = if (first) optionsEntry else null,
         ) { focused ->
             Text(
                 label,
@@ -1250,39 +1479,50 @@ class LivePlayerActivity : ComponentActivity() {
                         }
                     }
                     if (catchupUrl == null) {
-                        val firstButton = remember { FocusRequester() }
-                        LaunchedEffect(controlsOn) {
-                            if (controlsOn && isTv) runCatching { firstButton.requestFocus() }
-                        }
-                        if (tiles.size < 4) {
-                            PillButton("+ شاشة واختر قناتها", focusRequester = firstButton) { addTile(); showInfo() }
-                        }
-                        if (tiles.size > 1) {
-                            PillButton("شاشة وحدة") {
-                                while (tiles.size > 1) closeTile(tiles.lastIndex)
-                                expanded = -1
-                                audioPin = -1
-                                applyAudio()
+                        // The buttons take remote focus ONLY in controls mode.
+                        // Focusable while merely visible, they swallowed the
+                        // first arrow into focus search and turned OK into a
+                        // button press. canFocus is inherited by the buttons
+                        // inside; touch clicks are unaffected either way.
+                        Row(
+                            Modifier.focusProperties { canFocus = controlsOn || !isTv },
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (tiles.size < 4) {
+                                PillButton("+ شاشة واختر قناتها", focusRequester = controlsEntry) {
+                                    primaryControlAction()
+                                }
+                            }
+                            if (tiles.size > 1) {
+                                PillButton("شاشة وحدة") {
+                                    exitControls()
+                                    while (tiles.size > 1) closeTile(tiles.lastIndex)
+                                    expanded = -1
+                                    audioPin = -1
+                                    applyAudio()
+                                    showInfo()
+                                }
+                            }
+                            PillButton(
+                                if (recording) "وقف التسجيل" else "سجّل", recording,
+                                focusRequester = if (tiles.size >= 4) controlsEntry else null,
+                            ) { exitControls(); toggleRecord(); showInfo() }
+                            if (!isTv) {
+                                Box(
+                                    Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
+                                        .clickable { enterPip() },
+                                    contentAlignment = Alignment.Center,
+                                ) { Ic(Icons.Pip, 20.dp) }
                             }
                         }
-                        PillButton(
-                            if (recording) "وقف التسجيل" else "سجّل", recording,
-                            focusRequester = if (tiles.size >= 4) firstButton else null,
-                        ) { toggleRecord(); showInfo() }
-                        if (!isTv) {
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
-                                    .clickable { enterPip() },
-                                contentAlignment = Alignment.Center,
-                            ) { Ic(Icons.Pip, 20.dp) }
-                        }
                     }
-                    if (isTv && catchupUrl == null) {
+                    if ((isTv || controlsOn) && catchupUrl == null) {
                         Text(
                             when {
-                                controlsOn -> "الأسهم بين الأزرار · OK للتنفيذ · رجوع للخروج"
-                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · OK: اختر قناتها ببحث وتصنيفات · CH: تقليب · القائمة: خيارات"
-                                else -> "فوق وتحت: القنوات · تحت مرة ثانية: الأزرار · OK: كل القنوات"
+                                controlsOn -> "يمين ويسار بين الأزرار · OK للتنفيذ · فوق أو رجوع للخروج"
+                                tiles.size > 1 -> "الأسهم: الشاشة النشطة · تحت من الصف السفلي: الأزرار · OK: قنواتها · CH: تقليب · القائمة: خيارات"
+                                else -> "فوق وتحت: القنوات · يمين أو يسار: الأزرار · OK: كل القنوات · القائمة: خيارات"
                             },
                             color = C.Muted, style = MaterialTheme.typography.bodySmall,
                         )

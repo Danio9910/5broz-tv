@@ -134,15 +134,24 @@ class PlayerUi {
     var logo by mutableStateOf<String?>(null)
     /** the title's picture, for the progress line's colour */
     var art by mutableStateOf<String?>(null)
-    /** The sheet under the controls: 0 scenes, 1 in this scene, 2 about; null closed. */
-    var tabsOpen by mutableStateOf<Int?>(null)
     /** Who is in the paused frame (null: not looked yet). */
     var sceneCast by mutableStateOf<List<SceneActor>?>(null)
     var sceneBusy by mutableStateOf(false)
-    var overview by mutableStateOf<String?>(null)
-    var info by mutableStateOf<List<String>>(emptyList())
     var thumbs: Thumbs? = null
     var lastPoke = 0L
+}
+
+/**
+ * Ask for focus, and keep asking for a few frames. A single requestFocus() in a
+ * LaunchedEffect silently fails when the node is not attached yet (a panel or the
+ * controls still entering, a lazy item just scrolled in) — and on a TV that one
+ * silent failure leaves the remote with nothing focused: every press is swallowed.
+ */
+internal suspend fun FocusRequester.focusWithRetry(times: Int = 8) {
+    repeat(times) {
+        if (runCatching { requestFocus() }.getOrDefault(false)) return
+        delay(60)
+    }
 }
 
 data class SubOption(val label: String, val selected: Boolean, val select: () -> Unit)
@@ -221,8 +230,6 @@ interface PlayerActions {
     fun continueOnTv(to: com.fivebroz.android.data.Device? = null)
     /** Find the cast in the paused frame (fills ui.sceneCast). */
     fun lookInScene()
-    /** Spacing of the scenes strip for a film this long. */
-    fun sceneStep(durationMs: Long): Long
 }
 
 private fun fmt(ms: Long): String {
@@ -239,6 +246,24 @@ private fun fmt(ms: Long): String {
  */
 @Composable
 fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions) {
+    // The remote's home base: the timeline. These requesters live outside the
+    // AnimatedVisibility below so they survive it entering/leaving, and focus is
+    // (re)granted whenever the controls are showing with no window over them —
+    // first show, auto-hide then show again, and after any panel closes (closing
+    // a panel removes the focused item; without this nothing is focused and the
+    // remote goes dead while the controls sit visible, poking the auto-hide
+    // timer on every press so they never even leave).
+    val scrubFr = remember { FocusRequester() }
+    val subsFr = remember { FocusRequester() }
+    val audioFr = remember { FocusRequester() }
+    val anyPanel = ui.subsOpen || ui.syncOpen || ui.audioOpen || ui.speedOpen || ui.moreOpen ||
+        ui.episodesOpen || ui.chatOpen || ui.tvChoices.isNotEmpty()
+    LaunchedEffect(ui.visible, anyPanel) {
+        if (isTv && ui.visible && !anyPanel) {
+            a.poke()
+            scrubFr.focusWithRetry()
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -366,8 +391,6 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                 }
 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    val scrubFr = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { if (isTv) runCatching { scrubFr.requestFocus() } }
                     // Touch screens keep big centre buttons; on TV the remote's OK and arrows do it.
                     if (!isTv) {
                         Row(
@@ -405,11 +428,13 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                         VSpace(if (isTv) 12.dp else 8.dp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // Subtitles and audio: two quiet circles at the end of the timeline.
-                            CircleIcon(com.fivebroz.android.ui.Icons.Subtitles, "الترجمة") { ui.subsOpen = true }
+                            // Left/right on the timeline seeks, so up from the timeline
+                            // lands here — otherwise these two are unreachable by remote.
+                            CircleIcon(com.fivebroz.android.ui.Icons.Subtitles, "الترجمة", subsFr) { ui.subsOpen = true }
                             Spacer(Modifier.width(10.dp))
-                            CircleIcon(com.fivebroz.android.ui.Icons.Audio, "الصوت") { ui.audioOpen = true }
+                            CircleIcon(com.fivebroz.android.ui.Icons.Audio, "الصوت", audioFr) { ui.audioOpen = true }
                             Spacer(Modifier.width(16.dp))
-                            Box(Modifier.weight(1f)) { Scrubber(ui, a, scrubFr, isTv) }
+                            Box(Modifier.weight(1f)) { Scrubber(ui, a, scrubFr, isTv, upFocus = subsFr) }
                         }
                         VSpace(if (isTv) 12.dp else 8.dp)
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -421,26 +446,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                                 if (a.episodes.isNotEmpty() && !a.inParty) Pill("الحلقات") { ui.episodesOpen = true }
                                 if (a.hasNextEpisode && (!a.inParty || a.partyIsHost)) Pill("الحلقة التالية") { a.nextEpisode() }
                                 if (!a.inParty) Pill(if (ui.speed == 1f) "السرعة" else speedLabel(ui.speed)) { ui.speedOpen = true }
-                                if (!isTv) Pill("المشاهد") { ui.tabsOpen = 0 }
                                 Pill("المزيد") { ui.moreOpen = true }
-                            }
-                        }
-                        // TV: the tabs peek under everything; down on the remote reaches them
-                        if (isTv) {
-                            VSpace(6.dp)
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                    TABS.forEachIndexed { i, t ->
-                                        Focusable({ ui.tabsOpen = i }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
-                                            Text(
-                                                t,
-                                                Modifier.background(if (f) Color.White else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 6.dp),
-                                                color = if (f) Color.Black else Color.White.copy(alpha = 0.5f),
-                                                style = MaterialTheme.typography.labelLarge,
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -461,8 +467,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         // Paused: who is in this frame, quietly at the side (Prime's X-Ray, from the faces).
-        val calm = ui.visible && !ui.playing && !ui.buffering && ui.tabsOpen == null && !ui.subsOpen && !ui.audioOpen &&
-            !ui.speedOpen && !ui.moreOpen && !ui.episodesOpen && !ui.chatOpen && !ui.syncOpen
+        val calm = ui.visible && !ui.playing && !ui.buffering && !anyPanel
         LaunchedEffect(calm) { if (calm) { kotlinx.coroutines.delay(1200); a.lookInScene() } }
         AnimatedVisibility(
             calm && !ui.sceneCast.isNullOrEmpty(),
@@ -475,7 +480,6 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
                 ui.sceneCast.orEmpty().take(4).forEach { p -> ActorRow(p, if (isTv) 52.dp else 40.dp) }
             }
         }
-        if (ui.tabsOpen != null) TabsSheet(ui, a, isTv)
         PanelType {
             Box(Modifier.fillMaxSize()) {
                 if (ui.subsOpen) SubtitlePanel(ui, a, isTv)
@@ -487,7 +491,9 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         // Above the controls so it stays reachable; on TV the OK key takes it while controls are hidden.
-        if (ui.showSkipIntro && !ui.subsOpen && !ui.audioOpen && !ui.speedOpen && !ui.chatOpen) {
+        // Never composed under a window: a focusable hiding behind a panel is a place
+        // the remote can land where nothing on screen answers.
+        if (ui.showSkipIntro && !anyPanel) {
             Box(Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = if (ui.visible) 118.dp else 40.dp)) {
                 Focusable({ a.skipIntro() }, shape = RoundedCornerShape(10.dp), lift = 1.05f, ring = false) { f ->
                     Row(
@@ -505,7 +511,7 @@ fun PlayerControls(ui: PlayerUi, title: String, isTv: Boolean, a: PlayerActions)
             }
         }
         // Watch party: tap an emoji, everyone in the room sees it float up.
-        if (ui.partyCode.isNotEmpty() && ui.visible && !ui.chatOpen && !ui.subsOpen && !ui.moreOpen) {
+        if (ui.partyCode.isNotEmpty() && ui.visible && !anyPanel) {
             Row(
                 Modifier.align(Alignment.CenterEnd).padding(end = 14.dp)
                     .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(4.dp),
@@ -606,6 +612,8 @@ fun androidx.compose.foundation.layout.BoxScope.floatCard(): Modifier =
 
 @Composable
 private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.tvChoices = emptyList() } },
@@ -615,8 +623,8 @@ private fun TvChoicePanel(ui: PlayerUi, a: PlayerActions) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("أي تلفزيون؟", style = MaterialTheme.typography.titleLarge)
-            ui.tvChoices.forEach { d ->
-                Focusable({ ui.tvChoices = emptyList(); a.continueOnTv(d) }, Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), lift = 1.02f, ring = false) { f ->
+            ui.tvChoices.forEachIndexed { i, d ->
+                Focusable({ ui.tvChoices = emptyList(); a.continueOnTv(d) }, Modifier.fillMaxWidth(), RoundedCornerShape(10.dp), lift = 1.02f, ring = false, focusRequester = if (i == 0) first else null) { f ->
                     Row(
                         Modifier.fillMaxWidth().background(if (f) C.Paper else C.Ink800).padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -743,7 +751,7 @@ private fun androidx.compose.foundation.layout.BoxScope.GestureHud(icon: android
 private fun SpeedPanel(ui: PlayerUi, a: PlayerActions) {
     val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.speedOpen = false } },
@@ -805,8 +813,8 @@ private fun RoundButton(
 }
 
 @Composable
-private fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
-    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.05f, ring = false) { f ->
+private fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, fr: FocusRequester? = null, onClick: () -> Unit) {
+    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.05f, ring = false, focusRequester = fr) { f ->
         val fg = if (f) C.Ink950 else C.Paper
         Row(
             Modifier.background(if (f) C.Paper else Color.Transparent).padding(horizontal = 14.dp, vertical = 7.dp),
@@ -820,8 +828,8 @@ private fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
 }
 
 @Composable
-private fun CircleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Focusable(onClick, shape = CircleShape, lift = 1.1f, ring = false) { f ->
+private fun CircleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, fr: FocusRequester? = null, onClick: () -> Unit) {
+    Focusable(onClick, shape = CircleShape, lift = 1.1f, ring = false, focusRequester = fr) { f ->
         Box(
             Modifier.size(44.dp).background(if (f) C.Paper else Color(0x9E28282C), CircleShape)
                 .semantics { contentDescription = label },
@@ -860,7 +868,7 @@ private fun endsAt(leftMs: Long): String? {
 
 /** Gold timeline. Drag/tap on touch; on TV focus it and use ◀ ▶. */
 @Composable
-private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null, isTv: Boolean = false) {
+private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null, isTv: Boolean = false, upFocus: FocusRequester? = null) {
     var focused by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     // TV: arrows move a target with a picture of it; the jump happens once you stop pressing
@@ -905,6 +913,8 @@ private fun Scrubber(ui: PlayerUi, a: PlayerActions, fr: FocusRequester? = null,
                             true
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { a.togglePlay(); a.poke(); true }
+                        // up leaves the timeline for the subtitle/audio circles beside it
+                        Key.DirectionUp -> if (upFocus != null) { runCatching { upFocus.requestFocus() }; true } else false
                         else -> false
                     }
                 }
@@ -986,7 +996,7 @@ private fun SubtitlePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     var chosen by remember { mutableStateOf(a.subChoice) }
     var chosen2 by remember { mutableStateOf(a.secondChoice) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(lang, second) { runCatching { first.requestFocus() } }
+    LaunchedEffect(lang, second) { first.focusWithRetry() }
     androidx.compose.runtime.DisposableEffect(Unit) {
         ui.subsBack = { if (lang != null) { lang = null; true } else if (second) { second = false; true } else false }
         a.panelOpened(true)
@@ -1221,9 +1231,10 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val fr = remember { FocusRequester() }
     val (lines, now) = data
     fun hold() { heldUntil = System.currentTimeMillis() + 8000 }
+    // sideSlot hides the controls and brings them back on close; setting
+    // ui.visible here as well left them hidden for good after closing.
+    LaunchedEffect(Unit) { fr.focusWithRetry() }
     LaunchedEffect(Unit) {
-        ui.visible = false // only the film and its lines
-        runCatching { fr.requestFocus() }
         while (true) {
             kotlinx.coroutines.delay(400)
             val d = a.allLines()
@@ -1316,6 +1327,10 @@ private fun SyncByEar(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
 @Composable
 private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
     var text by remember { mutableStateOf("") }
+    // land on the first reaction; without an entry focus the remote has
+    // nothing to move from inside this panel
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.chatOpen = false } },
@@ -1352,8 +1367,8 @@ private fun ChatPanel(ui: PlayerUi, a: PlayerActions) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                REACTIONS.forEach { e ->
-                    Focusable({ a.sendChat(e) }, shape = androidx.compose.foundation.shape.CircleShape, lift = 1.2f, ring = false) {
+                REACTIONS.forEachIndexed { i, e ->
+                    Focusable({ a.sendChat(e) }, shape = androidx.compose.foundation.shape.CircleShape, lift = 1.2f, ring = false, focusRequester = if (i == 0) first else null) {
                         Text(e, Modifier.padding(6.dp), fontSize = 22.sp)
                     }
                 }
@@ -1387,7 +1402,7 @@ private fun OptionRow(o: SubOption, f: Boolean) {
 private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
     val options = remember { a.audioOptions() }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.audioOpen = false } },
@@ -1399,7 +1414,8 @@ private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
         ) {
             Text("الصوت", style = MaterialTheme.typography.titleLarge)
             VSpace(6.dp)
-            Pill(if (ui.nightMode) "✓ الوضع الليلي (يرفع الكلام ويخفّض الانفجارات)" else "الوضع الليلي (يرفع الكلام ويخفّض الانفجارات)") {
+            // with a single audio track there is no option row to land on; land here
+            Pill(if (ui.nightMode) "✓ الوضع الليلي (يرفع الكلام ويخفّض الانفجارات)" else "الوضع الليلي (يرفع الكلام ويخفّض الانفجارات)", fr = if (options.isEmpty()) first else null) {
                 a.setNightMode(!ui.nightMode)
             }
             VSpace(6.dp)
@@ -1422,7 +1438,7 @@ private fun AudioPanel(ui: PlayerUi, a: PlayerActions) {
 @Composable
 private fun MorePanel(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.moreOpen = false } },
@@ -1475,10 +1491,7 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
         // Scroll first, then ask for focus once the item is composed; asking
         // while the current episode was still off-screen silently failed.
         runCatching { listState.scrollToItem(entryIndex) }
-        repeat(4) {
-            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-            delay(60)
-        }
+        first.focusWithRetry()
     }
     Box(
         Modifier.fillMaxSize()
@@ -1545,7 +1558,6 @@ private fun SeasonChip(label: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-private val TABS = listOf("المشاهد", "في المشهد", "معلومات")
 
 @Composable
 private fun ActorRow(p: SceneActor, size: androidx.compose.ui.unit.Dp) {
@@ -1557,132 +1569,5 @@ private fun ActorRow(p: SceneActor, size: androidx.compose.ui.unit.Dp) {
             Text(p.name, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             p.character?.let { Text(it, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-    }
-}
-
-
-/** Minutes as people say them: "الدقيقة 42". */
-private fun minuteLabel(ms: Long) = "الدقيقة ${ms / 60_000}"
-
-/**
- * The sheet under the controls (Apple TV's tabs): the film's scenes as a strip you can jump
- * into, who is in the paused frame, and a few lines about the title.
- */
-@Composable
-private fun TabsSheet(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
-    val tab = ui.tabsOpen ?: return
-    // the sheet takes the place of the controls, not on top of them
-    LaunchedEffect(Unit) { ui.visible = false }
-    Box(
-        Modifier.fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { ui.tabsOpen = null } },
-    ) {
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (isTv) 20.dp else 8.dp).pane()
-                .padding(horizontal = if (isTv) 24.dp else 14.dp, vertical = if (isTv) 14.dp else 10.dp)
-                .pointerInput(Unit) { detectTapGestures { } },
-            verticalArrangement = Arrangement.spacedBy(if (isTv) 14.dp else 12.dp),
-        ) {
-            // where we are in the film
-            val dur = ui.duration.coerceAtLeast(1L)
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))) {
-                    Box(Modifier.fillMaxWidth((ui.position.toFloat() / dur).coerceIn(0f, 1f)).height(4.dp).background(Color.White, RoundedCornerShape(50)))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                TABS.forEachIndexed { i, t ->
-                    val on = i == tab
-                    Focusable({ ui.tabsOpen = i }, shape = RoundedCornerShape(50), lift = 1.04f, ring = false) { f ->
-                        Text(
-                            t,
-                            Modifier.background(if (on || f) Color.White.copy(alpha = if (on) 1f else 0.25f) else Color.Transparent, RoundedCornerShape(50))
-                                .padding(horizontal = if (isTv) 24.dp else 16.dp, vertical = if (isTv) 9.dp else 7.dp),
-                            color = if (on) Color.Black else Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = if (isTv) 140.dp else 120.dp)) {
-                when (tab) {
-                    0 -> ScenesStrip(ui, a, isTv)
-                    1 -> InSceneTab(ui, a, isTv)
-                    else -> AboutTab(ui)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScenesStrip(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
-    val dur = ui.duration
-    if (dur <= 0) return
-    val step = remember(dur) { a.sceneStep(dur) }
-    val now = remember { ui.position }
-    // the scenes every few minutes, with "now" in its place among them
-    val times = remember(dur, now) { ((step until dur step step).toList() + now).sorted().distinct() }
-    val nowIdx = times.indexOf(now)
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (nowIdx - 2).coerceAtLeast(0))
-    val nowFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { nowFr.requestFocus() } }
-    val w = if (isTv) 184.dp else 150.dp
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 10.dp)) {
-            items(times.size) { i ->
-                val t = times[i]
-                val isNow = i == nowIdx
-                LaunchedEffect(t) { if (!isNow) ui.thumbs?.request(t) }
-                val img = ui.thumbs?.let { th -> if (isNow) th.near(t, 30_000) else th.near(t, step / 2) }
-                Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Focusable({ a.seekTo(t); ui.tabsOpen = null }, shape = RoundedCornerShape(12.dp), lift = 1.1f, focusRequester = if (isNow) nowFr else null) { f ->
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF1C1D22), RoundedCornerShape(12.dp))
-                                .then(if (f || isNow) Modifier.border(if (f) 3.dp else 1.5.dp, Color.White.copy(alpha = if (f) 1f else 0.5f), RoundedCornerShape(12.dp)) else Modifier),
-                        ) {
-                            if (img != null) {
-                                androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                            }
-                        }
-                    }
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Text(
-                            if (isNow) "الحين" else minuteLabel(t),
-                            Modifier.fillMaxWidth(),
-                            color = Color.White.copy(alpha = if (isNow) 0.95f else 0.7f),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun InSceneTab(ui: PlayerUi, a: PlayerActions, isTv: Boolean) {
-    LaunchedEffect(Unit) { a.lookInScene() }
-    val cast = ui.sceneCast
-    when {
-        cast == null || ui.sceneBusy -> Text("نشوف مين في اللقطة…", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.titleSmall)
-        cast.isEmpty() -> Text(
-            if (ui.playing) "وقّف الفيلم على اللقطة اللي تبي تعرف مين فيها" else "ما عرفنا أحد في هاللقطة",
-            color = Color.White.copy(alpha = 0.6f),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        else -> Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 40.dp else 22.dp)) {
-            cast.forEach { p -> ActorRow(p, if (isTv) 72.dp else 52.dp) }
-        }
-    }
-}
-
-@Composable
-private fun AboutTab(ui: PlayerUi) {
-    Column(Modifier.widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val line = (ui.info + listOfNotNull(ui.badges)).joinToString("   ")
-        if (line.isNotBlank()) Text(line, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
-        ui.overview?.let { Text(it, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis) }
     }
 }
