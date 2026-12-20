@@ -53,7 +53,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.C
+import androidx.media3.common.C as MediaC
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -608,16 +608,16 @@ class LivePlayerActivity : ComponentActivity() {
     /** CC button: subtitles on/off on every tile, honestly when there are none. */
     private fun toggleCaptions() {
         val player = activeTile?.player ?: return
-        val hasText = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
+        val hasText = player.currentTracks.groups.any { it.type == MediaC.TRACK_TYPE_TEXT }
         if (!hasText) {
             Toast.makeText(this, "ما فيه ترجمة على هالقناة", Toast.LENGTH_SHORT).show()
             showInfo()
             return
         }
-        val turnOff = C.TRACK_TYPE_TEXT !in player.trackSelectionParameters.disabledTrackTypes
+        val turnOff = MediaC.TRACK_TYPE_TEXT !in player.trackSelectionParameters.disabledTrackTypes
         tiles.forEach { t ->
             t.player.trackSelectionParameters = t.player.trackSelectionParameters
-                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, turnOff).build()
+                .buildUpon().setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, turnOff).build()
         }
         Toast.makeText(this, if (turnOff) "الترجمة مقفلة" else "الترجمة شغالة", Toast.LENGTH_SHORT).show()
         showInfo()
