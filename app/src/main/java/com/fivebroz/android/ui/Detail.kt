@@ -1240,6 +1240,7 @@ private fun SourcesSheet(type: String, videoId: String, onClose: () -> Unit, onP
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit, onPick: (Stream) -> Unit) {
     val src = rememberSources(type, videoId)
