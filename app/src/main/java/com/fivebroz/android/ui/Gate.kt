@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +72,8 @@ fun Field(
     focusRequester: FocusRequester? = null,
     center: Boolean = true,
     light: Boolean = false,
+    label: String? = null, // outside the field, above it — the placeholder stays an example only
+    onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val isTv = LocalIsTv.current
@@ -93,8 +96,17 @@ fun Field(
         else if (sawIme) { sawIme = false; if (isTv) editing = false }
     }
     val fr = Modifier.focusRequester(req)
+    Column(modifier) {
+    if (label != null) {
+        Text(
+            label,
+            Modifier.padding(start = 4.dp, bottom = 7.dp),
+            color = if (light) Sport.InkMuted else C.Muted,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
     Box(
-        modifier
+        Modifier.fillMaxWidth()
             // Tapping anywhere on the box focuses the input and opens the keyboard.
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 editing = true
@@ -156,9 +168,11 @@ fun Field(
                 }
                 .onFocusChanged {
                     focused = it.isFocused
+                    onFocusChanged?.invoke(it.isFocused)
                     if (!it.isFocused) { editing = !isTv; keyboard?.hide() }
                 },
         )
+    }
     }
 }
 
@@ -186,15 +200,14 @@ fun GateScreen(onPass: () -> Unit) {
 
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
 
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 360.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Wordmark(52)
-            Text("اكتب رمز الدخول للمتابعة", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-            Field(code, { code = it; error = "" }, "رمز الدخول", ::submit, Modifier.fillMaxWidth(), focusRequester = fr)
+            Field(code, { code = it; error = "" }, "", ::submit, Modifier.fillMaxWidth(), focusRequester = fr, label = "رمز الدخول")
             if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
             GoldButton(if (busy) "…" else "دخول", ::submit, Modifier.fillMaxWidth(), fill = true)
         }
@@ -221,8 +234,7 @@ fun CodeDialog(title: String, onDismiss: () -> Unit, onOk: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text("اكتب رمز الدخول للمتابعة", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-            Field(code, { code = it; error = "" }, "رمز الدخول", ::submit, Modifier.fillMaxWidth(), secret = true, focusRequester = fr)
+            Field(code, { code = it; error = "" }, "", ::submit, Modifier.fillMaxWidth(), secret = true, focusRequester = fr, label = "رمز الدخول")
             if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
             GoldButton("تأكيد", ::submit, Modifier.fillMaxWidth(), fill = true)
         }
@@ -279,7 +291,7 @@ fun JoinPartyDialog(onDismiss: () -> Unit) {
             Text("اكتب الرمز الذي أرسله المضيف", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
             Field(
                 code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6); error = "" }, "ABC123", ::submit,
-                Modifier.fillMaxWidth(), plainText = true, focusRequester = fr,
+                Modifier.fillMaxWidth(), plainText = true, focusRequester = fr, label = "رمز الغرفة",
             )
             if (error.isNotEmpty()) Text(error, color = C.Danger, style = MaterialTheme.typography.bodyMedium)
             GoldButton(if (busy) "…" else "دخول", ::submit, Modifier.fillMaxWidth(), fill = true)

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fivebroz.android.R
 
@@ -105,6 +106,28 @@ val LocalIsTv = staticCompositionLocalOf { false }
 
 /** Touch device with a large screen (tablet / foldable open). */
 val LocalIsTablet = staticCompositionLocalOf { false }
+
+/**
+ * The approved 5.08 TV layer (simulation, 2026-12-21): light above all.
+ * Focus is a clear white ring plus a calm lift; a press sinks to 0.96; every
+ * TV motion eases in and out (no spring, no bounce, no tilt/sweep/shadow).
+ * Depth and sheen live in the backdrop and the posters only.
+ */
+object TvLayer {
+    /** cubic-bezier(.45, 0, .2, 1) — decelerates at both ends, exactly as simulated. */
+    val ease = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
+    const val focusMs = 220
+    const val pressMs = 160
+    const val scrollMs = 260
+    const val focusScale = 1.045f
+    const val pressScale = 0.96f
+    /** One gap between cards and rows on TV, everywhere. */
+    val cardGap = 16.dp
+    val rowPadV = 12.dp
+    /** Concentric corners: the inner radius is the outer minus the padding between them. */
+    fun innerRadius(outer: androidx.compose.ui.unit.Dp, padding: androidx.compose.ui.unit.Dp) =
+        (outer - padding).coerceAtLeast(0.dp)
+}
 
 @Composable
 fun FiveBrozTheme(content: @Composable () -> Unit) {

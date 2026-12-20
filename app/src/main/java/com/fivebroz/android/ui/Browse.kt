@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -44,6 +46,10 @@ import com.fivebroz.android.data.Browse
 import com.fivebroz.android.data.ResumeItem
 import kotlinx.coroutines.delay
 
+// Approved phone layer: ease-in-out, slow at both ends, no bounce (simulation cubic-bezier(.45,0,.2,1)).
+private val EaseInOut = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
+private fun <T> easeTween() = androidx.compose.animation.core.tween<T>(280, easing = EaseInOut)
+
 @Composable
 private fun PosterGrid(
     items: List<Preview>,
@@ -51,6 +57,7 @@ private fun PosterGrid(
     header: (@Composable () -> Unit)? = null,
     onNearEnd: (() -> Unit)? = null, // endless: asked for more as the end comes into view
     progress: ((Preview) -> Float?)? = null,
+    loading: Boolean = false, // skeleton cells in the posters' exact geometry: no layout jump on arrival
 ) {
     val w = posterWidth()
     val g = gutter()
@@ -73,6 +80,9 @@ private fun PosterGrid(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        if (loading && items.isEmpty()) {
+            items(12) { Skeleton(Modifier.width(w).aspectRatio(2f / 3f), RoundedCornerShape(10.dp)) }
+        }
         items(items, key = { it.id }) { Poster(it, w, onClick = { onOpen(it) }, progress = progress?.invoke(it)) }
     }
 }
@@ -106,8 +116,7 @@ fun MoreScreen(title: String, more: String, onOpen: (Preview) -> Unit, onBack: (
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(more) { pages.next() }
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
-        if (!pages.started) Centered("…")
-        else PosterGrid(pages.items, onOpen, header = { PageTitle(title) }, onNearEnd = { scope.launch { pages.next() } })
+        PosterGrid(pages.items, onOpen, header = { PageTitle(title) }, onNearEnd = { scope.launch { pages.next() } }, loading = !pages.started)
         if (!LocalIsTv.current) BackDot(onBack)
     }
 }
@@ -308,6 +317,9 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     // Typed or spoken on a phone that's this TV's remote.
     LaunchedEffect(RemoteSearch.text) { RemoteSearch.text?.let { q = it; RemoteSearch.text = null } }
     var showFilters by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     // a search that didn't reach the server (or timed out) says so, with a try-again, instead of
     // looking like "nothing found"
     var failed by remember { mutableStateOf(false) }
@@ -350,20 +362,47 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
     // a line it's sure about: the card alone, not a grid of guesses under it
     val items = if (typing) (if (quote?.sure == true) emptyList() else results) else if (pages.items.isEmpty()) widened?.second ?: pages.items else pages.items
 
-    PosterGrid(items, open, onNearEnd = if (typing) null else ({ scope.launch { pages.next() } }), header = {
+    Box(Modifier.fillMaxSize().then(if (LocalIsTv.current) Modifier else Modifier.imePadding())) {
+    PosterGrid(items, open, onNearEnd = if (typing) null else ({ scope.launch { pages.next() } }),
+        loading = items.isEmpty() && (searching || (!typing && !pages.started)), header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             PageTitle("بحث")
+            // Phone layer: on focus/typing the field takes the mic's room and «إلغاء» slides in.
+            // TV keeps the plain row — focus alone must never raise the keyboard or add a remote stop.
+            val searchOpen = !LocalIsTv.current && (searchFocused || q.isNotEmpty())
             Row(Modifier.fillMaxWidth().widthIn(max = 640.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(
                     q, { q = it }, "اسم فيلم، أو قل وش تبي: «فيلم يدمع ضحك»", {},
                     Modifier.weight(1f),
                     center = false,
                     arabic = true,
+                    onFocusChanged = { searchFocused = it },
                 )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = searchOpen,
+                    enter = androidx.compose.animation.expandHorizontally(easeTween(), expandFrom = Alignment.End) + androidx.compose.animation.fadeIn(easeTween()),
+                    exit = androidx.compose.animation.shrinkHorizontally(easeTween(), shrinkTowards = Alignment.End) + androidx.compose.animation.fadeOut(easeTween()),
+                ) {
+                    Focusable({ q = ""; focusManager.clearFocus(); keyboard?.hide() }, shape = RoundedCornerShape(50), lift = 1f, ring = false) {
+                        Text(
+                            "إلغاء",
+                            Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            color = C.Gold,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 if (canListen()) {
-                    Focusable(listen, shape = CircleShape, lift = 1.08f, ring = true) { f ->
-                        Box(Modifier.size(48.dp).background(if (f) C.Paper else C.Ink800, CircleShape), contentAlignment = Alignment.Center) {
-                            Ic(Icons.Mic, 22.dp, if (f) C.Ink950 else C.Paper)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !searchOpen,
+                        enter = androidx.compose.animation.expandHorizontally(easeTween(), expandFrom = Alignment.End) + androidx.compose.animation.fadeIn(easeTween()),
+                        exit = androidx.compose.animation.shrinkHorizontally(easeTween(), shrinkTowards = Alignment.End) + androidx.compose.animation.fadeOut(easeTween()),
+                    ) {
+                        Focusable(listen, shape = CircleShape, lift = 1.08f, ring = true) { f ->
+                            Box(Modifier.size(48.dp).background(if (f) C.Paper else C.Ink800, CircleShape), contentAlignment = Alignment.Center) {
+                                Ic(Icons.Mic, 22.dp, if (f) C.Ink950 else C.Paper)
+                            }
                         }
                     }
                 }
@@ -430,6 +469,7 @@ fun SearchScreen(onOpen: (Preview) -> Unit) {
             }
         }
     })
+    }
     if (showFilters) {
         FilterPanel(
             title = "الفلاتر",
@@ -505,7 +545,7 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
     var showFilters by remember { mutableStateOf(false) }
 
     val s = saved
-    if (s == null) return Centered("…")
+    if (s == null) return PosterGrid(emptyList(), onOpen, header = { PageTitle("قائمتي") }, loading = true)
     if (s.isEmpty() && resume.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyArt("قائمتك فاضية", "اضغط «+ قائمتي» في صفحة أي فيلم أو مسلسل، ويطلع هنا.")
@@ -551,6 +591,7 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
 
     // phones: the latest one opens the page as a wide card with its picture and name; the rest are posters
     val lead = if (!LocalIsTv.current) shown.firstOrNull() else null
+    Box(Modifier.fillMaxSize().then(if (LocalIsTv.current) Modifier else Modifier.imePadding())) {
     PosterGrid(if (lead != null) shown.drop(1) else shown, onOpen, progress = if (tab == "watching") ({ p -> prog[p.id] }) else null, header = {
         Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             PageTitle("قائمتي")
@@ -588,6 +629,7 @@ fun LibraryScreen(onOpen: (Preview) -> Unit) {
             }
         }
     })
+    }
     if (showFilters) {
         FilterPanel(
             title = if (tab == "saved") "فلترة قائمتي" else "فلترة تابع المشاهدة",
@@ -750,7 +792,7 @@ fun GenreScreen(id: String, name: String, onOpen: (Preview) -> Unit, onBack: () 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(id) { pages.next() }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(C.Ink950)) {
-        if (!pages.started) Centered("…") else PosterGrid(pages.items, onOpen, header = { PageTitle(name) }, onNearEnd = { scope.launch { pages.next() } })
+        PosterGrid(pages.items, onOpen, header = { PageTitle(name) }, onNearEnd = { scope.launch { pages.next() } }, loading = !pages.started)
         if (!LocalIsTv.current) {
             Focusable(onBack, Modifier.statusBarsPadding().padding(12.dp), shape = androidx.compose.foundation.shape.CircleShape, lift = 1f, ring = false) {
                 androidx.compose.foundation.layout.Box(Modifier.padding(8.dp)) { Ic(Icons.Back, 20.dp) }

@@ -49,6 +49,20 @@ private fun Choice(label: String, on: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun Section(title: String, hint: String? = null, content: @Composable () -> Unit) {
+    if (LocalIsTv.current) {
+        // Grouped in one card, no divider lines (approved TV layer). The 18dp
+        // padding also leaves room for a focused chip's ring and lift.
+        Column(
+            Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(vertical = 6.dp)
+                .background(C.Ink900, RoundedCornerShape(18.dp)).padding(18.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            hint?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.bodyMedium) }
+            VSpace(12.dp)
+            content()
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         hint?.let { Text(it, color = C.Muted, style = MaterialTheme.typography.bodyMedium) }
@@ -96,7 +110,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
                 VSpace(8.dp)
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
-                    Choice("أسود كامل (لشاشات OLED)", Prefs.amoled) { Prefs.amoled = !Prefs.amoled; Look.load(); changed() }
+                    Choice("أسود OLED", Prefs.amoled) { Prefs.amoled = !Prefs.amoled; Look.load(); changed() }
                     Choice("بطاقات طولية", Prefs.cardStyle == "poster") { Prefs.cardStyle = "poster"; changed() }
                     Choice("بطاقات عرضية", Prefs.cardStyle == "wide") { Prefs.cardStyle = "wide"; changed() }
                 }
@@ -124,7 +138,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
             ) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
-                    Choice("تنبيهات مبارياتي وفريقي المفضل", Prefs.footballAlerts) {
+                    Choice("تنبيهات مبارياتي", Prefs.footballAlerts) {
                         Prefs.footballAlerts = !Prefs.footballAlerts
                         if (Prefs.footballAlerts) {
                             com.fivebroz.android.Notify.askWhenUseful(ctx)
@@ -171,7 +185,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 val titles = lastRowTitles.sortedBy { t -> order.indexOf(t).let { if (it < 0) Int.MAX_VALUE else it } }
                 titles.forEachIndexed { i, t ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t, Modifier.weight(1f), color = if (t in hidden) C.Muted else C.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t, Modifier.weight(1f), color = if (t in hidden) C.Muted else C.Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Choice(if (t in hidden) "مخفي" else "ظاهر", t !in hidden) {
                             Prefs.hiddenRows = if (t in hidden) hidden - t else hidden + t
                             changed()
@@ -192,8 +206,8 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
 
             Section("التشغيل") {
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
-                    Choice("يبدأ أسرع مصدر تلقائياً", Prefs.streamMode == "auto") { Prefs.streamMode = "auto"; changed() }
-                    Choice("أختار المصدر بنفسي دائماً", Prefs.streamMode == "manual") { Prefs.streamMode = "manual"; changed() }
+                    Choice("أسرع مصدر تلقائياً", Prefs.streamMode == "auto") { Prefs.streamMode = "auto"; changed() }
+                    Choice("أختار المصدر بنفسي", Prefs.streamMode == "manual") { Prefs.streamMode = "manual"; changed() }
                     Choice("الوضع الليلي للصوت", Prefs.nightMode) { Prefs.nightMode = !Prefs.nightMode; changed() }
                     if (tv) {
                         Choice("مطابقة معدّل الإطارات", Prefs.matchFrameRate) { Prefs.matchFrameRate = !Prefs.matchFrameRate; changed() }
@@ -208,7 +222,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 else {
                     Text("مربوط بـ " + android.net.Uri.parse(lg.server).host.orEmpty(), color = C.Paper)
                     VSpace(10.dp)
-                    GoldButton("افصل الاشتراك من هالجهاز", { com.fivebroz.android.data.Live.forget(); changed() }, filled = false)
+                    GoldButton("افصل الاشتراك", { com.fivebroz.android.data.Live.forget(); changed() }, filled = false)
                 }
             }
             Section("الترجمة", "اللغة اللي تختارها تشتغل مع كل فيلم ومسلسل. لو غيّرتها وقت المشاهدة تتغيّر لهالفيلم بس. وإذا ما توفرت، تطلع لك رسالة على الشاشة.") {
@@ -217,7 +231,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                         Choice(l, Prefs.subLang == v) { Prefs.subLang = v; changed() }
                     }
                 }
-                VSpace(14.dp)
+                VSpace(12.dp)
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
                     Choice("أبيض", Prefs.subColor == "white") { Prefs.subColor = "white"; changed() }
                     Choice("أصفر", Prefs.subColor == "yellow") { Prefs.subColor = "yellow"; changed() }
@@ -232,9 +246,9 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 }
             }
 
-            Section("الحلقات") {
+            Section("الحلقات", "صور الحلقات غير المشاهدة، بدون حرق.") {
                 FlowRow(horizontalArrangement = gap, verticalArrangement = gap) {
-                    Choice("إخفاء صور الحلقات غير المشاهدة (بدون حرق)", Prefs.spoilerBlur) { Prefs.spoilerBlur = !Prefs.spoilerBlur; changed() }
+                    Choice("إخفاء صور الحلقات", Prefs.spoilerBlur) { Prefs.spoilerBlur = !Prefs.spoilerBlur; changed() }
                 }
             }
 
@@ -285,8 +299,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                                 when {
                                     e == null -> "ما فحصناه بعد على هالجهاز."
                                     else -> {
-                                        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-                                        "آخر فحص ${fmt.format(java.util.Date(e.at))}" +
+                                        "آخر فحص ${humanWhen(e.at)}" +
                                             (if (e.ms >= 0) " · أخذ ${e.ms}ms" else "") +
                                             (if (e.detail.isNotBlank()) " — ${e.detail}" else "")
                                     }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +41,25 @@ import androidx.compose.ui.window.Dialog
 import com.fivebroz.android.data.Db
 import com.fivebroz.android.data.Preview
 import kotlinx.coroutines.launch
+
+// Approved phone layer: ease-in-out, slow at both ends, no bounce (simulation cubic-bezier(.45,0,.2,1)).
+private val EaseInOut = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
+
+/**
+ * Quiet reveal for menus: fade + a short 14dp rise, ease-in-out. Alpha/translation only,
+ * read in the draw phase, so a weak TV pays nothing per frame beyond the layer itself.
+ */
+@Composable
+private fun Modifier.reveal(): Modifier {
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, androidx.compose.animation.core.tween(280, easing = EaseInOut)) }
+    return this.then(
+        Modifier.graphicsLayer {
+            alpha = a.value
+            translationY = (1f - a.value) * 14.dp.toPx()
+        },
+    )
+}
 
 /** Screens re-read their data when an item menu changed it. */
 object ItemEvents {
@@ -60,8 +80,9 @@ fun ToastHost(modifier: Modifier = Modifier) {
     }
     androidx.compose.animation.AnimatedVisibility(
         msg != null, modifier,
-        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
-        exit = androidx.compose.animation.fadeOut(),
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280, easing = EaseInOut)) +
+            androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(280, easing = EaseInOut)) { it / 2 },
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(280, easing = EaseInOut)),
     ) {
         Text(
             msg ?: "",
@@ -95,7 +116,7 @@ private fun ItemMenu(item: Preview, onOpen: (Preview) -> Unit, onDismiss: () -> 
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
 
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+        Column(Modifier.fillMaxWidth().reveal().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(C.Ink800)) {
                     Img(item.poster, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -189,7 +210,7 @@ data class SheetItem(val icon: androidx.compose.ui.graphics.vector.ImageVector, 
 @Composable
 fun ActionSheet(title: String, items: List<SheetItem>, onDismiss: () -> Unit) {
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+        Column(Modifier.fillMaxWidth().reveal().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
             val first = remember { FocusRequester() }
@@ -228,7 +249,7 @@ fun EpisodeSheet(title: String, overview: String?, watched: Boolean, items: List
     var showDesc by remember { mutableStateOf(watched) }
     val body: @Composable () -> Unit = {
         androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp),
+            Modifier.fillMaxWidth().reveal().freshOkOnly().padding(horizontal = 20.dp).padding(bottom = 18.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!overview.isNullOrBlank()) {

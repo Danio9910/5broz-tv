@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -685,7 +686,7 @@ private fun TvHome(
         if (!st.hasFocus) return@onFocusChanged
         scrollJob?.cancel()
         scrollJob = scope.launch {
-            val ease = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            val ease = tween<Float>(TvLayer.scrollMs, easing = TvLayer.ease)
             // the first row: back to the very top (any notice above it shows again)
             val firstKey = if (resume.isNotEmpty()) "resume" else if (home.top10.isNotEmpty()) "top10" else "row0"
             if (key == firstKey || (key == "onthisday" && resume.isEmpty())) {
@@ -767,7 +768,12 @@ private fun TvHome(
                         item("resume") {
                             Box(rowFocus("resume")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                                 WarmResume(resume.firstOrNull())
-                                TvWideRow("كمّل", resumeCards, resumeProgress, { p -> resumeById[p.id]?.let { resumePlay(ctx, it) } }, g, fr, episodes = resumeEpisodes) { p ->
+                                TvWideRow("كمّل", resumeCards, resumeProgress, { p -> resumeById[p.id]?.let { resumePlay(ctx, it) } }, g, fr, episodes = resumeEpisodes, subtitles = resume.map { r ->
+                                    listOfNotNull(
+                                        episodeTag(r.videoId),
+                                        r.leftSec.takeIf { it >= 60 }?.let { com.fivebroz.android.player.leftInWords(it * 1000L) },
+                                    ).joinToString(" · ").ifBlank { null }
+                                }) { p ->
                                     focusedState.value = p
                                     // The card the remote rests on is the likely next play: get its sources
                                     // ready — but debounced: passing over cards warms nothing, and moving
@@ -830,19 +836,30 @@ private fun TvPosterRow(
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     val list = rememberEndless(items, more, state)
     val wideCards = Prefs.cardStyle == "wide"
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = TvLayer.rowPadV)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
             state = state,
-            contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 18.dp),
+            contentPadding = PaddingValues(horizontal = g, vertical = TvLayer.rowPadV),
+            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else TvLayer.cardGap),
         ) {
             itemsIndexed(list, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
-                    if (ranked) RankedPoster(i + 1, it, w, { onOpen(it) }) { onFocusItem(it) }
+                    if (ranked) Column(Modifier.width(w * (if (i + 1 >= 10) 1.62f else 1.48f))) {
+                        RankedPoster(i + 1, it, w, { onOpen(it) }) { onFocusItem(it) }
+                        VSpace(6.dp)
+                        Text(
+                            it.name,
+                            Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 2.dp),
+                            color = C.Paper,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     else if (Prefs.cardStyle == "wide") WideCard(it, w * 1.9f, { onOpen(it) }, onFocus = { onFocusItem(it) })
-                    else Poster(it, w, { onOpen(it) }, onFocus = { onFocusItem(it) })
+                    else Poster(it, w, { onOpen(it) }, onFocus = { onFocusItem(it) }, titleBelow = true)
                 }
             }
             if (more != null) item("all") { SeeAllCard(if (wideCards) w * 1.9f else w, wideCards) { LocalSeeAll.value?.invoke(title, more) } }
@@ -860,21 +877,22 @@ private fun TvWideRow(
     firstFocus: FocusRequester?,
     more: String? = null,
     episodes: List<String?> = emptyList(),
+    subtitles: List<String?> = emptyList(),
     onFocusItem: (Preview) -> Unit,
 ) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     val list = rememberEndless(items, more, state)
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = TvLayer.rowPadV)) {
         SectionTitle(title, Modifier.padding(horizontal = g, vertical = 4.dp))
         LazyRow(
             state = state,
-            contentPadding = PaddingValues(horizontal = g, vertical = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(horizontal = g, vertical = TvLayer.rowPadV),
+            horizontalArrangement = Arrangement.spacedBy(TvLayer.cardGap),
         ) {
             itemsIndexed(list, key = { i, it -> "${it.id}#$i" }) { i, it ->
                 val mod = if (i == 0 && firstFocus != null) Modifier.focusRequesterSafe(firstFocus) else Modifier
                 Box(mod) {
-                    WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), onFocus = { onFocusItem(it) }, episodeId = episodes.getOrNull(i))
+                    WideCard(it, 264.dp, { onOpen(it) }, progress = progress.getOrNull(i), subtitle = subtitles.getOrNull(i), onFocus = { onFocusItem(it) }, episodeId = episodes.getOrNull(i))
                 }
             }
             if (more != null) item("all") { SeeAllCard(264.dp, true) { LocalSeeAll.value?.invoke(title, more) } }
@@ -951,9 +969,9 @@ private fun TvRecsRow(g: Dp, onOpen: (Preview) -> Unit, onFocusItem: (Preview) -
     val recs = MemberRecs.items
     if (recs.isEmpty()) return
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = TvLayer.rowPadV)) {
         SectionTitle("ترشيحات الأعضاء", Modifier.padding(horizontal = g, vertical = 4.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = g, vertical = TvLayer.rowPadV), horizontalArrangement = Arrangement.spacedBy(TvLayer.cardGap)) {
             items(recs, key = { it.id }) { r ->
                 WideCard(r.item, 264.dp, { onOpen(r.item) }, subtitle = recLine(r), onFocus = { onFocusItem(r.item) }, onLongPress = {
                     MemberRecs.items = MemberRecs.items - r
@@ -1067,8 +1085,8 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
     if (tv) {
         Box(Modifier.padding(horizontal = g)) {
             Row(
-                Modifier.noSideEntry().glass(RoundedCornerShape(50)).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.noSideEntry().background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(50)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 shownTabs().forEach { (key, name) ->
                     val on = key == tab

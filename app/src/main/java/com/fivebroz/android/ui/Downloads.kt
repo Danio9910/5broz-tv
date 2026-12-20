@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,9 @@ import com.fivebroz.android.player.DownloadService
 import com.fivebroz.android.player.PlayArgs
 import com.fivebroz.android.player.PlayerActivity
 import kotlinx.coroutines.delay
+
+// Approved phone layer: ease-in-out, slow at both ends, no bounce (simulation cubic-bezier(.45,0,.2,1)).
+private val EaseInOut = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
 
 /** What's kept on this device for watching without internet. */
 /** Season of a series episode id ("tt…:2:5" → 2), or null for a film. */
@@ -203,9 +205,7 @@ private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean
                 "waiting" -> Text("بالدور" + if (eta > 0) " · يخلص تقريباً بعد ${leftText(eta).removePrefix("باقي ")}" else "", color = C.Muted, style = MaterialTheme.typography.labelLarge)
                 "finding" -> Text("نختار أفضل نسخة…", color = C.Muted, style = MaterialTheme.typography.labelLarge)
                 else -> {
-                    LinearProgressIndicator(progress = { d.progress }, modifier = Modifier.fillMaxWidth().height(3.dp), color = C.Gold, trackColor = C.Ink700)
-                    VSpace(4.dp)
-                    Text("${(d.progress * 100).toInt()}٪ · ${size(d.bytes)} من ${size(d.total)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
+                    Text("${size(d.bytes)} من ${size(d.total)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
                     if (d.speed > 0 && d.total > 0) Text(
                         "${speedText(d.speed)} · ${leftText((d.total - d.bytes).coerceAtLeast(0) / d.speed)}",
                         color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium,
@@ -213,21 +213,74 @@ private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean
                 }
             }
         }
-        if (done) {
-            GoldButton("شغّل", { PlayerActivity.start(ctx, PlayArgs(d.type, d.metaId, d.name, d.poster, d.videoId, d.label)) }, icon = Icons.Play)
-        } else {
+        if (!done) {
             // order in the queue: earlier or later
             Column {
                 if (!first) RowIcon(Icons.Up, "قدّمه") { Offline.move(ctx, d.videoId, up = true); changed() }
                 if (!last) RowIcon(Icons.Down, "أخّره") { Offline.move(ctx, d.videoId, up = false); changed() }
             }
+        }
+        DownloadButton(d) {
             val moving = d.status in listOf("waiting", "finding", "downloading")
-            RowIcon(if (moving) Icons.Pause else Icons.Play, if (moving) "وقّف" else "كمّل") {
-                if (moving) DownloadService.pause(ctx, d.videoId) else DownloadService.resume(ctx, d.videoId)
-                changed()
+            when {
+                done -> PlayerActivity.start(ctx, PlayArgs(d.type, d.metaId, d.name, d.poster, d.videoId, d.label))
+                moving -> { DownloadService.pause(ctx, d.videoId); changed() }
+                else -> { DownloadService.resume(ctx, d.videoId); changed() }
             }
         }
         RowIcon(Icons.Trash, "احذف") { DownloadService.cancel(ctx, d.videoId); changed() }
+    }
+}
+
+/**
+ * The download/play button becomes its own progress: a fill inside the pill plus the percent,
+ * easing between the 1.5s polls. Done turns it into «شغّل»; tapping while moving pauses,
+ * tapping while paused/failed resumes — the same actions the old icon had.
+ */
+@Composable
+private fun DownloadButton(d: OfflineItem, onClick: () -> Unit) {
+    val done = d.status == "done"
+    val moving = d.status in listOf("waiting", "finding", "downloading")
+    val frac by androidx.compose.animation.core.animateFloatAsState(
+        if (done) 1f else d.progress.coerceIn(0f, 1f),
+        androidx.compose.animation.core.tween(280, easing = EaseInOut),
+        label = "dlFill",
+    )
+    val pct = (d.progress * 100).toInt()
+    val (icon, text, desc) = when {
+        done -> Triple(Icons.Play, "شغّل", "شغّل")
+        d.status == "downloading" -> Triple(Icons.Pause, "$pct٪", "وقّف — نزل $pct٪")
+        d.status == "waiting" -> Triple(Icons.Pause, "بالدور", "وقّف — بالدور")
+        d.status == "finding" -> Triple(Icons.Pause, "يجهّز", "وقّف — نختار أفضل نسخة")
+        d.status == "paused" -> Triple(Icons.Play, if (pct > 0) "$pct٪" else "كمّل", "كمّل التنزيل")
+        d.status == "failed" -> Triple(Icons.Play, "إعادة", "حاول مرة ثانية")
+        d.status == "nowifi" -> Triple(Icons.Play, "واي فاي", "ينتظر الواي فاي — كمّل")
+        d.status == "nospace" -> Triple(Icons.Play, "مساحة", "المساحة خلصت — حاول مرة ثانية")
+        else -> Triple(Icons.Play, "$pct٪", "كمّل التنزيل")
+    }
+    Focusable(onClick, shape = RoundedCornerShape(50), lift = 1.03f, ring = false) { f ->
+        Box(
+            Modifier
+                .size(width = 88.dp, height = 40.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (done || f) C.Paper else C.Ink800)
+                .semantics { contentDescription = desc },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!done && frac > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth(frac)
+                        .fillMaxHeight()
+                        .background(C.Gold.copy(alpha = 0.38f)),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Ic(icon, 16.dp, if (done || f) C.Ink950 else C.Paper)
+                Text(text, color = if (done || f) C.Ink950 else C.Paper, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
     }
 }
 

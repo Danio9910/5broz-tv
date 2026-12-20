@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,8 +60,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.fivebroz.android.data.Prefs
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -88,9 +87,6 @@ import coil.request.ImageRequest
 import com.fivebroz.android.data.Preview
 import com.fivebroz.android.data.Profile
 
-/** Which way the remote last moved (+1 left, -1 right, 0 up/down): the next card tilts in from there. */
-object Dpad { var dir = 0f }
-
 /**
  * A page's top bar on TV: reachable with up/down, never by a side press from the rows below
  * (that would jump out of the row instead of reaching the side menu).
@@ -107,8 +103,12 @@ fun Modifier.noSideEntry(): Modifier = this
 
 /**
  * The one interactive surface used everywhere.
- *  - TV: the focused item lifts and gets a soft gold ring + glow.
- *  - Touch: a press sinks slightly with a light haptic tick.
+ *  - TV (approved 5.08 layer): EVERY focusable gets a clear white ring — a dark
+ *    hairline inside a white band, so it reads on white buttons and on posters
+ *    alike — plus a calm lift (at most 1.045) and a quiet sink to 0.96 while OK
+ *    is held. Motion eases in and out; no tilt, sweep, shadow or glow, so a weak
+ *    TV pays only for one scale and two outline strokes on the focused item.
+ *  - Touch: a press sinks slightly with a light haptic tick, as before.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -125,97 +125,73 @@ fun Focusable(
 ) {
     var focused by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val touchPressed by source.collectIsPressedAsState()
+    // The remote's OK held down: tracked from the key itself, so the sink shows
+    // even where clickable's own press interaction doesn't fire for a D-pad.
+    var keyPressed by remember { mutableStateOf(false) }
+    val pressed = touchPressed || keyPressed
     val haptic = LocalHapticFeedback.current
     val view = androidx.compose.ui.platform.LocalView.current
     val tv = LocalIsTv.current
     val target = when {
-        pressed -> 0.96f
-        // TV: a small lift only — the clear white frame (below) carries the focus
-        focused -> if (tv) lift.coerceAtMost(1.04f) else lift
+        pressed -> TvLayer.pressScale
+        // TV: a small lift only — the clear white ring (below) carries the focus.
+        // lift = 1 rows stay put when focused, but still sink when pressed.
+        focused -> if (tv) lift.coerceAtMost(TvLayer.focusScale) else lift
         else -> 1f
     }
     // Read while drawing (graphicsLayer below), so the lift animation never recomposes the card.
-    val s = animateFloatAsState(target, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lift")
+    // TV: ease-in-out tween, never a spring. Phone keeps its spring.
+    val s = animateFloatAsState(
+        target,
+        if (tv) tween(if (pressed) TvLayer.pressMs else TvLayer.focusMs, easing = TvLayer.ease)
+        else spring(dampingRatio = 0.7f, stiffness = 500f),
+        label = "lift",
+    )
     val fr = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
     // where this card sits on screen, so a player opened from it can grow out of it
     val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-    val showRing = focused && ring
-    // On a weak TV no card pays for the Apple-TV sweep/tilt/shadow/gradient on every
-    // remote step (football rows/chips with lift=1 already didn't; posters, wide cards
-    // and genre tiles now don't either). A clear white outline + a small lift is the
-    // whole TV focus treatment. Phone keeps the rich treatment untouched.
-    val plainTv = tv
-    // Apple TV feel: the card that takes focus swings in from the side the remote moved, a band of
-    // light passes over it once, and it rises on a soft shadow. All read while drawing.
-    val sweep = remember { androidx.compose.animation.core.Animatable(1f) }
-    val tilt = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(showRing) {
-        if (showRing && tv && !plainTv) {
-            launch { sweep.snapTo(0f); sweep.animateTo(1f, tween(750)) }
-            tilt.snapTo(Dpad.dir * 7f)
-            tilt.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 180f))
-        }
-    }
+    // On TV the ring is not optional: buttons/chips that invert their colours
+    // (ring = false) still need a visible edge from across the room — a white
+    // button on a dark page otherwise looks identical focused or not.
+    val showRing = focused && (ring || tv)
     Box(
         modifier
+            .zIndex(if (focused) 1f else 0f) // the lifted card draws over its neighbours, never under
             .onGloballyPositioned { place[0] = it }
             .onPreviewKeyEvent { e ->
-                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) when (e.nativeKeyEvent.keyCode) {
-                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> Dpad.dir = 1f
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> Dpad.dir = -1f
-                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> Dpad.dir = 0f
+                val k = e.nativeKeyEvent.keyCode
+                if (k == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    k == android.view.KeyEvent.KEYCODE_ENTER ||
+                    k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                ) {
+                    keyPressed = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
                 }
                 false
             }
             .graphicsLayer {
-                // small lift on TV cards that ask for one (lift>1); lift=1 rows stay put, as before
-                if (!plainTv || lift > 1f) {
-                    scaleX = s.value
-                    scaleY = s.value
-                }
-                if (!plainTv) {
-                    rotationY = tilt.value
-                    cameraDistance = 14f * density
-                }
-                if (showRing && tv && !plainTv) {
-                    this.shape = shape
-                    shadowElevation = 22.dp.toPx() * ((s.value - 1f) / (lift - 1f).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-                    ambientShadowColor = Color.Black
-                    spotShadowColor = Color.Black
-                } else {
-                    shadowElevation = 0f
-                }
+                scaleX = s.value
+                scaleY = s.value
             }
             .then(fr)
             .onFocusChanged {
                 // a soft tick as the remote moves (follows the TV's own sound setting)
                 if (tv && it.isFocused && !focused) view.playSoundEffect(android.view.SoundEffectConstants.NAVIGATION_DOWN)
                 focused = it.isFocused
+                if (!it.isFocused) keyPressed = false
                 if (it.isFocused) onFocus?.invoke()
             }
             .clip(shape)
-            // focus: a soft top light, one band of light passing over the card, and (TV) a white edge
+            // focus: (phone) a soft top light; (TV) the double ring — white band
+            // with a dark hairline at the very edge, as simulated.
             .drawWithContent {
                 drawContent()
                 if (showRing) {
-                    if (!plainTv) drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
-                    // TV: a clear white edge, so you always see where the remote is from across the room
-                    if (tv) drawOutline(
-                        shape.createOutline(size, layoutDirection, this),
-                        Color.White,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()),
-                    )
-                    val t = sweep.value
-                    if (!plainTv && t < 1f) {
-                        val x = (-0.7f + 2.1f * t) * size.width
-                        drawRect(
-                            Brush.linearGradient(
-                                0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.26f), 1f to Color.Transparent,
-                                start = androidx.compose.ui.geometry.Offset(x, 0f),
-                                end = androidx.compose.ui.geometry.Offset(x + size.width * 0.55f, size.height),
-                            ),
-                        )
+                    if (!tv) drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.5f to Color.Transparent))
+                    if (tv) {
+                        val outline = shape.createOutline(size, layoutDirection, this)
+                        drawOutline(outline, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx()))
+                        drawOutline(outline, Color(0xFF0B0C0D), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                     }
                 }
             }
@@ -267,7 +243,8 @@ fun GoldButton(
 ) {
     // Primary actions are solid white (the way premium players do it); gold is
     // kept for accents only. Secondary actions are frosted glass.
-    Focusable(onClick, modifier, RoundedCornerShape(10.dp), lift = 1.05f, focusRequester = focusRequester, ring = false) { f ->
+    // TV: a pill, as simulated; the white ring now marks it when focused.
+    Focusable(onClick, modifier, if (LocalIsTv.current) RoundedCornerShape(50) else RoundedCornerShape(10.dp), lift = 1.05f, focusRequester = focusRequester, ring = false) { f ->
         val bg = when {
             filled -> if (f || !LocalIsTv.current) C.Paper else C.Paper.copy(alpha = 0.88f)
             f -> C.Paper
@@ -333,8 +310,8 @@ fun SkeletonRows(gutter: Dp, rows: Int = 3) {
         repeat(rows) {
             Skeleton(Modifier.padding(horizontal = gutter).size(140.dp, 16.dp))
             Row(
-                Modifier.padding(start = gutter, top = 12.dp, bottom = 26.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.padding(start = gutter, top = 12.dp, bottom = if (LocalIsTv.current) 18.dp else 26.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (LocalIsTv.current) TvLayer.cardGap else 10.dp),
             ) {
                 repeat(6) { Skeleton(Modifier.width(w).aspectRatio(2f / 3f)) }
             }
@@ -349,30 +326,79 @@ fun Poster(
     onClick: () -> Unit,
     progress: Float? = null,
     onFocus: (() -> Unit)? = null,
+    // TV rows: one card — the 2:3 poster and its name under it, lifting and
+    // ringing together (the simulated card). Off elsewhere, so grids and the
+    // phone keep the poster-only form they already have.
+    titleBelow: Boolean = false,
 ) {
     val menu = LocalItemMenu.current
     val inst = remember { java.util.UUID.randomUUID().toString() }
+    if (!titleBelow) {
+        Focusable(
+            { Shared.opened = inst; Shared.openedAt = System.currentTimeMillis(); onClick() },
+            Modifier.width(width).aspectRatio(2f / 3f).sharedArt(inst.takeIf { Shared.opened == it }),
+            RoundedCornerShape(if (Prefs.profileKids) 20.dp else 10.dp),
+            onFocus = onFocus,
+            onLongClick = menu?.let { m -> { m(item) } },
+        ) { PosterArt(item, progress) }
+        return
+    }
+    // Concentric corners: card 14dp, padding 6dp, poster 14 - 6 = 8dp.
+    val cardShape = RoundedCornerShape(14.dp)
     Focusable(
         { Shared.opened = inst; Shared.openedAt = System.currentTimeMillis(); onClick() },
-        Modifier.width(width).aspectRatio(2f / 3f).sharedArt(inst.takeIf { Shared.opened == it }),
-        RoundedCornerShape(if (Prefs.profileKids) 20.dp else 10.dp),
+        Modifier.width(width),
+        cardShape,
         onFocus = onFocus,
         onLongClick = menu?.let { m -> { m(item) } },
-    ) {
-        Box(Modifier.fillMaxSize().background(C.Ink800)) {
-            if (item.poster != null) {
-                Img(item.poster.replace("/w500/", "/w342/"), Modifier.fillMaxSize(), item.name, fade = false)
-            } else {
+    ) { f ->
+        Column(
+            Modifier.background(if (f) C.Paper else C.Ink900).padding(6.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).sharedArt(inst.takeIf { Shared.opened == it }).clip(RoundedCornerShape(TvLayer.innerRadius(14.dp, 6.dp)))) {
+                PosterArt(item, progress)
+            }
+            VSpace(6.dp)
+            // The name wraps over two lines in a fixed two-line slot: cards in a
+            // row stay level, names never overlap the row below, and no letter
+            // is half-cut (a longer name ends in … on the second line).
+            Text(
+                item.name,
+                Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 2.dp),
+                color = if (f) C.Ink950 else C.Paper,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            item.year?.takeIf { it.isNotBlank() }?.let { y ->
                 Text(
-                    item.name,
-                    modifier = Modifier.align(Alignment.Center).padding(10.dp),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
+                    y,
+                    Modifier.padding(horizontal = 2.dp),
+                    color = if (f) C.Ink950.copy(alpha = 0.66f) else C.Muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
                 )
             }
-            if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
-            item.badge?.let { Badge(it, Modifier.align(Alignment.TopStart)) }
         }
+    }
+}
+
+/** The poster's picture itself (2:3 crop everywhere), with its badge and progress. */
+@Composable
+private fun PosterArt(item: Preview, progress: Float?) {
+    Box(Modifier.fillMaxSize().background(C.Ink800)) {
+        if (item.poster != null) {
+            Img(item.poster.replace("/w500/", "/w342/"), Modifier.fillMaxSize(), item.name, fade = false)
+        } else {
+            Text(
+                item.name,
+                modifier = Modifier.align(Alignment.Center).padding(10.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+        item.badge?.let { Badge(it, Modifier.align(Alignment.TopStart)) }
     }
 }
 
@@ -381,7 +407,7 @@ fun Poster(
 fun Badge(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.padding(6.dp).background(if (text == "قريباً") C.Ink950.copy(alpha = 0.8f) else C.Gold, RoundedCornerShape(5.dp))
+        modifier.padding(6.dp).background(if (text == "قريباً") C.Ink950.copy(alpha = 0.8f) else C.Gold, RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
         color = if (text == "قريباً") C.Paper else C.Ink950,
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
@@ -576,7 +602,8 @@ fun PosterRow(
 ) {
     if (items.isEmpty()) return
     val w = posterWidth()
-    Column(Modifier.fillMaxWidth().padding(bottom = if (LocalIsTv.current) 18.dp else 22.dp)) {
+    val tv = LocalIsTv.current
+    Column(Modifier.fillMaxWidth().padding(bottom = if (tv) TvLayer.rowPadV else 22.dp)) {
         if (more != null && !LocalIsTv.current) {
             // phones: the whole row is a tap away from its title line
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(end = gutter), verticalAlignment = Alignment.CenterVertically) {
@@ -601,14 +628,14 @@ fun PosterRow(
             state = rowState,
             // a swipe lands on a whole card, like Netflix (no half-cut card at the edge)
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(rowState),
-            contentPadding = PaddingValues(horizontal = gutter, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else 10.dp),
+            contentPadding = PaddingValues(horizontal = gutter, vertical = if (tv) TvLayer.rowPadV else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ranked) 4.dp else if (tv) TvLayer.cardGap else 10.dp),
         ) {
             itemsIndexed(list, key = { i, it -> "${it.id}#$i" }, contentType = { _, _ -> "poster" }) { i, it ->
                 val focus = onFocusItem?.let { f -> { f(it) } }
                 if (ranked) RankedPoster(i + 1, it, w, { onOpen(it) }, focus)
                 else if (wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") WideCard(it, w * 1.9f, { onOpen(it) }, progress = progress?.invoke(i), onFocus = focus)
-                else Poster(it, w, onClick = { onOpen(it) }, progress = progress?.invoke(i), onFocus = focus)
+                else Poster(it, w, onClick = { onOpen(it) }, progress = progress?.invoke(i), onFocus = focus, titleBelow = tv)
             }
             if (more != null) item("all") {
                 SeeAllCard(if (wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") w * 1.9f else w, wide || com.fivebroz.android.data.Prefs.cardStyle == "wide") { LocalSeeAll.value?.invoke(title, more) }
@@ -650,7 +677,7 @@ fun rememberEndless(items: List<Preview>, more: String?, state: androidx.compose
 /** The last card of a row: the whole of it, as a page. */
 @Composable
 fun SeeAllCard(w: Dp, wide: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.width(w).aspectRatio(if (wide) 16f / 9f else 2f / 3f), RoundedCornerShape(10.dp)) { f ->
+    Focusable(onClick, Modifier.width(w).aspectRatio(if (wide) 16f / 9f else 2f / 3f), RoundedCornerShape(if (Prefs.profileKids) 20.dp else if (LocalIsTv.current && !wide) 14.dp else 10.dp)) { f ->
         Box(
             Modifier.fillMaxSize().background(if (f) C.Paper else Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
@@ -883,12 +910,12 @@ fun GenreRow(genres: List<com.fivebroz.android.data.GenreTile>, gutter: Dp, onGe
     val tv = LocalIsTv.current
     if (Prefs.profileKids) return KidsGenreRow(genres, gutter, onGenre)
     val w = if (tv) 230.dp else 168.dp
-    Column(Modifier.fillMaxWidth().padding(bottom = if (tv) 18.dp else 22.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = if (tv) TvLayer.rowPadV else 22.dp)) {
         SectionTitle("تصفّح حسب النوع", Modifier.padding(horizontal = gutter, vertical = 6.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = gutter, vertical = if (tv) TvLayer.rowPadV else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) TvLayer.cardGap else 10.dp)) {
             items(genres.size) { i ->
                 val g = genres[i]
-                Focusable({ onGenre(g) }, Modifier.width(w).aspectRatio(16f / 9f), RoundedCornerShape(10.dp)) {
+                Focusable({ onGenre(g) }, Modifier.width(w).aspectRatio(16f / 9f), RoundedCornerShape(12.dp)) {
                     Box(Modifier.fillMaxSize().background(C.Ink800)) {
                         Img(g.image, Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.75f))))
@@ -913,9 +940,9 @@ private val KidColors = listOf(
 private fun KidsGenreRow(genres: List<com.fivebroz.android.data.GenreTile>, gutter: Dp, onGenre: (com.fivebroz.android.data.GenreTile) -> Unit) {
     val tv = LocalIsTv.current
     val w = if (tv) 190.dp else 136.dp
-    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = if (tv) TvLayer.rowPadV else 22.dp)) {
         Text("عالم الصغار ✨", Modifier.padding(horizontal = gutter, vertical = 6.dp), fontFamily = Amiri, fontSize = 24.sp, color = C.Paper)
-        LazyRow(contentPadding = PaddingValues(horizontal = gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = gutter, vertical = if (tv) TvLayer.rowPadV else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) TvLayer.cardGap else 12.dp)) {
             items(genres.size) { i ->
                 val g = genres[i]
                 Focusable({ onGenre(g) }, Modifier.width(w).aspectRatio(1f), RoundedCornerShape(28.dp), lift = 1.1f) {
@@ -1006,6 +1033,45 @@ fun endsAtText(runtime: String?, progress: Float = 0f, series: Boolean = false):
     val h = (t.hour % 12).let { if (it == 0) 12 else it }
     val ampm = if (t.hour < 12) "ص" else "م"
     return (if (series) "الحلقة تخلص" else "يخلص") + " الساعة " + "%d:%02d %s".format(java.util.Locale.US, h, t.minute, ampm)
+}
+
+/**
+ * A time the way a person says it: «الآن»، «قبل ساعة»، «أمس»، «قبل يومين»،
+ * «الأسبوع الماضي» — never a bare clock or date where a relative word reads better.
+ */
+fun humanWhen(atMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val mins = ((nowMs - atMs) / 60_000L).coerceAtLeast(0)
+    if (mins < 1) return "الآن"
+    if (mins < 60) return "قبل " + when (mins) {
+        1L -> "دقيقة"; 2L -> "دقيقتين"; in 3L..10L -> "$mins دقائق"; else -> "$mins دقيقة"
+    }
+    val dayMs = 86_400_000L
+    fun startOfDay(t: Long): Long {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = t }
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+    val days = ((startOfDay(nowMs) - startOfDay(atMs)) / dayMs).toInt()
+    if (days <= 0) {
+        val h = mins / 60
+        return "اليوم، قبل " + when (h) {
+            1L -> "ساعة"; 2L -> "ساعتين"; in 3L..10L -> "$h ساعات"; else -> "$h ساعة"
+        }
+    }
+    return when {
+        days == 1 -> "أمس"
+        days == 2 -> "قبل يومين"
+        days in 3..6 -> "قبل $days أيام"
+        days in 7..13 -> "الأسبوع الماضي"
+        days in 14..20 -> "قبل أسبوعين"
+        days in 21..29 -> "قبل ${days / 7} أسابيع"
+        days in 30..59 -> "الشهر الماضي"
+        else -> {
+            val fmt = java.text.SimpleDateFormat("d MMMM", java.util.Locale("ar"))
+            fmt.format(java.util.Date(atMs))
+        }
+    }
 }
 
 /** The card or button pressed last, on screen: the player grows out of it when it opens. */

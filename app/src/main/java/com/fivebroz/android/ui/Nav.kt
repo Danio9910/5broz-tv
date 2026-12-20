@@ -74,6 +74,9 @@ import com.fivebroz.android.data.Preview
 import java.net.URLDecoder
 import java.net.URLEncoder
 
+// Approved phone layer: ease-in-out, slow at both ends, no bounce (simulation cubic-bezier(.45,0,.2,1)).
+private val EaseInOut = androidx.compose.animation.core.CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
+
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
 
@@ -180,7 +183,15 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Football("كرة القدم", Icons.Ball),
     Library("قائمتي", Icons.Library),
     Tonight("الليلة", Icons.Tonight),
-    Downloads("التنزيلات", Icons.Download),
+    Downloads("التنزيلات", Icons.Download);
+
+    /** Short word for the phone/tablet bars, where the full label would clip. */
+    val shortLabel: String
+        get() = when (this) {
+            Live -> "مباشر"
+            Downloads -> "تنزيلات"
+            else -> label
+        }
 }
 
 /**
@@ -250,7 +261,7 @@ private fun TabletRail(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, onTab
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TabIcon(t, if (on) C.Paper else C.Muted, 24.dp, active, ready)
-                    Text(t.label, fontSize = 11.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo)
+                    Text(t.shortLabel, fontSize = 11.sp, color = if (on) C.Paper else C.Muted, fontFamily = Cairo)
                 }
             }
         }
@@ -530,7 +541,7 @@ private fun TvRail(
     var open by remember { mutableStateOf(false) }
     // after the composition that made the items focusable, not before
     androidx.compose.runtime.LaunchedEffect(on) { if (on && !open) runCatching { entry.requestFocus() } }
-    val w by animateDpAsState(if (open) 230.dp else RAIL, tween(220), label = "rail")
+    val w by animateDpAsState(if (open) 230.dp else RAIL, tween(280, easing = EaseInOut), label = "rail")
     Column(
         Modifier
             .fillMaxHeight()
@@ -669,9 +680,13 @@ private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, o
     var barW by remember { mutableStateOf(0) }
     val n = tabs.size
     val idx = tabs.indexOf(tab) // -1 on a page reached from the home (الليلة): nothing is marked
-    // a small dot under the chosen tab that slides to the next one
+    // a pill behind the chosen tab that slides to the next one (ease-in-out, no bounce);
+    // it fades out on a page reached from the home (الليلة), where no tab is chosen
     val at by androidx.compose.animation.core.animateFloatAsState(
-        idx.coerceAtLeast(0).toFloat(), tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "tabDot",
+        idx.coerceAtLeast(0).toFloat(), tween(280, easing = EaseInOut), label = "tabPill",
+    )
+    val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+        if (idx >= 0) 1f else 0f, tween(280, easing = EaseInOut), label = "tabPillAlpha",
     )
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box(
@@ -688,10 +703,14 @@ private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, o
             .onSizeChanged { barW = it.width },
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (barW > 0 && idx >= 0) {
+        if (barW > 0) {
             val cell = with(density) { (barW / n).toDp() }
             Box(
-                Modifier.offset(x = cell * at + cell / 2 - 2.dp, y = 22.dp).size(4.dp).background(C.Gold, CircleShape),
+                Modifier
+                    .offset(x = cell * at + 4.dp)
+                    .size(width = cell - 8.dp, height = 48.dp)
+                    .graphicsLayer { alpha = pillAlpha }
+                    .background(C.Ink700, pill),
             )
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -704,7 +723,7 @@ private fun PhoneBottomBar(tab: Tab, tabs: List<Tab>, active: Int, ready: Int, o
                     ) {
                         TabIcon(t, if (on) C.Gold else C.Paper.copy(alpha = 0.55f), 21.dp, active, ready)
                         Spacer(Modifier.height(2.dp))
-                        Text(t.label, fontSize = 10.sp, maxLines = 1, color = if (on) C.Gold else C.Paper.copy(alpha = 0.55f), fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(t.shortLabel, fontSize = 10.sp, maxLines = 1, color = if (on) C.Gold else C.Paper.copy(alpha = 0.55f), fontFamily = Cairo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }
