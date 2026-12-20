@@ -904,9 +904,20 @@ class LivePlayerActivity : ComponentActivity() {
             else base.filter { it.name.contains(query.trim(), ignoreCase = true) || it.num.toString() == query.trim() }
         }
         val listState = rememberLazyListState()
-        LaunchedEffect(filter, query) {
-            val cur = shown.indexOfFirst { it.id == lineup.getOrNull(tile.channelIndex)?.id }
-            if (cur > 0) runCatching { listState.scrollToItem(cur) }
+        val entry = remember { FocusRequester() }
+        // Where the remote lands: this tile's current channel, or the first
+        // channel for a brand-new tile (which has no current one yet).
+        val entryIndex = if (pickerIsNewTile) 0 else
+            shown.indexOfFirst { it.id == lineup.getOrNull(tile.channelIndex)?.id }.takeIf { it >= 0 } ?: 0
+        LaunchedEffect(tileIndex) {
+            if (!isTv || shown.isEmpty()) return@LaunchedEffect
+            // Scroll first, then ask for focus once the item is composed;
+            // asking before that silently failed and left the remote nowhere.
+            runCatching { listState.scrollToItem(entryIndex) }
+            repeat(4) {
+                if (runCatching { entry.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                delay(60)
+            }
         }
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
@@ -960,10 +971,8 @@ class LivePlayerActivity : ComponentActivity() {
                         modifier = Modifier.padding(16.dp),
                     )
                 }
-                val entry = remember { FocusRequester() }
-                LaunchedEffect(Unit) { if (isTv) runCatching { entry.requestFocus() } }
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(shown, key = { _, ch -> ch.id }) { _, ch ->
+                    itemsIndexed(shown, key = { _, ch -> ch.id }) { itemIndex, ch ->
                         val idx = lineup.indexOfFirst { it.id == ch.id }
                         val isCurrent = idx == tile.channelIndex && !pickerIsNewTile
                         val fav = ch.id in favs
@@ -980,7 +989,7 @@ class LivePlayerActivity : ComponentActivity() {
                                     setTileChannel(tileIndex, idx)
                                 },
                                 shape = RoundedCornerShape(10.dp), lift = if (isTv) 1f else 1.01f,
-                                focusRequester = if (isCurrent) entry else null,
+                                focusRequester = if (itemIndex == entryIndex) entry else null,
                                 modifier = Modifier.weight(1f),
                             ) { focused ->
                                 Row(
@@ -1046,6 +1055,7 @@ class LivePlayerActivity : ComponentActivity() {
         ) {
             Column(
                 Modifier.widthIn(max = 460.dp).fillMaxWidth(if (isTv) 0.45f else 0.9f)
+                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f).dp)
                     .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1058,6 +1068,10 @@ class LivePlayerActivity : ComponentActivity() {
                     color = C.Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
+              Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
                 OptionRow("غيّر قناة هذه الشاشة · بحث وتصنيفات ومفضلة", first = true) { optionsFor = -1; activate(i); pickerFor = i }
                 OptionRow(if (recording) "وقف التسجيل" else "سجّل") {
                     optionsFor = -1; activate(i); toggleRecord()
@@ -1113,6 +1127,7 @@ class LivePlayerActivity : ComponentActivity() {
                 if (tiles.size < 4) {
                     OptionRow("أضف شاشة واختر قناتها بنفسك (${tiles.size + 1} شاشات)") { optionsFor = -1; addTile() }
                 }
+              }
                 OptionRow("رجوع") { optionsFor = -1 }
             }
         }

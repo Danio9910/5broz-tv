@@ -76,6 +76,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.fivebroz.android.ui.C
 import com.fivebroz.android.ui.Focusable
@@ -1465,7 +1466,20 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
     val seasons = remember(eps) { eps.map { it.season }.distinct().sorted() }
     val list = eps.filter { it.season == season }
     val first = remember { FocusRequester() }
-    LaunchedEffect(season) { runCatching { first.requestFocus() } }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Where the remote lands: the episode being watched, or the season's
+    // first episode when browsing another season.
+    val entryIndex = list.indexOfFirst { it.id == a.currentVideoId }.takeIf { it >= 0 } ?: 0
+    LaunchedEffect(season) {
+        if (list.isEmpty()) return@LaunchedEffect
+        // Scroll first, then ask for focus once the item is composed; asking
+        // while the current episode was still off-screen silently failed.
+        runCatching { listState.scrollToItem(entryIndex) }
+        repeat(4) {
+            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(60)
+        }
+    }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { ui.episodesOpen = false } },
@@ -1479,14 +1493,14 @@ private fun EpisodesPanel(ui: PlayerUi, a: PlayerActions) {
                 }
                 VSpace(10.dp)
             }
-            androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(list.size) { i ->
                     val e = list[i]
                     val now = e.id == a.currentVideoId
                     Focusable(
                         { ui.episodesOpen = false; if (!now) a.playEpisode(e) },
                         Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1.02f,
-                        focusRequester = if (now || (current?.season != season && i == 0)) first else null, ring = false,
+                        focusRequester = if (i == entryIndex) first else null, ring = false,
                     ) { f ->
                         val ink = if (f) C.Ink950 else C.Paper
                         Row(

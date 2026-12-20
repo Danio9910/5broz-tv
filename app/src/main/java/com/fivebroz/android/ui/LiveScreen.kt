@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -271,6 +273,7 @@ private fun QrImage(text: String, size: Dp) {
 @Composable
 private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val tv = LocalIsTv.current
     val player = remember {
         val http = OkHttpDataSource.Factory(Net.client)
         ExoPlayer.Builder(ctx)
@@ -289,7 +292,9 @@ private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
             player.stop()
             player.clearMediaItems()
         } else {
-            delay(650) // only preview where the remote settles, not every channel it passes
+            // only preview where the remote settles, not every channel it passes;
+            // on a weak TV each preview is a fresh stream+decoder, so wait longer
+            delay(if (tv) 2_000 else 650)
             Live.url(ch)?.let { url ->
                 player.setMediaItem(MediaItem.fromUri(url))
                 player.prepare()
@@ -584,11 +589,29 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             else -> visible.filter { it.category == section }
                         }
                         Column(Modifier.fillMaxSize()) {
-                            if (tv && preview != null) {
-                                LivePreview(
-                                    preview,
-                                    Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp),
-                                )
+                            if (tv) {
+                                // The preview's height is reserved from the start, so the
+                                // first focus does not shove the whole grid down and
+                                // re-layout it under the remote. The player itself is
+                                // still only built once a channel is focused.
+                                if (preview != null) {
+                                    LivePreview(
+                                        preview,
+                                        Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp),
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp)
+                                            .background(Color.Black, RoundedCornerShape(16.dp))
+                                            .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(16.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "قف على قناة وتظهر معاينتها الصامتة هنا",
+                                            color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
                                 VSpace(12.dp)
                             }
                             ChannelGrid(
@@ -851,15 +874,23 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
         mutableStateOf(Live.hasReminder(m.channel.id, m.programme.start))
     }
     val tv = LocalIsTv.current
+    val maxH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f).dp
     Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !tv),
     ) {
         Column(
             Modifier.widthIn(max = if (tv) 760.dp else 560.dp).fillMaxWidth(if (tv) 0.9f else 1f)
+                .heightIn(max = maxH)
                 .background(Color(0xFF141416), RoundedCornerShape(22.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+          // Content scrolls under a capped height; the actions stay pinned
+          // below it, so رجوع is always on screen and reachable by remote.
+          Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Logo(m.channel, 48.dp)
                 Column(Modifier.weight(1f)) {
@@ -877,8 +908,17 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
             if (m.programme.desc.isNotBlank()) {
                 Text(m.programme.desc, color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 3)
             }
-            LivePreview(m.channel, Modifier.fillMaxWidth().height(if (tv) 220.dp else 190.dp))
-            Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
+            // On TV the preview is a focus stop, so the remote can scroll the
+            // capped content down to it and on to the pinned actions.
+            @Composable
+            fun PreviewBlock() {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LivePreview(m.channel, Modifier.fillMaxWidth().height(if (tv) 220.dp else 190.dp))
+                    Text("المعاينة صامتة، وتاخذ اتصال من اشتراكك وهي شغالة.", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (tv) Focusable({}, shape = RoundedCornerShape(16.dp), lift = 1f) { PreviewBlock() } else PreviewBlock()
+          }
             GoldButton(
                 if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
                 {
@@ -1211,7 +1251,10 @@ private fun ChannelGrid(
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (currentIndex > 0) currentIndex else 0,
     )
-    LaunchedEffect(shown, currentId) {
+    // Scroll to the last-watched channel on entry only. Keying this on `shown`
+    // re-ran it on every guide/lineup refresh and yanked the grid away from
+    // wherever the remote had got to.
+    LaunchedEffect(Unit) {
         if (currentIndex >= 0) runCatching { gridState.scrollToItem(currentIndex) }
     }
     if (currentIndex >= 0) {
@@ -1337,7 +1380,10 @@ private fun ChannelCard(
 ) {
     Focusable(onOpen, shape = RoundedCornerShape(18.dp), lift = 1f, onLongClick = onFav, onFocus = onFocus) { focused ->
         Column(
-            Modifier.fillMaxWidth()
+            // Fixed height: the focus hint and the now/next lines come and go
+            // with focus and guide data, and a card that grows re-lays-out the
+            // whole grid under the remote on every step.
+            Modifier.fillMaxWidth().height(172.dp)
                 .background(
                     Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                     RoundedCornerShape(20.dp),
@@ -1373,7 +1419,7 @@ private fun ChannelCard(
             NowNext(ch, guide, nowMs)
             if (focused) Text(
                 if (fav) "★ مفضلة · اضغط OK مطوّلاً لإزالتها من المفضلة" else "اضغط OK مطوّلاً لتفضيل هذه القناة ★",
-                color = Sport.Amber, style = MaterialTheme.typography.labelMedium,
+                color = Sport.Amber, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }

@@ -131,7 +131,8 @@ fun Focusable(
     val tv = LocalIsTv.current
     val target = when {
         pressed -> 0.96f
-        focused -> lift
+        // TV: a small lift only — the clear white frame (below) carries the focus
+        focused -> if (tv) lift.coerceAtMost(1.04f) else lift
         else -> 1f
     }
     // Read while drawing (graphicsLayer below), so the lift animation never recomposes the card.
@@ -140,11 +141,11 @@ fun Focusable(
     // where this card sits on screen, so a player opened from it can grow out of it
     val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val showRing = focused && ring
-    // Football rows/chips ask for lift=1: on a weak TV they must not pay for
-    // the Apple-TV sweep/tilt/shadow/gradient on every remote step. A clear
-    // outline is the whole focus treatment there; poster cards (lift>1)
-    // keep the rich treatment untouched.
-    val plainTv = tv && lift <= 1f
+    // On a weak TV no card pays for the Apple-TV sweep/tilt/shadow/gradient on every
+    // remote step (football rows/chips with lift=1 already didn't; posters, wide cards
+    // and genre tiles now don't either). A clear white outline + a small lift is the
+    // whole TV focus treatment. Phone keeps the rich treatment untouched.
+    val plainTv = tv
     // Apple TV feel: the card that takes focus swings in from the side the remote moved, a band of
     // light passes over it once, and it rises on a soft shadow. All read while drawing.
     val sweep = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -168,9 +169,12 @@ fun Focusable(
                 false
             }
             .graphicsLayer {
-                if (!plainTv) {
+                // small lift on TV cards that ask for one (lift>1); lift=1 rows stay put, as before
+                if (!plainTv || lift > 1f) {
                     scaleX = s.value
                     scaleY = s.value
+                }
+                if (!plainTv) {
                     rotationY = tilt.value
                     cameraDistance = 14f * density
                 }
@@ -303,7 +307,9 @@ val LocalItemMenu = androidx.compose.runtime.staticCompositionLocalOf<((Preview)
 /** A soft breathing placeholder while content loads. */
 @Composable
 fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(8.dp), animated: Boolean = true) {
-    if (!animated) { Box(modifier.clip(shape).background(C.Ink800)); return }
+    // TV: static placeholders (SkeletonRows included) — dozens of infinite transitions
+    // redrawing while content loads is exactly when a weak TV must stay responsive.
+    if (!animated || LocalIsTv.current) { Box(modifier.clip(shape).background(C.Ink800)); return }
     // A slow gold glint sweeping across, instead of a grey pulse.
     val t = rememberInfiniteTransition(label = "sk")
     val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1600)), label = "x")
@@ -425,14 +431,17 @@ fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = 
 @Composable
 fun rememberAccent(url: String?): Color {
     val ctx = LocalContext.current
+    val tv = LocalIsTv.current
     var c by remember(url) { mutableStateOf(accentCache[url] ?: Color.White) }
     androidx.compose.runtime.LaunchedEffect(url) {
         if (url == null || accentCache.containsKey(url)) return@LaunchedEffect
+        // TV: wait for the card to settle before fetching/reading colours at all
+        if (tv) kotlinx.coroutines.delay(1200)
         val req = ImageRequest.Builder(ctx).data(url.replace("/w1280/", "/w300/").replace("/w780/", "/w300/"))
             .allowHardware(false).size(200).build()
         val bmp = (coil.Coil.imageLoader(ctx).execute(req).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
         // off the screen's thread, and a beat after the page shows (it's only a line's colour)
-        kotlinx.coroutines.delay(400)
+        if (!tv) kotlinx.coroutines.delay(400)
         val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { androidx.palette.graphics.Palette.from(bmp).generate() }
         val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch
         val out = sw?.let {
@@ -821,6 +830,7 @@ private fun Modifier.androidxWidthIn(max: Dp) = this.then(Modifier.widthIn(max =
  */
 @Composable
 fun Modifier.kenBurns(): Modifier {
+    if (LocalIsTv.current) return this // a 20s full-screen scale redraws every frame on a weak TV
     val ctx = LocalContext.current
     val light = remember {
         val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -840,9 +850,13 @@ fun Modifier.kenBurns(): Modifier {
 @Composable
 fun rememberAmbient(url: String?): Color {
     val ctx = LocalContext.current
+    val tv = LocalIsTv.current
     var c by remember(url) { mutableStateOf(C.Ink950) }
     androidx.compose.runtime.LaunchedEffect(url) {
         if (url == null) return@LaunchedEffect
+        // TV: the palette is fetched/read only for a title the remote rests on —
+        // rapid focus moves cancel this before any bitmap or Palette work happens.
+        if (tv) kotlinx.coroutines.delay(900)
         val req = ImageRequest.Builder(ctx).data(url.replace("/w1280/", "/w300/").replace("/w780/", "/w300/"))
             .allowHardware(false).size(200).build()
         val r = coil.Coil.imageLoader(ctx).execute(req)
@@ -858,7 +872,7 @@ fun rememberAmbient(url: String?): Color {
             blue = base.blue * 0.35f + C.Ink950.blue * 0.65f,
         )
     }
-    val animated by androidx.compose.animation.animateColorAsState(c, tween(700), label = "amb")
+    val animated by androidx.compose.animation.animateColorAsState(c, tween(if (tv) 250 else 700), label = "amb")
     return animated
 }
 
@@ -973,7 +987,8 @@ fun Backdrop(url: String?, modifier: Modifier = Modifier, zoom: Boolean = false,
     val big = url.replace(sizeRx, "/t/p/$sharp/")
     Box(modifier.then(if (zoom) Modifier.kenBurns() else Modifier)) {
         if (blurUp) Img(url.replace(sizeRx, "/t/p/w300/"), Modifier.fillMaxSize(), fade = false)
-        Img(big, Modifier.fillMaxSize(), fade = true)
+        // TV: no full-screen image crossfade either; the sharp picture just lands
+        Img(big, Modifier.fillMaxSize(), fade = !LocalIsTv.current)
     }
 }
 

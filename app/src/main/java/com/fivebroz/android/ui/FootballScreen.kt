@@ -1517,7 +1517,7 @@ internal fun MatchList(
                 item {
                     Text("نجيب المباريات…", color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                items(6) { Skeleton(Modifier.fillMaxWidth().height(118.dp), RoundedCornerShape(16.dp)) }
+                items(6) { Skeleton(Modifier.fillMaxWidth().height(118.dp), RoundedCornerShape(16.dp), animated = !tv) }
             }
         } else {
             Column(
@@ -1746,6 +1746,20 @@ internal fun PitchLineup(m: Football.Match, teams: List<Football.TeamLineup>) {
     }
 }
 
+/**
+ * One remote stop inside the match page. The page is a LazyColumn whose stats,
+ * events and lineup rows are plain text: with nothing focusable between the
+ * tabs at the top and «رجوع» at the very bottom, the remote could not scroll
+ * down to them at all (uncomposed items are invisible to focus search). On TV
+ * each row is a focus stop with the plain white ring, so ↓ walks the page to
+ * the last stat/player and on to «رجوع». Phones keep the plain rows.
+ */
+@Composable
+private fun MatchStop(tv: Boolean, content: @Composable () -> Unit) {
+    if (tv) Focusable({}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), lift = 1f) { content() }
+    else content()
+}
+
 @Composable
 internal fun MatchPage(
     m: Football.Match,
@@ -1871,11 +1885,12 @@ internal fun MatchPage(
             }
             val d = detail
             if (d == null) {
-                item { Skeleton(Modifier.fillMaxWidth().height(90.dp), RoundedCornerShape(14.dp)) }
+                item { Skeleton(Modifier.fillMaxWidth().height(90.dp), RoundedCornerShape(14.dp), animated = !tv) }
             } else {
                 if ((pageTab == "overview" || pageTab == "events") && d.events.isNotEmpty()) {
                     item { SectionTitle("الأحداث") }
                     items(d.events) { e ->
+                      MatchStop(tv) {
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(Color(0xFF141A2E), RoundedCornerShape(14.dp))
@@ -1887,6 +1902,7 @@ internal fun MatchPage(
                             Box(Modifier.size(10.dp).background(Sport.Pink, CircleShape))
                             Text(e, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         }
+                      }
                     }
                 }
                 if ((pageTab == "overview" || pageTab == "stats") && d.stats.isNotEmpty()) {
@@ -1896,6 +1912,7 @@ internal fun MatchPage(
                         val home = nums.getOrNull(0) ?: 0f
                         val away = nums.getOrNull(1) ?: 0f
                         val total = (home + away).takeIf { it > 0f } ?: 1f
+                      MatchStop(tv) {
                         Column(
                             Modifier.fillMaxWidth().background(Color(0xFF1C1C20), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1917,59 +1934,78 @@ internal fun MatchPage(
                                 )
                             }
                         }
+                      }
                     }
                 }
                 if ((pageTab == "lineups" || (pageTab == "overview" && !tv)) && (d.teams.isNotEmpty() || d.lineup.isNotEmpty())) {
                     item { SectionTitle("التشكيلات") }
                     if (d.teams.size >= 2) {
-                        item { PitchLineup(m, d.teams) }
+                        item { MatchStop(tv) { PitchLineup(m, d.teams) } }
                     }
                     if (pageTab == "lineups") {
                         d.teams.forEach { team ->
                             item {
+                              MatchStop(tv) {
                                 Text(
                                     Football.shortTeam(team.team) +
                                         if (team.formation.isNotBlank()) " · ⁦${team.formation}⁩" else "" +
                                         if (team.coach.isNotBlank()) " · المدرب: ${team.coach}" else "",
                                     color = Sport.Pink, style = MaterialTheme.typography.titleMedium,
+                                    modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
                                 )
+                              }
                             }
                             items(team.start) { pl ->
+                              MatchStop(tv) {
                                 Text(
                                     (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
                                         "${Football.arabicPlayer(pl.name)} · ${Football.arabicPos(pl.pos)}",
                                     color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
                                 )
+                              }
                             }
                             if (team.subs.isNotEmpty()) {
-                                item { Text("البدلاء", color = Sport.InkMuted, style = MaterialTheme.typography.titleSmall) }
+                                item { MatchStop(tv) { Text("البدلاء", color = Sport.InkMuted, style = MaterialTheme.typography.titleSmall, modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier) } }
                                 items(team.subs) { pl ->
+                                  MatchStop(tv) {
                                     Text(
                                         (if (pl.number > 0) "⁦${pl.number}⁩ · " else "") +
                                             "${Football.arabicPlayer(pl.name)} · ${Football.arabicPos(pl.pos)}",
                                         color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
+                                        modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
                                     )
+                                  }
                                 }
                             }
                         }
                         if (d.teams.isEmpty()) items(d.lineup) { p ->
-                            Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium)
+                            MatchStop(tv) {
+                                Text(p, color = Sport.InkText, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier)
+                            }
                         }
                     }
                 }
                 if (d.events.isEmpty() && d.stats.isEmpty() && d.lineup.isEmpty()) {
                     item {
+                      MatchStop(tv) {
                         Text(
                             "التشكيلة والإحصائيات والأحداث تظهر هنا متى أعطاها المصدر، عادة قرب المباراة وبعدها.",
                             color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
+                            modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
                         )
+                      }
                     }
                 } else {
                     if (d.partial) item {
+                      MatchStop(tv) {
                         Text(
                             "المصدر الاحتياطي يعطي جزءاً من التشكيلة والإحصائيات، فالمعروض قد لا يكون كاملاً.",
                             color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
+                            modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
                         )
+                      }
                     }
                 }
             }
@@ -2006,7 +2042,7 @@ private fun FootballSearch(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (searching) {
-            items(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(14.dp)) }
+            items(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(14.dp), animated = !tv) }
         }
         if (foundLeagues.isNotEmpty()) {
             item { SectionTitle("دوريات وبطولات") }
@@ -2237,7 +2273,7 @@ private fun TableView(leagues: List<Football.League>, bottom: Dp) {
     ) {
         item { LeaguePicker(leagues, league) { league = it } }
         if (loading) {
-            items(6) { Skeleton(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(12.dp)) }
+            items(6) { Skeleton(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(12.dp), animated = !tv) }
         } else if (rows.isEmpty()) {
             item {
                 Text(
@@ -2319,7 +2355,7 @@ private fun ScorersView(leagues: List<Football.League>, bottom: Dp) {
     ) {
         item { LeaguePicker(leagues, league) { league = it } }
         if (loading) {
-            items(6) { Skeleton(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(12.dp)) }
+            items(6) { Skeleton(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(12.dp), animated = !tv) }
         } else if (rows.isEmpty()) {
             item {
                 Text(

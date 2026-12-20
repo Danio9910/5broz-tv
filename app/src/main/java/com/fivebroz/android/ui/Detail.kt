@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -185,6 +187,15 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     var rating by remember { mutableIntStateOf(0) }
     var suggested by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    // The TV play button's focus, hoisted so the sources/download panels can
+    // hand focus back to it when they close instead of leaving it nowhere.
+    val playFr = remember { FocusRequester() }
+    fun restorePlayFocus() {
+        if (isTv) scope.launch {
+            kotlinx.coroutines.delay(60) // let the panel leave composition first
+            runCatching { playFr.requestFocus() }
+        }
+    }
 
     LaunchedEffect(type, id) {
         try {
@@ -218,7 +229,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     LaunchedEffect(detail?.base?.id) { why = null; detail?.let { why = Api.why(it.base.type, it.base.id) } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detail?.let { refresh(it) } }
 
-    BackHandler(enabled = sourcesFor != null) { sourcesFor = null }
+    BackHandler(enabled = sourcesFor != null) { sourcesFor = null; restorePlayFocus() }
 
     val d = detail
     if (failed) return Centered("تعذّر تحميل هذا العنوان.")
@@ -368,9 +379,9 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     }
 
     if (isTv) {
-        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras)
+        TvDetail(m, saved, finished, resumeVideo, season, { season = it }, available, ::play, toggleSaved, openSources, onOpen, { episodeMenu = it; com.fivebroz.android.player.StreamPrefetch.warmList(m.d.base.type, it.id) }, extras, playFr)
         sourcesFor?.let { (vid, label) ->
-            SourcesSidePanel(d.base.type, vid, onClose = { sourcesFor = null }) { s ->
+            SourcesSidePanel(d.base.type, vid, onClose = { sourcesFor = null; restorePlayFocus() }) { s ->
                 sourcesFor = null
                 play(vid, label, s)
             }
@@ -389,8 +400,8 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     }
     // drawn last, so they sit over the page on the TV too
     downloadFor?.let { (vid, label) ->
-        DownloadSheet(isTv, d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null }) { s, langs ->
-            downloadFor = null
+        DownloadSheet(isTv, d.base.type, vid, if (d.base.type == "series") "تنزيل · $label" else "تنزيل «${d.base.name}»", onClose = { downloadFor = null; restorePlayFocus() }) { s, langs ->
+            downloadFor = null; restorePlayFocus()
             downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, vid, label, s, langs)
             scope.launch { ItemEvents.toast = "بدأ التنزيل — تلقاه في «التنزيلات»" }
         }
@@ -398,8 +409,8 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     seasonDownload?.let { sn ->
         val today = java.time.LocalDate.now().toString()
         val eps = episodes.filter { e -> e.season == sn && (e.released?.let { it <= today } ?: true) }
-        SeasonDownloadSheet(isTv, sn, eps.map { e -> e.id to epLabel(e) }, onClose = { seasonDownload = null }) { q, langs ->
-            seasonDownload = null
+        SeasonDownloadSheet(isTv, sn, eps.map { e -> e.id to epLabel(e) }, onClose = { seasonDownload = null; restorePlayFocus() }) { q, langs ->
+            seasonDownload = null; restorePlayFocus()
             eps.forEach { e -> downloadForOffline(ctx, d.base.type, d.base.id, d.base.name, d.base.poster, e.id, epLabel(e), null, langs, q) }
             scope.launch { ItemEvents.toast = "بدأ تنزيل ${eps.size} حلقة — تتنزل وحدة بعد وحدة في «التنزيلات»" }
         }
@@ -829,11 +840,11 @@ private fun TvDetail(
     onOpen: (Preview) -> Unit,
     onEpisode: (Episode) -> Unit,
     x: Extras,
+    playFr: FocusRequester,
 ) {
     val d = m.d
     val g = 56.dp
     val ctx = LocalContext.current
-    val playFr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playFr.requestFocus() } }
 
     val artKey = remember { Shared.fresh() }
@@ -849,6 +860,7 @@ private fun TvDetail(
     // (a beat later than the focus system's own small scroll, which would otherwise cancel this one)
     val showRow: (Int) -> Unit = { i -> scope.launch { kotlinx.coroutines.delay(60); list.animateScrollToItem(i, scrollOffset = if (i == 0) 0 else -24) } }
     val rowAt: (String) -> Int = { key -> list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index ?: -1 }
+    var warmJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
         Backdrop(d.base.background ?: d.base.poster, Modifier.fillMaxSize().sharedArt(artKey), zoom = true)
         Box(
@@ -938,7 +950,14 @@ private fun TvDetail(
                     LazyRow(Modifier.onFocusChanged { if (it.hasFocus) rowAt("episodes").takeIf { i -> i >= 0 }?.let(showRow) }, contentPadding = PaddingValues(horizontal = g, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(m.episodes.filter { it.season == season }, key = { it.id }) { e ->
                             TvEpisodeCard(e, e.id in finished, e.id == resumeVideo, onFocus = {
-                                com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id, ctx)
+                                // Rest longer before warming on a weak TV: passing
+                                // over episodes must not start source fetches (and
+                                // warmListSoon's own 700ms follows this 900ms).
+                                warmJob?.cancel()
+                                warmJob = scope.launch {
+                                    kotlinx.coroutines.delay(900)
+                                    com.fivebroz.android.player.StreamPrefetch.warmListSoon(m.d.base.type, e.id, ctx)
+                                }
                             }) { onEpisode(e) }
                         }
                     }
@@ -1041,12 +1060,19 @@ private fun rememberSources(type: String, videoId: String): SourcesState {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DownloadFrame(isTv: Boolean, title: String, onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val closeFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (isTv) runCatching { closeFr.requestFocus() } }
     if (isTv) {
         Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
-            Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(520.dp).background(C.Ink900).padding(vertical = 28.dp)) {
+            // Focus is trapped in the panel: the page behind it must not take
+            // the remote while the panel is open.
+            Column(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(520.dp).background(C.Ink900).padding(vertical = 28.dp)
+                    .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
+            ) {
                 Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    GoldButton("إغلاق", onClose, filled = false)
+                    GoldButton("إغلاق", onClose, focusRequester = closeFr, filled = false)
                 }
                 VSpace(14.dp)
                 content()
@@ -1219,14 +1245,17 @@ private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit,
     val src = rememberSources(type, videoId)
     val list = src.list
     val fr = remember { FocusRequester() }
+    val closeFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { closeFr.requestFocus() } }
     LaunchedEffect(list) { if (!list.isNullOrEmpty()) runCatching { fr.requestFocus() } }
     Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).background(C.Ink900).padding(vertical = 28.dp),
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).background(C.Ink900).padding(vertical = 28.dp)
+                .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
         ) {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("اختر المصدر", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                GoldButton("إغلاق", onClose, filled = false)
+                GoldButton("إغلاق", onClose, focusRequester = closeFr, filled = false)
             }
             VSpace(14.dp)
             when {

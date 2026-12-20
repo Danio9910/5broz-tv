@@ -1,6 +1,5 @@
 package com.fivebroz.android.ui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -108,6 +107,7 @@ private fun top10Title(kids: Boolean, family: Boolean) = when {
 fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: () -> Unit) {
     val kids = Prefs.profileKids
     val family = kids || Prefs.profileFamily
+    val tvDevice = LocalIsTv.current
     // Open instantly on what this device saw last time; the fresh page replaces it a moment later.
     // Tabs (not on family/kids profiles, whose home is already one gentle kind of thing)
     var tab by remember { mutableStateOf(if (family || Prefs.homeTab in Prefs.hiddenTabs) "" else Prefs.homeTab) }
@@ -115,6 +115,9 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
     var failed by remember { mutableStateOf(false) }
     // starts from the last list read (this run of the app), never blank while it's being read again
     var resume by remember { mutableStateOf(LastResume.items) }
+    // derived once per «كمّل» list, not re-mapped on every recomposition / effect key
+    val resumeItems = remember(resume) { resume.map { it.item } }
+    val resumeHeadIds = remember(resume) { resume.map { it.item.id }.take(2) }
     var attempt by remember { mutableStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
 
@@ -128,7 +131,6 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
         refreshing = false
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val tvDevice = LocalIsTv.current
     LaunchedEffect(attempt, ItemEvents.resumeVersion, com.fivebroz.android.data.Connectivity.back) {
         // a failed or slow read keeps the row as it was (it used to empty «كمّل» until the app was reopened),
         // and tries again a little later
@@ -141,12 +143,17 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
     // Rows from the household's addons (not on kids profiles: addon catalogs aren't filtered).
     var addonRows by remember { mutableStateOf<List<com.fivebroz.android.data.Row>>(emptyList()) }
     LaunchedEffect(attempt, ItemEvents.libraryVersion) {
-        if (!kids && tab.isBlank()) addonRows = Api.traktRows() + Api.addonRows()
+        if (kids || tab.isNotBlank()) return@LaunchedEffect
+        // TV: secondary waves wait until the first screen has settled and the remote answers;
+        // firing them all at once on a weak TV is what froze it. Phone timing unchanged.
+        if (tvDevice) delay(3500)
+        addonRows = Api.traktRows() + Api.addonRows()
     }
     // "Because you watched …": titles like the ones this profile is in the middle of.
     var personal by remember { mutableStateOf<List<com.fivebroz.android.data.Row>>(emptyList()) }
-    LaunchedEffect(resume.map { it.item.id }.take(2)) {
+    LaunchedEffect(resumeHeadIds) {
         if (tab.isNotBlank()) return@LaunchedEffect
+        if (tvDevice) delay(5500)
         if (kids) { personal = listOfNotNull(Api.momentRow(true)); return@LaunchedEffect }
         val (likedId, disliked) = Db.ratingTaste()
         val watched = resume.distinctBy { it.item.id }.take(2).mapNotNull { r ->
@@ -163,7 +170,9 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
         val moment = Api.momentRow(Prefs.profileFamily)
         personal = listOfNotNull(moment) + watched + listOfNotNull(liked)
     }
-    val shown = home?.let { h ->
+    // dedupe/sort of every row is real work: only when its inputs actually change,
+    // not on every recomposition (focus moves, dots, …) — that churn starved the remote on TV.
+    val shown = remember(home, personal, addonRows, tab, Prefs.hiddenRows, Prefs.rowOrder) { home?.let { h ->
         // The person's own row order and hidden rows (Settings → الرئيسية).
         val hidden = Prefs.hiddenRows
         val order = Prefs.rowOrder
@@ -177,11 +186,12 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
         }
         // The first row is landscape (backdrop + wordmark), the way Apple TV opens its pages.
         h.copy(rows = deduped.mapIndexed { i, r -> if (i == 0 && r.style != "wide") r.copy(style = "wide") else r })
-    }
+    } }
     LaunchedEffect(home, addonRows) { home?.let { h -> lastRowTitles = (h.rows + addonRows).map { it.title } } }
     // «ترشيحات الأعضاء»: on each visit home, and after something is watched or recommended
     LaunchedEffect(ItemEvents.resumeVersion, MemberRecs.version) {
         if (com.fivebroz.android.data.Prefs.profileKids) { MemberRecs.items = emptyList(); return@LaunchedEffect }
+        if (tvDevice) delay(2500)
         MemberRecs.items = Db.recsForMe()
     }
     // the avatar's gold dot: this week's new episodes of series this profile follows
@@ -190,7 +200,8 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
         if (tab.isNotBlank()) return@LaunchedEffect
         val fresh = h.rows.firstOrNull { it.title.startsWith("حلقات جديدة") }?.items.orEmpty()
         if (fresh.isEmpty()) { NewEpisodes.items = emptyList(); return@LaunchedEffect }
-        val followed = (runCatching { Db.library() }.getOrDefault(emptyList()).filter { it.type == "series" } + resume.map { it.item }.filter { it.type == "series" })
+        if (tvDevice) delay(7000) // just the avatar's dot: last of the secondary waves on TV
+        val followed = (runCatching { Db.library() }.getOrDefault(emptyList()).filter { it.type == "series" } + resumeItems.filter { it.type == "series" })
         fun key(n: String) = n.lowercase().filter { it.isLetterOrDigit() }
         val ids = followed.map { it.id }.toSet()
         val names = followed.map { key(it.name) }.filter { it.isNotBlank() }.toSet()
@@ -199,8 +210,11 @@ fun HomeScreen(onOpen: (Preview) -> Unit, onGo: (Tab) -> Unit = {}, onProfile: (
     // Fetch the likeliest next taps ahead, so their pages open with nothing to wait for.
     LaunchedEffect(home, resume) {
         val h = home ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(1500)
-        (resume.map { it.item }.take(4) + h.heroes.take(5) + h.top10.take(5)).distinctBy { it.id }.forEach { Api.prefetchDetail(it.type, it.id) }
+        // TV: ~14 detail prefetches are the heaviest secondary wave — late, and spread out,
+        // so they never land together on the weak chip while the remote is moving.
+        kotlinx.coroutines.delay(if (tvDevice) 9000 else 1500)
+        (resumeItems.take(4) + h.heroes.take(5) + h.top10.take(5)).distinctBy { it.id }
+            .forEachIndexed { i, it -> if (tvDevice && i > 0) delay(500); Api.prefetchDetail(it.type, it.id) }
     }
     // Coming back from the player: refresh continue watching.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { ItemEvents.resumeVersion++ }
@@ -343,8 +357,10 @@ private var healthShown = false
 @Composable
 fun HealthNotice(g: Dp) {
     var msg by remember { mutableStateOf<String?>(null) }
+    val tv = LocalIsTv.current
     LaunchedEffect(Unit) {
         if (healthShown) return@LaunchedEffect
+        if (tv) delay(8000) // a quiet notice can wait until a weak TV has settled
         val h = Api.health() ?: return@LaunchedEffect
         msg = when {
             !h.catalog -> "قائمة الأفلام لا تستجيب الآن — حاول بعد قليل."
@@ -621,7 +637,7 @@ private fun TvHome(
     var shown by remember { mutableStateOf(focusedState.value) }
     LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { focusedState.value }.collectLatest { f ->
-            delay(260) // don't flash every card while the remote is held down
+            delay(400) // don't flash every card while the remote is held down; only the settled title pays for backdrop/palette/logo/prefetch
             shown = f
             f?.let { Api.prefetchDetail(it.type, it.id) }
         }
@@ -635,7 +651,31 @@ private fun TvHome(
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val rowKeys = remember { ArrayList<String>() } // the list's item keys, in order
+    // The list's item keys, in order — built deterministically here, not mutated as a
+    // side effect while the LazyColumn scope composes (that ran on every recomposition).
+    val hasRecs = MemberRecs.items.isNotEmpty()
+    val rowKeys = remember(home, resume.isEmpty(), hasRecs) {
+        buildList {
+            add("health")
+            if (resume.isNotEmpty()) add("resume")
+            if (hasRecs) add("recs")
+            add("onthisday")
+            if (home.top10.isNotEmpty()) add("top10")
+            home.rows.forEachIndexed { i, _ ->
+                add("row$i")
+                if (i == 1 && home.genres.isNotEmpty()) add("genres")
+            }
+        }
+    }
+    // «كمّل» mapped once per list, not three .map{} + a linear scan on every focus step
+    val resumeCards = remember(resume) { resume.map { it.item } }
+    val resumeProgress = remember(resume) { resume.map { it.progress } }
+    val resumeEpisodes = remember(resume) { resume.map { r -> r.videoId.takeIf { r.item.type == "series" } } }
+    val resumeById = remember(resume) {
+        HashMap<String, ResumeItem>().apply { resume.forEach { if (it.item.id !in this) put(it.item.id, it) } }
+    }
+    // pending «كمّل» warm-up, cancelled when the remote moves on (debounce below)
+    val warmJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val pinTop = remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
@@ -666,9 +706,9 @@ private fun TvHome(
     // After a moment on a title, its trailer plays behind the words, without sound.
     val trailerKey = rememberTrailer(shown)
     Box(Modifier.fillMaxSize().drawBehind { drawRect(amb) }) {
-        Crossfade(shown, animationSpec = tween(450), label = "bg") { p ->
-            if (p != null) Backdrop((p.background ?: p.poster), Modifier.fillMaxSize(), zoom = true, blurUp = false)
-        }
+        // No 450ms full-screen Crossfade on TV: two 1080p layers blending was a frame killer
+        // on weak chips. The settled title's picture simply replaces the last (phone hero untouched).
+        shown?.let { p -> Backdrop((p.background ?: p.poster), Modifier.fillMaxSize(), zoom = true, blurUp = false) }
         key(trailerKey) {
             com.fivebroz.android.ui.TrailerBackground(trailerKey, Modifier.fillMaxSize(), enabled = Prefs.heroTrailer && !kids, wait = 600)
         }
@@ -676,7 +716,7 @@ private fun TvHome(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.72f to amb.copy(alpha = 0.66f), 1f to amb.copy(alpha = 0.92f)))
                 drawRect(Brush.verticalGradient(0f to amb.copy(alpha = 0.4f), 0.16f to Color.Transparent, 0.36f to Color.Transparent, 0.58f to amb.copy(alpha = 0.84f), 1f to amb.copy(alpha = 0.97f)))
-            }.grain(),
+            }, // no full-screen grain blend on TV (phone hero keeps it)
         )
 
         Column(Modifier.fillMaxSize()) {
@@ -690,6 +730,7 @@ private fun TvHome(
                     var logo by remember(p.id) { mutableStateOf(p.logo ?: logoCache[p.id]) }
                     LaunchedEffect(p.id) {
                         if (logo == null && !logoCache.containsKey(p.id)) {
+                            delay(700) // only fetch artwork for a title the remote actually rests on
                             val l = Api.logo(p.type, p.id)
                             logoCache[p.id] = l
                             logo = l
@@ -717,11 +758,6 @@ private fun TvHome(
                     state = listState,
                     contentPadding = PaddingValues(bottom = 400.dp),
                 ) {
-                    rowKeys.clear()
-                    fun item(key: String, contentType: Any? = null, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) {
-                        rowKeys += key
-                        this.item(key, contentType, content)
-                    }
                     item("health") { HealthNotice(g) }
                     var firstDone = false
                     fun claim(): FocusRequester? = if (!firstDone) { firstDone = true; first } else null
@@ -731,10 +767,18 @@ private fun TvHome(
                         item("resume") {
                             Box(rowFocus("resume")) { CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                                 WarmResume(resume.firstOrNull())
-                                TvWideRow("كمّل", resume.map { it.item }, resume.map { it.progress }, { p -> resume.firstOrNull { it.item.id == p.id }?.let { resumePlay(ctx, it) } }, g, fr, episodes = resume.map { r -> r.videoId.takeIf { r.item.type == "series" } }) { p ->
+                                TvWideRow("كمّل", resumeCards, resumeProgress, { p -> resumeById[p.id]?.let { resumePlay(ctx, it) } }, g, fr, episodes = resumeEpisodes) { p ->
                                     focusedState.value = p
-                                    // the card under the remote is the likely next play: get its sources ready
-                                    resume.firstOrNull { it.item.id == p.id }?.let { com.fivebroz.android.player.StreamPrefetch.warm(ctx, it.item.type, it.videoId) }
+                                    // The card the remote rests on is the likely next play: get its sources
+                                    // ready — but debounced: passing over cards warms nothing, and moving
+                                    // on cancels the pending warm-up instead of queueing torrent work.
+                                    warmJob[0]?.cancel()
+                                    resumeById[p.id]?.let { r ->
+                                        warmJob[0] = scope.launch {
+                                            delay(900)
+                                            com.fivebroz.android.player.StreamPrefetch.warm(ctx, r.item.type, r.videoId)
+                                        }
+                                    }
                                 }
                             } }
                         }
@@ -1073,9 +1117,10 @@ private fun HomeTabs(tab: String, onTab: (String) -> Unit, g: Dp) {
 @Composable
 private fun WarmResume(r: ResumeItem?) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val tv = LocalIsTv.current
     LaunchedEffect(r?.videoId) {
         if (r == null) return@LaunchedEffect
-        delay(3000)
+        delay(if (tv) 8000 else 3000) // TV: let the screen settle and the remote answer first
         com.fivebroz.android.player.StreamPrefetch.warm(ctx, r.item.type, r.videoId)
     }
 }
