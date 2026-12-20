@@ -54,7 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusGroup
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1057,7 +1057,7 @@ private fun rememberSources(type: String, videoId: String): SourcesState {
 
 /** Download: pick the file and the subtitle languages; the button says the size (phones). */
 /** Phone: a bottom sheet. TV: a panel at the side, like the sources one, that the remote can move in. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun DownloadFrame(isTv: Boolean, title: String, onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val closeFr = remember { FocusRequester() }
@@ -1217,7 +1217,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SourcesSheet(type: String, videoId: String, onClose: () -> Unit, onPick: (Stream) -> Unit) {
     val src = rememberSources(type, videoId)
