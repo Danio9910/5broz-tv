@@ -117,8 +117,8 @@ fun SportHub(bottom: Dp = 0.dp) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (tv) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp)
-                        .padding(top = 16.dp, bottom = 2.dp),
+                    Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp)
+                        .padding(top = 36.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -331,6 +331,15 @@ private fun LivePreview(ch: Live.Channel?, modifier: Modifier = Modifier) {
     }
 }
 
+/** Subscription category names arrive raw ("8K| SPORT ON AIR 8K"); chips stay short and clean. */
+private fun cleanChipName(raw: String): String {
+    var n = raw.trim()
+    n = n.replace(Regex("""(?i)^(8k|4k|fhd|uhd|hd|sd)\s*[|:\-]\s*"""), "")
+    n = n.replace(Regex("""(?i)\s+(8k|4k|fhd|uhd|hd|sd|nm|ppv)$"""), "")
+    n = n.replace(Regex("""\s{2,}"""), " ").trim()
+    return if (n.length > 22) n.take(21).trimEnd() + "…" else n
+}
+
 @Composable
 private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val tv = LocalIsTv.current
@@ -428,12 +437,16 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     val l = lineup
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp)
-                .padding(top = if (tv) 10.dp else 12.dp, bottom = if (tv) 6.dp else 10.dp),
+            Modifier.fillMaxWidth().padding(start = if (tv) 48.dp else 18.dp, end = if (tv) 48.dp else 18.dp)
+                .padding(top = if (tv) 14.dp else 12.dp, bottom = if (tv) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Field(query, { query = it }, "دوّر قناة أو مباراة أو برنامج", onDone = {}, modifier = Modifier.weight(1f), arabic = true, center = false, light = true)
+            Field(
+                query, { query = it }, "دوّر قناة أو برنامج", onDone = {},
+                modifier = if (tv) Modifier.width(520.dp) else Modifier.weight(1f),
+                arabic = true, center = false, light = true,
+            )
             Focusable({ tick++ }, shape = CircleShape, lift = 1.05f) {
                 Box(Modifier.size(42.dp).background(Sport.SurfaceHi, CircleShape).border(1.dp, Color(0xFF2B2B30), CircleShape), contentAlignment = Alignment.Center) {
                     Ic(Icons.Rewind, 18.dp, Sport.InkText)
@@ -483,7 +496,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                         listOf("manage" to "رتّب القائمة")
                 }
                 LazyRow(
-                    contentPadding = PaddingValues(start = if (tv) 28.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = if (tv) 48.dp else 18.dp, end = if (tv) 48.dp else 18.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = if (tv) 4.dp else 10.dp),
                 ) {
@@ -514,7 +527,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             ) {
                                 if (locked) Ic(Icons.Lock, 13.dp, if (on) Color.White else Sport.InkText)
                                 Text(
-                                    name, maxLines = 1,
+                                    cleanChipName(name), maxLines = 1,
                                     color = if (on) Color.Black else Sport.InkText,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
@@ -588,36 +601,58 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                             "all" -> visible
                             else -> visible.filter { it.category == section }
                         }
-                        Column(Modifier.fillMaxSize()) {
-                            if (tv) {
-                                // The preview's height is reserved from the start, so the
-                                // first focus does not shove the whole grid down and
-                                // re-layout it under the remote. The player itself is
-                                // still only built once a channel is focused.
-                                if (preview != null) {
-                                    LivePreview(
-                                        preview,
-                                        Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp),
+                        if (tv) {
+                            // Method 2 (Adnan's pick): a vertical channel list the
+                            // remote zaps through with up/down alone, and a big
+                            // 16:9 preview filling the rest of the screen.
+                            Row(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(0.40f).fillMaxHeight()) {
+                                    ChannelListTv(
+                                        shown, g, favs, nowMs, bottom,
+                                        emptyText = when (section) {
+                                            "fav" -> "ما عندك مفضلة بعد. اضغط OK مطوّلاً على أي قناة فتثبت هنا."
+                                            "recent" -> "ما شاهدت قنوات بعد."
+                                            else -> "ما فيه قنوات بهالاختيار."
+                                        },
+                                        onOpen = { ch -> openChannel(shown, ch) },
+                                        onFav = { ch ->
+                                            val wasFav = ch.id in favs
+                                            Live.toggleFavourite(ch.id); favs = Live.favourites()
+                                            notice = if (wasFav) "أُزيلت «${ch.name}» من المفضلة" else "★ أُضيفت «${ch.name}» إلى المفضلة"
+                                        },
+                                        onFocus = { ch -> preview = ch },
                                     )
-                                } else {
-                                    Box(
-                                        Modifier.fillMaxWidth().padding(start = 28.dp, end = 48.dp).height(170.dp)
-                                            .background(Color.Black, RoundedCornerShape(16.dp))
-                                            .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(16.dp)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                                }
+                                Column(
+                                    Modifier.weight(0.60f).fillMaxHeight()
+                                        .padding(start = 16.dp, end = 48.dp, top = 8.dp, bottom = 40.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    if (preview != null) {
+                                        LivePreview(preview, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                                         Text(
-                                            "قف على قناة وتظهر معاينتها الصامتة هنا",
-                                            color = Sport.InkMuted, style = MaterialTheme.typography.bodyMedium,
+                                            preview!!.name, color = Sport.InkText,
+                                            style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         )
+                                        NowNext(preview!!, g, nowMs)
+                                    } else {
+                                        Box(
+                                            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                                .background(Color.Black, RoundedCornerShape(16.dp))
+                                                .border(1.dp, Color(0xFF2B2B30), RoundedCornerShape(16.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("مرّر على قناة للمعاينة", color = Sport.InkMuted, style = MaterialTheme.typography.bodyLarge)
+                                        }
                                     }
                                 }
-                                VSpace(12.dp)
                             }
+                        } else {
                             ChannelGrid(
                                 shown, g, favs, nowMs, bottom,
                                 emptyText = when (section) {
-                                    "fav" -> "ما عندك مفضلة بعد. اضغط النجمة ★ بجانب أي قناة، أو اضغطها مطوّلاً على التلفزيون، فتثبت هنا."
+                                    "fav" -> "ما عندك مفضلة بعد. اضغط النجمة ★ بجانب أي قناة فتثبت هنا."
                                     "recent" -> "ما شاهدت قنوات بعد."
                                     else -> "ما فيه قنوات بهالاختيار."
                                 },
@@ -627,7 +662,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
                                     Live.toggleFavourite(ch.id); favs = Live.favourites()
                                     notice = if (wasFav) "أُزيلت «${ch.name}» من المفضلة" else "★ أُضيفت «${ch.name}» إلى المفضلة · تلقاها في شريحة «المفضلة» فوق"
                                 },
-                                onFocus = { ch -> if (tv) preview = ch },
+                                onFocus = {},
                             )
                         }
                     }
@@ -742,7 +777,8 @@ private fun ScheduleSkeleton(bottom: Dp) {
     LazyVerticalGrid(
         columns = if (tv) GridCells.Adaptive(380.dp) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
-            start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
+            start = if (tv) 48.dp else 14.dp, end = if (tv) 16.dp else 14.dp,
+            top = 8.dp, bottom = bottom + if (tv) 40.dp else 16.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1241,6 +1277,87 @@ private fun ToggleChip(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** TV method 2: one vertical list, up/down zapping, focus always visible. */
+@Composable
+private fun ChannelListTv(
+    shown: List<Live.Channel>, guide: Live.Guide?, favs: List<Long>, nowMs: Long, bottom: Dp,
+    emptyText: String,
+    onOpen: (Live.Channel) -> Unit,
+    onFav: (Live.Channel) -> Unit,
+    onFocus: (Live.Channel) -> Unit,
+) {
+    val currentId = remember(shown) { Live.lastChannel }
+    val currentIndex = shown.indexOfFirst { it.id == currentId }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = if (currentIndex > 0) currentIndex else 0,
+    )
+    LaunchedEffect(Unit) {
+        if (currentIndex >= 0) runCatching { listState.scrollToItem(currentIndex) }
+    }
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(start = 48.dp, end = 8.dp, top = 8.dp, bottom = bottom + 40.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (shown.isEmpty()) item(key = "empty") {
+            Text(emptyText, color = Sport.InkMuted, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+        }
+        items(shown, key = { it.id }) { ch ->
+            ChannelListRowTv(
+                ch, guide, fav = ch.id in favs, nowMs, current = ch.id == currentId,
+                onOpen = { onOpen(ch) }, onFav = { onFav(ch) }, onFocus = { onFocus(ch) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChannelListRowTv(
+    ch: Live.Channel, guide: Live.Guide?, fav: Boolean, nowMs: Long,
+    current: Boolean = false,
+    onOpen: () -> Unit, onFav: () -> Unit, onFocus: () -> Unit,
+) {
+    Focusable(onOpen, shape = RoundedCornerShape(14.dp), lift = 1f, onLongClick = onFav, onFocus = onFocus) { focused ->
+        Row(
+            // Fixed height so zapping never re-lays-out the list under the remote.
+            Modifier.fillMaxWidth().height(68.dp)
+                .background(if (focused) Sport.SurfaceHi else Sport.Surface, RoundedCornerShape(14.dp))
+                .border(
+                    if (focused || current) 3.dp else 1.dp,
+                    if (focused) Sport.Pink else if (current) Sport.Amber else Color(0xFF2B2B30),
+                    RoundedCornerShape(14.dp),
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Logo(ch, 44.dp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    ch.name, color = Sport.InkText,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                val cur = guide?.current(ch.id, nowMs)
+                if (cur != null) Text(
+                    cur.title, color = Sport.InkMuted,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            if (current) Text(
+                "● آخر قناة", color = Color.Black,
+                modifier = Modifier.background(Sport.Amber, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            if (Live.isLocked(ch)) Ic(Icons.Lock, 15.dp, Sport.InkMuted)
+            Ic(Icons.Star, 18.dp, if (fav) Sport.Amber else Sport.InkMuted)
+            if (ch.num > 0) Text("⁦${ch.num}⁩", color = Sport.InkMuted, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
 @Composable
 private fun ChannelGrid(
     shown: List<Live.Channel>, guide: Live.Guide?, favs: List<Long>, nowMs: Long, bottom: Dp,
@@ -1261,16 +1378,9 @@ private fun ChannelGrid(
     LaunchedEffect(Unit) {
         if (currentIndex >= 0) runCatching { gridState.scrollToItem(currentIndex) }
     }
-    if (currentIndex >= 0) {
-        Text(
-            "● آخر قناة شاهدتها مميزة بإطار وشارة «آخر قناة» ومرّرنا إليها تلقائياً · النجمة ★ بجانب أي قناة تفضّلها",
-            color = Sport.InkMuted, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = 6.dp),
-        )
-    }
     LazyVerticalGrid(
         state = gridState,
-        columns = if (tv) GridCells.Adaptive(220.dp) else GridCells.Fixed(1),
+        columns = if (tv) GridCells.Fixed(4) else GridCells.Fixed(1),
         contentPadding = PaddingValues(
             start = if (tv) 28.dp else 14.dp, end = if (tv) 48.dp else 14.dp, bottom = bottom + 16.dp,
         ),
@@ -1387,7 +1497,7 @@ private fun ChannelCard(
             // Fixed height: the focus hint and the now/next lines come and go
             // with focus and guide data, and a card that grows re-lays-out the
             // whole grid under the remote on every step.
-            Modifier.fillMaxWidth().height(172.dp)
+            Modifier.fillMaxWidth().height(148.dp)
                 .background(
                     Brush.linearGradient(listOf(if (focused) Sport.SurfaceHi else Sport.Surface, if (focused) Sport.SurfaceHi else Sport.Surface)),
                     RoundedCornerShape(20.dp),
@@ -1419,10 +1529,10 @@ private fun ChannelCard(
                 }
             }
             VSpace(10.dp)
-            Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(ch.name, color = Sport.InkText, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             NowNext(ch, guide, nowMs)
             if (focused) Text(
-                if (fav) "★ مفضلة · اضغط OK مطوّلاً لإزالتها من المفضلة" else "اضغط OK مطوّلاً لتفضيل هذه القناة ★",
+                if (fav) "★ مفضلة" else "OK مطوّلاً للتفضيل ★",
                 color = Sport.Amber, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 modifier = Modifier.padding(top = 6.dp),
             )
