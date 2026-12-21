@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fivebroz.android.data.Stream
 import com.fivebroz.android.player.StreamInfo
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 /**
  * The sources of a film or an episode, laid out to be read at a glance:
@@ -192,7 +194,7 @@ private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, o
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
             Modifier.fillMaxWidth()
-                .androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .verticalScroll(rememberScrollState())
                 .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
         ) {
             Text("تفاصيل الملف", style = MaterialTheme.typography.titleMedium)

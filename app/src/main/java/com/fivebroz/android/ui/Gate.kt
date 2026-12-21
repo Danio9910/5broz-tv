@@ -55,6 +55,7 @@ import androidx.compose.ui.window.Dialog
 import com.fivebroz.android.data.Api
 import com.fivebroz.android.data.Prefs
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.focusProperties
 
 @OptIn(ExperimentalLayoutApi::class)
 /** A single-line input that looks like the rest of the app and works with a remote. */
@@ -113,7 +114,7 @@ fun Field(
         Modifier.fillMaxWidth()
             // The box is a tap target only; the field inside is the one focus
             // target (two nested targets meant one invisible stop for the remote).
-            .androidx.compose.ui.focus.focusProperties { canFocus = false }
+            .focusProperties { canFocus = false }
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 editing = true
                 runCatching { req.requestFocus() }
