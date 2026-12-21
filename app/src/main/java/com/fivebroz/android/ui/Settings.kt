@@ -80,6 +80,10 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
     if (tick < 0) return // reading it makes the screen redraw after each change
     fun changed() { tick++ }
     val gap = Arrangement.spacedBy(8.dp)
+    // Settings opens as a dialog (its own window): without an entry focus the
+    // remote has nothing to move from. Land on the back button, retrying.
+    val entryFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (tv) entryFr.focusWithRetry() }
 
     Box(Modifier.fillMaxSize().background(C.Ink950)) {
         Column(
@@ -87,7 +91,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                 .then(if (tv) Modifier.padding(48.dp) else Modifier.statusBarsPadding().padding(horizontal = 16.dp)),
         ) {
             Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Focusable(onBack, shape = CircleShape, lift = 1f, ring = false) {
+                Focusable(onBack, shape = CircleShape, lift = 1f, ring = false, focusRequester = entryFr) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Ic(Icons.Back, 22.dp) }
                 }
                 Text("الإعدادات", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineMedium)
@@ -309,6 +313,42 @@ fun SettingsScreen(onBack: () -> Unit, onAddons: () -> Unit) {
                         }
                     }
                 }
+            }
+                        Section("التخزين", "الكاش ينمسح وحده عند كل تشغيل وله سقف ثابت. التنزيلات والإعدادات والبروفايلات ما تنلمس.") {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var sizes by remember { mutableStateOf<com.fivebroz.android.data.Storage.Sizes?>(null) }
+                var cleared by remember { mutableStateOf<String?>(null) }
+                androidx.compose.runtime.LaunchedEffect(tick) {
+                    sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.fivebroz.android.data.Storage.sizes(ctx)
+                    }
+                }
+                val sz = sizes
+                if (sz == null) Text("نحسب…", color = C.Muted)
+                else {
+                    listOf("التطبيق" to sz.app, "الكاش" to sz.cache, "التنزيلات" to sz.downloads).forEach { (label, bytes) ->
+                        Row(
+                            Modifier.fillMaxWidth().widthIn(max = 420.dp).padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, Modifier.weight(1f), color = C.Paper, style = MaterialTheme.typography.bodyLarge)
+                            Text(gbText(bytes), color = C.Muted, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                VSpace(10.dp)
+                GoldButton("مسح الكاش", {
+                    scope.launch {
+                        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.fivebroz.android.player.TorrServer.removeAll()
+                            com.fivebroz.android.data.Storage.clearCache(ctx)
+                        }
+                        cleared = "انمسح الكاش وتحرر ${gbText(freed)}. التنزيلات والإعدادات زي ما هي."
+                        changed()
+                    }
+                }, filled = false)
+                cleared?.let { VSpace(6.dp); Text(it, color = C.Muted) }
             }
             Section("عن التطبيق") {
                 Text("5broz — الإصدار ${com.fivebroz.android.BuildConfig.VERSION_NAME}", color = C.Muted)

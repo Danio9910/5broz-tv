@@ -44,7 +44,7 @@ object TorrServer {
         if (!bin.exists()) { ok = false; return false }
         if (alive()) { ok = true; return true } // left running by an earlier process of ours
         return runCatching {
-            val dir = File(ctx.filesDir, "torrserver").apply { mkdirs() }
+            val dir = com.fivebroz.android.data.Storage.torrServerDir(ctx).apply { mkdirs() } // cacheDir: counted and clearable as cache, swept at cold start
             proc = ProcessBuilder(bin.absolutePath, "-p", "$PORT", "-i", "127.0.0.1", "-d", dir.absolutePath, "-k")
                 .redirectErrorStream(true)
                 .redirectOutput(File(ctx.cacheDir, "torrserver.log"))
@@ -116,4 +116,16 @@ object TorrServer {
     fun remove(hash: String) { http("POST", "/torrents", """{"action":"rem","hash":"${hash.lowercase()}"}""") }
 
     suspend fun removeAsync(hash: String) = withContext(Dispatchers.IO) { remove(hash) }
+
+    /** Drop every torrent the server holds (cold start / «مسح الكاش»). Best effort. */
+    fun removeAll() {
+        val body = http("POST", "/torrents", "{\"action\":\"list\"}") ?: return
+        runCatching {
+            val a = org.json.JSONArray(body)
+            for (i in 0 until a.length()) {
+                val h = a.optJSONObject(i)?.optString("hash").orEmpty()
+                if (h.isNotBlank()) remove(h)
+            }
+        }
+    }
 }

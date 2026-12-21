@@ -187,8 +187,14 @@ fun SourcePicker(
 /** A long press on a file: everything its addon says about it, as it says it. */
 @Composable
 private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, onClose: () -> Unit) {
+    val entryFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { entryFr.focusWithRetry() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        Column(Modifier.fillMaxWidth().background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .background(C.Ink900, RoundedCornerShape(20.dp)).padding(20.dp),
+        ) {
             Text("تفاصيل الملف", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             fun line(k: String, v: String?) = v?.let { k to it }
@@ -219,7 +225,7 @@ private fun SourceDetails(s: StreamInfo, f: com.fivebroz.android.player.Facts, o
                 style = MaterialTheme.typography.labelSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             )
             Spacer(Modifier.height(14.dp))
-            GoldButton("إغلاق", onClose, filled = false)
+            GoldButton("إغلاق", onClose, filled = false, focusRequester = entryFr)
         }
     }
 }

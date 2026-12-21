@@ -123,6 +123,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Remote rescue: Compose only receives keys while something is focused, so
+     * one lost focus used to kill the remote across the whole platform. If an
+     * arrow/OK arrives with nothing focused, plant focus (see RemoteFocus)
+     * and swallow the press so it doesn't also click what it just focused.
+     */
+    private val rescuedKeys = mutableSetOf<Int>()
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val dir = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> androidx.compose.ui.focus.FocusDirection.Up
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> androidx.compose.ui.focus.FocusDirection.Down
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> androidx.compose.ui.focus.FocusDirection.Left
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> androidx.compose.ui.focus.FocusDirection.Right
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+            android.view.KeyEvent.KEYCODE_ENTER,
+            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> androidx.compose.ui.focus.FocusDirection.Down
+            else -> null
+        }
+        if (dir != null) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                com.fivebroz.android.ui.RemoteFocus.focused <= 0 &&
+                com.fivebroz.android.ui.RemoteFocus.rescue?.invoke(dir) == true
+            ) {
+                rescuedKeys += event.keyCode
+                return true
+            }
+            if (event.action == android.view.KeyEvent.ACTION_UP && rescuedKeys.remove(event.keyCode)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeRemoteLink(intent)

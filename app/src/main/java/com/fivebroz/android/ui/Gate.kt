@@ -76,6 +76,10 @@ fun Field(
     onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var counted by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (counted) RemoteFocus.focused-- }
+    }
     val isTv = LocalIsTv.current
     // On TV (TCL etc.) a merely focused field must NOT raise the IME: the
     // on-screen keyboard captured the remote and never went away, trapping
@@ -107,7 +111,9 @@ fun Field(
     }
     Box(
         Modifier.fillMaxWidth()
-            // Tapping anywhere on the box focuses the input and opens the keyboard.
+            // The box is a tap target only; the field inside is the one focus
+            // target (two nested targets meant one invisible stop for the remote).
+            .androidx.compose.ui.focus.focusProperties { canFocus = false }
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 editing = true
                 runCatching { req.requestFocus() }
@@ -167,6 +173,8 @@ fun Field(
                     }
                 }
                 .onFocusChanged {
+                    if (it.isFocused && !counted) { counted = true; RemoteFocus.focused++ }
+                    if (!it.isFocused && counted) { counted = false; RemoteFocus.focused-- }
                     focused = it.isFocused
                     onFocusChanged?.invoke(it.isFocused)
                     if (!it.isFocused) { editing = !isTv; keyboard?.hide() }
@@ -198,7 +206,7 @@ fun GateScreen(onPass: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    LaunchedEffect(Unit) { fr.focusWithRetry() }
 
     Box(Modifier.fillMaxSize().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
@@ -226,7 +234,7 @@ fun CodeDialog(title: String, onDismiss: () -> Unit, onOk: () -> Unit) {
             if (Api.checkCode(code.trim())) onOk() else error = "رمز غير صحيح."
         }
     }
-    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    LaunchedEffect(Unit) { fr.focusWithRetry() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.background(C.Ink900, RoundedCornerShape(18.dp)).padding(24.dp).widthIn(max = 340.dp),
@@ -280,7 +288,7 @@ fun JoinPartyDialog(onDismiss: () -> Unit) {
             )
         }
     }
-    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    LaunchedEffect(Unit) { fr.focusWithRetry() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.background(C.Ink900, RoundedCornerShape(18.dp)).padding(24.dp).widthIn(max = 340.dp),

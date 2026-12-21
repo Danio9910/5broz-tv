@@ -95,7 +95,7 @@ fun ProfilesScreen(onChosen: () -> Unit) {
             failed = true
         }
     }
-    LaunchedEffect(profiles) { if (!profiles.isNullOrEmpty()) runCatching { first.requestFocus() } }
+    LaunchedEffect(profiles) { if (profiles != null) first.focusWithRetry() }
     BackHandler(enabled = manage && editing == null) { manage = false }
 
     fun choose(p: Profile) {
@@ -233,7 +233,7 @@ private fun PinDialog(p: Profile, onDismiss: () -> Unit, onOk: () -> Unit) {
             busy = false
         }
     }
-    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    LaunchedEffect(Unit) { fr.focusWithRetry() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.background(C.Ink900, RoundedCornerShape(18.dp)).padding(24.dp).widthIn(max = 320.dp),
@@ -290,7 +290,7 @@ private fun ProfileEditor(start: Profile, onClose: () -> Unit, onSaved: () -> Un
     fun close() { keyboard?.hide(); focusManager.clearFocus(force = true); onClose() }
     fun saved() { keyboard?.hide(); focusManager.clearFocus(force = true); onSaved() }
     BackHandler { close() }
-    LaunchedEffect(Unit) { if (isTv) runCatching { nameFr.requestFocus() } }
+    LaunchedEffect(Unit) { if (isTv) nameFr.focusWithRetry() }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {

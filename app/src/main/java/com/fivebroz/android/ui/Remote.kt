@@ -211,6 +211,8 @@ fun TvRemoteCode(onClose: () -> Unit) {
     val id = remember { Household.myId(ctx) }
     val url = "https://www.5broz.com/r.html?d=$id"
     val qr = remember(url) { qrBitmap(url, 420) }
+    val entryFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { entryFr.focusWithRetry() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Row(
             Modifier.background(C.Ink900, RoundedCornerShape(20.dp)).padding(28.dp),
@@ -224,7 +226,7 @@ fun TvRemoteCode(onClose: () -> Unit) {
                 VSpace(10.dp)
                 Text("تكتب البحث وتتنقل من جوالك.", color = C.Paper)
                 VSpace(18.dp)
-                GoldButton("تم", onClose)
+                GoldButton("تم", onClose, focusRequester = entryFr)
             }
             Box(Modifier.size(220.dp).background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(14.dp)).padding(12.dp)) {
                 Image(qr.asImageBitmap(), "رمز الريموت", Modifier.fillMaxSize())

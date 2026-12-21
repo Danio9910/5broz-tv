@@ -170,7 +170,7 @@ fun PersonCard(p: CastMember, onOpen: (Preview) -> Unit, onAll: () -> Unit, onDi
             Spacer(Modifier.size(8.dp))
             val works = person?.works.orEmpty().filter { it.poster != null }.take(12)
             val first = remember { FocusRequester() }
-            LaunchedEffect(works.isNotEmpty()) { if (works.isNotEmpty()) runCatching { first.requestFocus() } }
+            LaunchedEffect(works.isNotEmpty()) { if (works.isNotEmpty()) first.focusWithRetry() }
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (person == null) items(5) { Skeleton(Modifier.width(92.dp).size(92.dp, 138.dp)) }
                 else items(works.size, key = { works[it].id }) { i ->

@@ -644,7 +644,7 @@ private fun TvHome(
         }
     }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWithRetry() }
 
     val defaultSpec = LocalBringIntoViewSpec.current
     // Netflix-style: the list moves a whole row at a time, so the focused row (with its heading)

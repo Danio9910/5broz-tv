@@ -380,6 +380,26 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
             // The rail is entered only with the side arrow: up/down inside a page never wander into it
             // (Google TV / Netflix). Up from the first row reaches the page's top bar directly.
             val fm = androidx.compose.ui.platform.LocalFocusManager.current
+            // Rescue path: if focus was lost entirely (initial request raced a
+            // slow first composition, a dialog closed into nowhere, returning
+            // from the player), MainActivity calls this on the next arrow/OK
+            // press so the press plants focus instead of dying. moveFocus with
+            // nothing focused searches from the root and lands on the first item.
+            androidx.compose.runtime.SideEffect {
+                RemoteFocus.rescue = { dir -> runCatching { fm.moveFocus(dir) }.getOrDefault(false) }
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { RemoteFocus.rescue = null }
+            }
+            // Tab switches recompose the page instantly; if the old page held
+            // focus and the new one hasn't claimed it, plant it after a beat
+            // instead of waiting for a dead first press.
+            androidx.compose.runtime.LaunchedEffect(tab) {
+                kotlinx.coroutines.delay(400)
+                if (RemoteFocus.focused <= 0) {
+                    runCatching { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                }
+            }
             val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
             val railFr = remember { androidx.compose.ui.focus.FocusRequester() }
             Box(
@@ -394,8 +414,13 @@ private fun MainScreen(onOpen: (Preview) -> Unit, onSwitchProfile: () -> Unit) {
                     }
                     if (fm.moveFocus(dir)) return@onKeyEvent true
                     val towardRail = if (rtl) e.key == androidx.compose.ui.input.key.Key.DirectionRight else e.key == androidx.compose.ui.input.key.Key.DirectionLeft
-                    if (towardRail) railOn = true // the rail takes focus once it is focusable (see TvRail)
-                    true
+                    if (towardRail) {
+                        railOn = true // the rail takes focus once it is focusable (see TvRail)
+                        return@onKeyEvent true
+                    }
+                    // Not toward the rail: don't swallow — let Compose's own focus
+                    // search try, instead of the press dying here.
+                    false
                 },
             ) {
                 pages(tab) // instant switch: composing two heavy screens at once froze weak TVs
@@ -540,7 +565,7 @@ private fun TvRail(
 ) {
     var open by remember { mutableStateOf(false) }
     // after the composition that made the items focusable, not before
-    androidx.compose.runtime.LaunchedEffect(on) { if (on && !open) runCatching { entry.requestFocus() } }
+    androidx.compose.runtime.LaunchedEffect(on) { if (on && !open) entry.focusWithRetry() }
     val w by animateDpAsState(if (open) 230.dp else RAIL, tween(280, easing = EaseInOut), label = "rail")
     Column(
         Modifier

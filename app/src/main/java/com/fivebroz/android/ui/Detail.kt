@@ -193,7 +193,7 @@ fun DetailScreen(type: String, id: String, onOpen: (Preview) -> Unit, onBack: ()
     fun restorePlayFocus() {
         if (isTv) scope.launch {
             kotlinx.coroutines.delay(60) // let the panel leave composition first
-            runCatching { playFr.requestFocus() }
+            playFr.focusWithRetry()
         }
     }
 
@@ -845,7 +845,7 @@ private fun TvDetail(
     val d = m.d
     val g = 56.dp
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { runCatching { playFr.requestFocus() } }
+    LaunchedEffect(Unit) { playFr.focusWithRetry() }
 
     val artKey = remember { Shared.fresh() }
     // The film's picture fills the screen (Apple TV), darkening toward the words and the rows.
@@ -1061,7 +1061,7 @@ private fun rememberSources(type: String, videoId: String): SourcesState {
 @Composable
 private fun DownloadFrame(isTv: Boolean, title: String, onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val closeFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (isTv) runCatching { closeFr.requestFocus() } }
+    LaunchedEffect(Unit) { if (isTv) closeFr.focusWithRetry() }
     if (isTv) {
         Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
             // Focus is trapped in the panel: the page behind it must not take
@@ -1111,7 +1111,7 @@ private fun DownloadSheet(isTv: Boolean, type: String, videoId: String, title: S
     val list = src.list
     val langs = rememberSubLangs(type, videoId)
     val fr = remember { FocusRequester() }
-    LaunchedEffect(list) { if (isTv && !list.isNullOrEmpty()) runCatching { fr.requestFocus() } }
+    LaunchedEffect(list) { if (isTv && !list.isNullOrEmpty()) fr.focusWithRetry() }
     DownloadFrame(isTv, title, onClose) {
         when {
             src.failed -> Column(Modifier.padding(horizontal = if (isTv) 24.dp else 0.dp)) {
@@ -1150,7 +1150,7 @@ private fun SeasonDownloadSheet(isTv: Boolean, season: Int, eps: List<Pair<Strin
     val fits = need == null || need <= storageOf(ctx).first
     val pad = if (isTv) 24.dp else 0.dp
     val fr = remember { FocusRequester() }
-    LaunchedEffect(qualities) { if (isTv && qualities.isNotEmpty()) runCatching { fr.requestFocus() } }
+    LaunchedEffect(qualities) { if (isTv && qualities.isNotEmpty()) fr.focusWithRetry() }
     DownloadFrame(isTv, "تنزيل الموسم $season كامل", onClose) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = pad)) {
             Text("${eps.size} حلقة، تتنزل وحدة بعد وحدة. كل حلقة نختار لها أفضل ملف بالجودة اللي تختارها.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
@@ -1247,8 +1247,8 @@ private fun SourcesSidePanel(type: String, videoId: String, onClose: () -> Unit,
     val list = src.list
     val fr = remember { FocusRequester() }
     val closeFr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { closeFr.requestFocus() } }
-    LaunchedEffect(list) { if (!list.isNullOrEmpty()) runCatching { fr.requestFocus() } }
+    LaunchedEffect(Unit) { closeFr.focusWithRetry() }
+    LaunchedEffect(list) { if (!list.isNullOrEmpty()) fr.focusWithRetry() }
     Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).background(C.Ink900).padding(vertical = 28.dp)

@@ -87,6 +87,36 @@ import coil.request.ImageRequest
 import com.fivebroz.android.data.Preview
 import com.fivebroz.android.data.Profile
 
+
+/**
+ * Live remote-focus bookkeeping. The platform's arrow handling lives inside
+ * Compose, so it only receives keys while something is focused; if the one
+ * initial focus request of a screen silently fails (node not attached yet on
+ * a slow TV), every press dies and nothing ever re-plants focus — the remote
+ * looks dead across the whole platform. [focused] counts elements holding
+ * focus right now; MainActivity watches it and, on an arrow/OK press with
+ * zero focus, calls [rescue] (registered by the TV shell) to plant focus
+ * again instead of letting the press vanish.
+ */
+object RemoteFocus {
+    @Volatile var focused = 0
+    /** Plant focus and move [dir] (a FocusDirection); true if handled. Set by the TV shell. */
+    @Volatile var rescue: ((androidx.compose.ui.focus.FocusDirection) -> Boolean)? = null
+}
+
+/**
+ * Ask for focus, and keep asking for a few frames. A single requestFocus() in
+ * a LaunchedEffect silently fails when the node is not attached yet (a lazy
+ * item still composing on a weak TV) — and that one silent failure used to
+ * leave the whole platform with nothing focused. Same cure the player got.
+ */
+suspend fun FocusRequester.focusWithRetry(times: Int = 12) {
+    repeat(times) {
+        if (runCatching { requestFocus() }.getOrDefault(false)) return
+        kotlinx.coroutines.delay(70)
+    }
+}
+
 /**
  * A page's top bar on TV: reachable with up/down, never by a side press from the rows below
  * (that would jump out of the row instead of reaching the side menu).
@@ -124,6 +154,10 @@ fun Focusable(
     content: @Composable (focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var counted by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (counted) RemoteFocus.focused-- }
+    }
     val source = remember { MutableInteractionSource() }
     val touchPressed by source.collectIsPressedAsState()
     // The remote's OK held down: tracked from the key itself, so the sink shows
@@ -175,6 +209,8 @@ fun Focusable(
             }
             .then(fr)
             .onFocusChanged {
+                if (it.isFocused && !counted) { counted = true; RemoteFocus.focused++ }
+                if (!it.isFocused && counted) { counted = false; RemoteFocus.focused-- }
                 // a soft tick as the remote moves (follows the TV's own sound setting)
                 if (tv && it.isFocused && !focused) view.playSoundEffect(android.view.SoundEffectConstants.NAVIGATION_DOWN)
                 focused = it.isFocused
@@ -969,7 +1005,12 @@ fun OneTimeTip(key: String, text: String, modifier: Modifier = Modifier) {
         Prefs.setTipSeen(key)
         show = false
     }
-    Focusable({ Prefs.setTipSeen(key); show = false }, modifier, RoundedCornerShape(14.dp), lift = 1f, ring = false) {
+    Focusable(
+        { Prefs.setTipSeen(key); show = false },
+        // A hint that hides itself must never hold remote focus.
+        modifier.then(if (LocalIsTv.current) Modifier.focusProperties { canFocus = false } else Modifier),
+        RoundedCornerShape(14.dp), lift = 1f, ring = false,
+    ) {
         Row(
             Modifier.background(C.Paper).padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 340.dp),
             verticalAlignment = Alignment.CenterVertically,

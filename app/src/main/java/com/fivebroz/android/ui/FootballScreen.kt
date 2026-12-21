@@ -366,9 +366,13 @@ fun FootballScreen(bottom: Dp = 0.dp, onGoLive: () -> Unit, embedded: Boolean = 
         "scorers" to "الهدافون",
     )
 
+    // Back closes one level: search first, then the open section, then home.
+    androidx.activity.compose.BackHandler(enabled = query.isNotBlank() || section != "days") {
+        if (query.isNotBlank()) query = "" else section = "days"
+    }
     // Entry focus on TV lands on the first section chip, not the search field.
     val entryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (tv) runCatching { entryFocus.requestFocus() } }
+    LaunchedEffect(Unit) { if (tv) entryFocus.focusWithRetry() }
     SportBackdrop {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -1780,6 +1784,8 @@ internal fun MatchPage(
         detail = runCatching { Football.detail(m) }.getOrNull()
     }
     val tv = LocalIsTv.current
+    val entryFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (tv) entryFr.focusWithRetry() }
     Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !tv),
@@ -1824,7 +1830,7 @@ internal fun MatchPage(
                             color = Sport.InkText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        GoldButton("افتح القناة", { onOpenChannel(shown.first) }, fill = true)
+                        GoldButton("افتح القناة", { onOpenChannel(shown.first) }, fill = true, focusRequester = entryFr)
                         if (m.start > nowMs) {
                             GoldButton(
                                 if (reminded) "التذكير مضبوط ✓" else "ذكّرني قبلها بخمس دقايق",
@@ -1842,6 +1848,7 @@ internal fun MatchPage(
                         GoldButton(
                             if (picking) "إخفاء القنوات" else "اختر القناة يدوياً",
                             { picking = !picking }, filled = false, fill = true,
+                            focusRequester = if (shown == null) entryFr else null,
                         )
                         if (picking) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

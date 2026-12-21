@@ -272,7 +272,7 @@ fun UpdateCheck() {
     }
 
     val fr = remember { FocusRequester() }
-    LaunchedEffect(downloading, ready) { runCatching { fr.requestFocus() } }
+    LaunchedEffect(downloading, ready) { fr.focusWithRetry() }
 
     Dialog(onDismissRequest = { offer = null }) {
         Column(

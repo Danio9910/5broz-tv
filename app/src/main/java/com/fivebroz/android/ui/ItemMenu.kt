@@ -128,7 +128,7 @@ private fun ItemMenu(item: Preview, onOpen: (Preview) -> Unit, onDismiss: () -> 
             }
             Spacer(Modifier.height(14.dp))
             val first = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            LaunchedEffect(Unit) { first.focusWithRetry() }
             Box(Modifier.fillMaxWidth()) {
                 Focusable({ onDismiss(); onOpen(item) }, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1f, ring = false, focusRequester = first) { f ->
                     MenuLine(Icons.Info, "عرض التفاصيل", f)
@@ -214,7 +214,7 @@ fun ActionSheet(title: String, items: List<SheetItem>, onDismiss: () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
             val first = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            LaunchedEffect(Unit) { first.focusWithRetry() }
             items.forEachIndexed { i, it ->
                 Focusable({ onDismiss(); it.action() }, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1f, ring = false, focusRequester = if (i == 0) first else null) { f ->
                     Row(
@@ -268,7 +268,7 @@ fun EpisodeSheet(title: String, overview: String?, watched: Boolean, items: List
             }
             Spacer(Modifier.height(12.dp))
             val first = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            LaunchedEffect(Unit) { first.focusWithRetry() }
             items.forEachIndexed { i, it ->
                 Focusable({ onDismiss(); it.action() }, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), lift = 1f, ring = false, focusRequester = if (i == 0) first else null) { f ->
                     Row(

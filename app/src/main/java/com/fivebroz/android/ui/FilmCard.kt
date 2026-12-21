@@ -247,7 +247,7 @@ fun PlayOrb(onClick: () -> Unit, glow: () -> Color, icon: ImageVector = Icons.Pl
     // "focus Play" can miss it: when it is the one to start on, it takes focus as it appears.
     if (focusRequester != null) LaunchedEffect(focusRequester) {
         kotlinx.coroutines.delay(60)
-        runCatching { focusRequester.requestFocus() }
+        focusRequester.focusWithRetry()
     }
     Focusable(onClick, modifier, CircleShape, lift = 1.08f, focusRequester = focusRequester, ring = false) { f ->
         Box(

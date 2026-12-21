@@ -422,7 +422,7 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
     LaunchedEffect(lineup != null) {
         if (tv && lineup != null && !entryDone) {
             entryDone = true
-            runCatching { entryFocus.requestFocus() }
+            entryFocus.focusWithRetry()
         }
     }
     val l = lineup
@@ -658,6 +658,9 @@ private fun LiveLineup(bottom: Dp, onLoggedOut: () -> Unit) {
 private fun PinDialog(onDismiss: () -> Unit, onOk: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    val entryFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { entryFr.focusWithRetry() }
+    fun submit() { if (Live.verifyLockPin(pin)) onOk() else wrong = true }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.background(Color(0xFF141416), RoundedCornerShape(22.dp)).padding(24.dp),
@@ -666,11 +669,9 @@ private fun PinDialog(onDismiss: () -> Unit, onOk: () -> Unit) {
         ) {
             Ic(Icons.Lock, 26.dp, Sport.Pink)
             Text("هذي مقفلة برمز", color = Sport.InkText, style = MaterialTheme.typography.titleMedium)
-            Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "الرمز", onDone = {}, numeric = true, secret = true)
+            Field(pin, { pin = it.filter { c -> c.isDigit() }.take(8) }, "الرمز", onDone = { submit() }, numeric = true, secret = true, focusRequester = entryFr)
             if (wrong) Text("الرمز غلط", color = Color(0xFFFF8A8D), style = MaterialTheme.typography.bodySmall)
-            GoldButton("افتح", {
-                if (Live.verifyLockPin(pin)) onOk() else wrong = true
-            }, fill = true)
+            GoldButton("افتح", { submit() }, fill = true)
             GoldButton("رجوع", onDismiss, filled = false, fill = true)
         }
     }
@@ -874,6 +875,8 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
         mutableStateOf(Live.hasReminder(m.channel.id, m.programme.start))
     }
     val tv = LocalIsTv.current
+    val entryFr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (tv) entryFr.focusWithRetry() }
     val maxH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.92f).dp
     Dialog(
         onDismissRequest = onDismiss,
@@ -927,6 +930,7 @@ private fun MatchSheet(m: Live.Match, nowMs: Long, onDismiss: () -> Unit, onOpen
                     )
                 },
                 fill = true,
+                focusRequester = entryFr,
             )
             GoldButton("افتح القناة الحين", onOpenChannel, filled = false, fill = true)
             GoldButton("رجوع", onDismiss, filled = false, fill = true)

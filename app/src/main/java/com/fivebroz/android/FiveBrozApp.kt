@@ -36,7 +36,18 @@ object RemoteBus {
  * carries out what a phone asks: remote-control keys, typed searches, "open this", and
  * "continue this film here".
  */
-class FiveBrozApp : Application() {
+class FiveBrozApp : Application(), coil.ImageLoaderFactory {
+    /** Poster cache with a hard disk cap; Coil's default grows to a share of the disk. */
+    override fun newImageLoader(): coil.ImageLoader =
+        coil.ImageLoader.Builder(this)
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(com.fivebroz.android.data.Storage.imageCacheDir(this))
+                    .maxSizeBytes(com.fivebroz.android.data.Storage.IMAGE_CACHE_CAP)
+                    .build()
+            }
+            .build()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var started = 0
     private var loop: Job? = null
@@ -51,6 +62,9 @@ class FiveBrozApp : Application() {
         super.onCreate()
         Prefs.init(this)
         Crashes.install(this)
+        // Free orphaned stream cache from a process that never cleaned up
+        // (TV switched off mid-film). Nothing is playing at cold start.
+        Thread { com.fivebroz.android.data.Storage.cleanupOnStart(this) }.start()
         com.fivebroz.android.player.DownloadService.watchNetwork(this)
         com.fivebroz.android.data.Connectivity.start(this)
         com.fivebroz.android.player.StreamPrefetch.isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
@@ -91,6 +105,9 @@ class FiveBrozApp : Application() {
                 if (now - lastBeat > 60_000) {
                     lastBeat = now
                     launch { Household.heartbeat(this@FiveBrozApp, isTv) }
+                    launch(kotlinx.coroutines.Dispatchers.IO) {
+                        com.fivebroz.android.data.Storage.enforceCaps(this@FiveBrozApp)
+                    }
                 }
                 // Only TVs take requests; phones just announce themselves.
                 if (isTv && Prefs.profileId != null) {

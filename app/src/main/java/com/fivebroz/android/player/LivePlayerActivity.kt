@@ -913,6 +913,10 @@ class LivePlayerActivity : ComponentActivity() {
                     factory = { c ->
                         PlayerView(c).apply {
                             useController = false
+                            // Never steal window focus from Compose: a focusable
+                            // PlayerView swallows the remote keys Compose owns.
+                            isFocusable = false
+                            isFocusableInTouchMode = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             player = tile.player
                             keepScreenOn = true

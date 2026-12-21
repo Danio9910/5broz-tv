@@ -192,7 +192,7 @@ fun FilterPanel(
         }
     }
     if (tv) {
-        LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+        LaunchedEffect(Unit) { first.focusWithRetry() }
         Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize()) {
                 body(
