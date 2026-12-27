@@ -88,7 +88,7 @@ data class Browse(
     }
 }
 
-data class Row(val title: String, val items: List<Preview>, val style: String? = null, val more: String? = null)
+data class Row(val title: String, val items: List<Preview>, val style: String? = null, val more: String? = null, val total: Int = 0)
 
 /** A genre tile on the home page (artwork from a popular title in it). */
 data class GenreTile(val id: String, val name: String, val image: String?)
@@ -186,7 +186,7 @@ object Api {
             top10 = o.optJSONArray("top10").mapObjects(::parsePreview),
             rows = o.optJSONArray("rows").mapObjects { r ->
                 val items = r.optJSONArray("items").mapObjects(::parsePreview)
-                if (items.isEmpty()) null else Row(r.str("title") ?: "", items, r.str("style"), r.str("more"))
+                if (items.isEmpty()) null else Row(r.str("title") ?: "", items, r.str("style"), r.str("more"), r.optInt("total"))
             },
             genres = o.optJSONArray("genres").mapObjects { g -> GenreTile(g.str("id") ?: return@mapObjects null, g.str("name") ?: "", g.str("image")) },
         )
@@ -323,6 +323,16 @@ object Api {
     suspend fun browse(f: Browse, page: Int): List<Preview> = try {
         val q = "$B/api/home?browse=1&page=$page" + f.query() + kidsParam() + (if (f.ready) houseParam() else "")
         Net.getObj(q).optJSONArray("results").mapObjects(::parsePreview)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** The horror section: sub-genre rows, each with its real total, loaded only when opened. */
+    suspend fun horror(): List<Row> = try {
+        Net.getObj("$B/api/home?horror=1${kidsParam()}").optJSONArray("rows").mapObjects { r ->
+            val items = r.optJSONArray("items").mapObjects(::parsePreview)
+            if (items.isEmpty()) null else Row(r.str("title") ?: "", items, r.str("style"), r.str("more"), r.optInt("total"))
+        }
     } catch (_: Exception) {
         emptyList()
     }

@@ -98,7 +98,7 @@ fun AppNav() {
         else -> "main"
     }
     // Genre tiles on the home page open their own page.
-    LocalGenreNav.value = { g -> nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
+    LocalGenreNav.value = { g -> if (g.id == "27") nav.navigate("horror") else nav.navigate("genre/${enc(g.id)}/${enc(g.name)}") }
     LocalSeeAll.value = { title, more -> nav.navigate("more/${enc(more)}/${enc(title)}") }
     // The update window: over whatever screen is open (not only the home page), once past the gate.
     if (Prefs.gatePassed) UpdateCheck()
@@ -161,6 +161,13 @@ fun AppNav() {
             CompositionLocalProvider(LocalNavAnimScope provides this) {
                 ItemMenuHost({ nav.openTitle(it) }) {
                     MoreScreen(dec(e.arguments?.getString("title") ?: ""), dec(e.arguments?.getString("more") ?: ""), onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
+                }
+            }
+        }
+        composable("horror") {
+            CompositionLocalProvider(LocalNavAnimScope provides this) {
+                ItemMenuHost({ nav.openTitle(it) }) {
+                    HorrorScreen(onOpen = { nav.openTitle(it) }, onBack = { nav.popBackStack() })
                 }
             }
         }

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,12 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.fivebroz.android.data.LocalTransfer
 import com.fivebroz.android.data.Offline
 import com.fivebroz.android.data.OfflineItem
 import com.fivebroz.android.data.leftText
@@ -73,8 +70,6 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
     var wifiOnly by remember { mutableStateOf(com.fivebroz.android.data.Prefs.downloadWifiOnly) }
     var delWatched by remember { mutableStateOf(com.fivebroz.android.data.Prefs.deleteWatched) }
     var travel by remember { mutableStateOf(false) }
-    var sendItem by remember { mutableStateOf<OfflineItem?>(null) }
-    var receiving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             items = Offline.all(ctx)
@@ -92,10 +87,6 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Ic(Icons.Back, 22.dp) }
                     }
                     Text("التنزيلات", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.headlineMedium)
-                    if (isTv) {
-                        GoldButton("استقبال من الجوال", { receiving = true }, filled = false, icon = Icons.Tv)
-                        Box(Modifier.width(8.dp))
-                    }
                     GoldButton("جهّزني للسفر", { travel = true }, filled = false, icon = Icons.Download)
                 }
                 // the how-to line only once there's something here: an empty page says it once, under the popcorn
@@ -158,14 +149,12 @@ fun DownloadsScreen(bottom: androidx.compose.ui.unit.Dp = 0.dp, onBack: () -> Un
                     // when this one should be ready: everything before it in the queue, then itself
                     val before = open.takeWhile { it.videoId != d.videoId }
                     val eta = if (speed > 0 && d.status != "done") (leftBytes(before + d)) / speed else 0L
-                    DownloadRow(d, eta, isTv, first = open.firstOrNull()?.videoId == d.videoId, last = open.lastOrNull()?.videoId == d.videoId, onSend = { sendItem = d }) { items = Offline.all(ctx) }
+                    DownloadRow(d, eta, isTv, first = open.firstOrNull()?.videoId == d.videoId, last = open.lastOrNull()?.videoId == d.videoId) { items = Offline.all(ctx) }
                 }
             }
         }
     }
     if (travel) TravelSheet(isTv) { travel = false; items = Offline.all(ctx) }
-    sendItem?.let { item -> SendToTvSheet(item) { sendItem = null } }
-    if (receiving) ReceiveFromPhoneSheet(onClose = { receiving = false; items = Offline.all(ctx) }) { items = Offline.all(ctx) }
 }
 
 @Composable
@@ -188,7 +177,7 @@ private fun DlToggle(label: String, hint: String, on: Boolean, onChange: (Boolea
 }
 
 @Composable
-private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean, last: Boolean, onSend: () -> Unit, changed: () -> Unit) {
+private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean, last: Boolean, changed: () -> Unit) {
     val ctx = LocalContext.current
     val done = d.status == "done"
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -201,7 +190,7 @@ private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean
         ) {
             Img(d.poster, Modifier.width(64.dp).height(96.dp).clip(RoundedCornerShape(8.dp)))
         }
-        Column(Modifier.weight(1f).padding(horizontal = if (done && !isTv) 8.dp else 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(d.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (d.label.isNotBlank()) Text(d.label, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             VSpace(6.dp)
@@ -239,7 +228,6 @@ private fun DownloadRow(d: OfflineItem, eta: Long, isTv: Boolean, first: Boolean
                 else -> { DownloadService.resume(ctx, d.videoId); changed() }
             }
         }
-        if (done && !isTv) RowIcon(Icons.Tv, "أرسل للتلفزيون") { onSend() }
         RowIcon(Icons.Trash, "احذف") { DownloadService.cancel(ctx, d.videoId); changed() }
     }
 }
@@ -300,343 +288,6 @@ private fun DownloadButton(d: OfflineItem, onClick: () -> Unit) {
 private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Focusable(onClick, shape = CircleShape, lift = 1.08f, ring = true) {
         Box(Modifier.size(40.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Ic(icon, 20.dp, C.Paper.copy(alpha = 0.8f)) }
-    }
-}
-
-/** The sheet shell the transfer sheets share: a side panel on TV, a bottom sheet on the phone. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun TransferSheet(
-    title: String,
-    isTv: Boolean,
-    onClose: () -> Unit,
-    body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    val closeFr = remember { FocusRequester() }
-    // the remote lands on «إغلاق» first; everything else is a D-pad press away
-    LaunchedEffect(isTv) { if (isTv) closeFr.focusWithRetry() }
-    if (isTv) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(C.Ink950.copy(alpha = 0.6f))) {
-                Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(560.dp).background(C.Ink900).padding(28.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        GoldButton("إغلاق", onClose, filled = false, focusRequester = closeFr)
-                    }
-                    VSpace(14.dp)
-                    body()
-                }
-            }
-        }
-    } else {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Ink900) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    GoldButton("إغلاق", onClose, filled = false)
-                }
-                VSpace(12.dp)
-                body()
-            }
-        }
-    }
-}
-
-/** An error worth showing as-is only when the core already wrote it in Arabic. */
-private fun transferError(raw: String?, fallback: String): String =
-    raw?.takeIf { msg -> msg.any { it in '\u0600'..'\u06FF' } } ?: fallback
-
-/** Percent, bar, sizes, speed and time left for one transfer, either direction. */
-@Composable
-private fun TransferProgress(p: LocalTransfer.Progress) {
-    val frac = if (p.total > 0) (p.sent.toFloat() / p.total).coerceIn(0f, 1f) else 0f
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${(frac * 100).toInt()}٪", color = C.Gold, style = MaterialTheme.typography.titleMedium)
-    }
-    VSpace(8.dp)
-    ProgressLine(frac, Modifier.fillMaxWidth(), C.Gold)
-    VSpace(8.dp)
-    Text("${size(p.sent)} من ${size(p.total)}", color = C.Muted, style = MaterialTheme.typography.labelMedium)
-    if (p.speed > 0 && p.total > p.sent) {
-        Text(
-            "${speedText(p.speed)} · ${leftText((p.total - p.sent) / p.speed)}",
-            color = C.Paper.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium,
-        )
-    }
-}
-
-/**
- * «أرسل للتلفزيون» (phone): find TVs on this network, pick one, type the code it
- * shows, and watch the file go over — no internet involved.
- */
-@Composable
-private fun SendToTvSheet(item: OfflineItem, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var searching by remember { mutableStateOf(true) }
-    var searchTick by remember { mutableStateOf(0) }
-    var tvs by remember { mutableStateOf<List<LocalTransfer.TvFound>>(emptyList()) }
-    var chosen by remember { mutableStateOf<LocalTransfer.TvFound?>(null) }
-    var code by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
-    var cancelling by remember { mutableStateOf(false) }
-    var prog by remember { mutableStateOf<LocalTransfer.Progress?>(null) }
-    var result by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(searchTick) {
-        searching = true
-        tvs = runCatching { LocalTransfer.discover() }.getOrDefault(emptyList())
-        searching = false
-        // one TV around is the TV: spare the tap, it stays highlighted to change
-        if (tvs.size == 1) chosen = tvs.first()
-        else if (chosen != null && tvs.none { it.host == chosen?.host && it.port == chosen?.port }) chosen = null
-    }
-    LaunchedEffect(sending) {
-        if (!sending) return@LaunchedEffect
-        while (true) {
-            prog = LocalTransfer.sendProgress
-            delay(500)
-        }
-    }
-
-    fun startSend() {
-        val tv = chosen ?: return
-        if (sending || code.length != 6) return
-        sending = true
-        cancelling = false
-        result = null
-        prog = null
-        scope.launch {
-            val r = try {
-                LocalTransfer.send(ctx, tv, code, item)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-            prog = LocalTransfer.sendProgress
-            sending = false
-            cancelling = false
-            when {
-                r.isSuccess -> {
-                    failed = false
-                    result = "وصل «${item.name}» للتلفزيون — جاهز في تنزيلاته."
-                }
-                prog?.state == "cancelled" -> {
-                    failed = true
-                    result = "وقّفنا الإرسال، ما وصل شي للتلفزيون."
-                }
-                else -> {
-                    failed = true
-                    result = transferError(
-                        r.exceptionOrNull()?.message ?: prog?.error,
-                        "ما وصل — تأكد من الرمز وإن الجهازين على نفس الشبكة، وحاول مرة ثانية.",
-                    )
-                }
-            }
-        }
-    }
-
-    // leaving mid-send stops it: nothing keeps going behind a closed sheet
-    fun close() {
-        if (sending) LocalTransfer.cancelSend()
-        onClose()
-    }
-
-    TransferSheet("أرسل للتلفزيون", isTv = false, onClose = ::close) {
-        Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-            Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (item.label.isNotBlank()) Text(item.label, color = C.Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("بينرسل من جوالك للتلفزيون مباشرة، بدون نت · ${size(item.total)}", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-            VSpace(18.dp)
-            val msg = result
-            val p = prog
-            when {
-                msg != null -> {
-                    Text(
-                        msg,
-                        color = if (failed) Color(0xFFFF8A8D) else Color(0xFF7BE39B),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    VSpace(16.dp)
-                    if (failed) {
-                        GoldButton("حاول مرة ثانية", { result = null; searchTick++ }, Modifier.fillMaxWidth(), fill = true)
-                        VSpace(10.dp)
-                    }
-                    GoldButton("تم", ::close, Modifier.fillMaxWidth(), filled = !failed, fill = true)
-                }
-                sending -> {
-                    if (p == null || p.state == "waiting") {
-                        Text("نتصل بالتلفزيون…", color = C.Muted, style = MaterialTheme.typography.titleSmall)
-                    } else {
-                        TransferProgress(p)
-                    }
-                    VSpace(18.dp)
-                    GoldButton(
-                        if (cancelling) "نوقف الإرسال…" else "إلغاء الإرسال",
-                        { if (!cancelling) { cancelling = true; LocalTransfer.cancelSend() } },
-                        Modifier.fillMaxWidth().alpha(if (cancelling) 0.45f else 1f),
-                        filled = false, fill = true,
-                    )
-                }
-                searching -> {
-                    Text("ندور على تلفزيونات حولك…", color = C.Muted, style = MaterialTheme.typography.titleSmall)
-                    VSpace(12.dp)
-                    repeat(2) { Skeleton(Modifier.fillMaxWidth().height(56.dp).padding(bottom = 8.dp)) }
-                }
-                tvs.isEmpty() -> {
-                    Text(
-                        "افتح التنزيلات على التلفزيون واضغط استقبال من الجوال، وخلّي الجهازين على نفس الواي فاي — أو فعّل نقطة اتصال جوالك واشبك التلفزيون عليها. ما يحتاج إنترنت",
-                        color = C.Muted, style = MaterialTheme.typography.bodyMedium,
-                    )
-                    VSpace(16.dp)
-                    GoldButton("إعادة بحث", { searchTick++ }, Modifier.fillMaxWidth(), fill = true, icon = Icons.Search)
-                }
-                else -> {
-                    Text("اختر التلفزيون", style = MaterialTheme.typography.labelLarge)
-                    VSpace(8.dp)
-                    tvs.forEach { tv ->
-                        val on = chosen?.host == tv.host && chosen?.port == tv.port
-                        Focusable({ chosen = tv }, Modifier.fillMaxWidth().padding(bottom = 8.dp), RoundedCornerShape(14.dp), lift = 1.02f) { f ->
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .background(if (on) C.Paper else C.Ink800, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Ic(Icons.Tv, 22.dp, if (on) C.Ink950 else C.Paper)
-                                Text(
-                                    tv.name,
-                                    Modifier.weight(1f).padding(horizontal = 10.dp),
-                                    color = if (on) C.Ink950 else C.Paper,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                if (on) Ic(Icons.Check, 20.dp, C.Ink950)
-                            }
-                        }
-                    }
-                    if (chosen != null) {
-                        VSpace(8.dp)
-                        Text("اكتب الرمز اللي طالع على التلفزيون", style = MaterialTheme.typography.labelLarge)
-                        VSpace(8.dp)
-                        Field(
-                            code,
-                            { raw ->
-                                // Arabic-Indic digits from the keyboard count too, stored as plain digits
-                                code = raw.map { ch ->
-                                    when (ch) {
-                                        in '\u0660'..'\u0669' -> '0' + (ch - '\u0660')
-                                        in '\u06F0'..'\u06F9' -> '0' + (ch - '\u06F0')
-                                        else -> ch
-                                    }
-                                }.filter { it.isDigit() }.take(6)
-                            },
-                            "الرمز · 6 أرقام",
-                            ::startSend,
-                            Modifier.fillMaxWidth(),
-                            numeric = true,
-                        )
-                        VSpace(14.dp)
-                        GoldButton(
-                            "أرسل",
-                            ::startSend,
-                            Modifier.fillMaxWidth().alpha(if (code.length == 6) 1f else 0.45f),
-                            fill = true, icon = Icons.Tv,
-                        )
-                    }
-                    VSpace(10.dp)
-                    GoldButton("إعادة بحث", { searchTick++ }, filled = false, icon = Icons.Search)
-                }
-            }
-        }
-    }
-}
-
-/** This TV's name as the phone should see it in its list. */
-private fun tvName(ctx: android.content.Context): String =
-    runCatching {
-        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
-    }.getOrNull()?.takeIf { it.isNotBlank() }
-        ?: android.os.Build.MODEL?.takeIf { it.isNotBlank() }
-        ?: "تلفزيونك"
-
-/**
- * «استقبال من الجوال» (TV): the code to type on the phone, and the file arriving.
- * Receiving runs only while this sheet is open.
- */
-@Composable
-private fun ReceiveFromPhoneSheet(onClose: () -> Unit, changed: () -> Unit) {
-    val ctx = LocalContext.current
-    var code by remember { mutableStateOf<String?>(null) }
-    var prog by remember { mutableStateOf<LocalTransfer.Progress?>(null) }
-    val name = remember { tvName(ctx) }
-
-    DisposableEffect(Unit) {
-        LocalTransfer.startReceiver(ctx)
-        onDispose { LocalTransfer.stopReceiver() }
-    }
-    LaunchedEffect(Unit) {
-        var announced: String? = null
-        while (true) {
-            code = LocalTransfer.receiverCode
-            val p = LocalTransfer.receiverProgress
-            prog = p
-            // a finished arrival joins the list behind the sheet, once per file
-            if (p?.state == "done" && announced != p.name + p.total) {
-                announced = p.name + p.total
-                changed()
-            }
-            delay(500)
-        }
-    }
-
-    TransferSheet("استقبال من الجوال", isTv = true, onClose = onClose) {
-        Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            VSpace(6.dp)
-            Text(
-                "من جوالك: افتح التنزيلات، واضغط زر التلفزيون جنب الفيلم، واختر هالتلفزيون واكتب هالرمز. خلّي الجهازين على نفس الواي فاي — أو فعّل نقطة اتصال جوالك واشبك التلفزيون عليها. ما يحتاج إنترنت.",
-                color = C.Muted, style = MaterialTheme.typography.bodyMedium,
-            )
-            VSpace(18.dp)
-            Box(
-                Modifier.fillMaxWidth().background(C.Ink800, RoundedCornerShape(20.dp)).padding(vertical = 22.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val shown = code
-                Text(
-                    if (shown.isNullOrBlank()) "……" else "⁦" + shown.toCharArray().joinToString("  ") + "⁩",
-                    color = C.Gold, style = MaterialTheme.typography.displayLarge, maxLines = 1,
-                )
-            }
-            VSpace(18.dp)
-            val p = prog
-            when (p?.state) {
-                null, "waiting" -> Text("ننتظر جوالك…", color = C.Muted, style = MaterialTheme.typography.titleSmall)
-                "receiving", "sending" -> {
-                    if (p != null) TransferProgress(p)
-                    VSpace(18.dp)
-                    GoldButton(
-                        "إلغاء الاستقبال",
-                        { LocalTransfer.cancelReceiving(ctx) },
-                        Modifier.fillMaxWidth(), filled = false, fill = true,
-                    )
-                }
-                "done" -> {
-                    Text("وصل «${p?.name ?: ""}» — جاهز في التنزيلات", color = Color(0xFF7BE39B), style = MaterialTheme.typography.titleSmall)
-                    VSpace(6.dp)
-                    Text("تقدر تستقبل واحد ثاني، أو سكّر الورقة.", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-                }
-                "cancelled" -> Text("وقّفنا الاستقبال، ما وصل شي.", color = C.Muted, style = MaterialTheme.typography.titleSmall)
-                else -> Text(
-                    transferError(p?.error, "ما وصل — حاول مرة ثانية من الجوال."),
-                    color = Color(0xFFFF8A8D), style = MaterialTheme.typography.titleSmall,
-                )
-            }
-        }
     }
 }
 

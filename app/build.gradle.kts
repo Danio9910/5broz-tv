@@ -16,7 +16,7 @@ android {
         applicationId = "com.fivebroz.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 140
+        versionCode = 141
         versionName = "5.10"
     }
 
